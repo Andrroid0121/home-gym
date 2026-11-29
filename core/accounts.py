@@ -49,6 +49,22 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
     created_at TEXT NOT NULL,
     last_used_at TEXT
 );
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    client_name TEXT NOT NULL DEFAULT 'MCP Client',
+    redirect_uris_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    account_id INTEGER NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    code_challenge_method TEXT NOT NULL DEFAULT 'S256',
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -78,7 +94,31 @@ def _step_1_trainers_and_mcp(conn):
     )
 
 
-ACCOUNTS_STEPS = (_step_1_trainers_and_mcp,)
+def _step_2_oauth(conn):
+    run_script(
+        conn,
+        """
+        CREATE TABLE IF NOT EXISTS oauth_clients (
+            client_id TEXT PRIMARY KEY,
+            client_name TEXT NOT NULL DEFAULT 'MCP Client',
+            redirect_uris_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS oauth_codes (
+            code_hash TEXT PRIMARY KEY,
+            client_id TEXT NOT NULL,
+            account_id INTEGER NOT NULL,
+            redirect_uri TEXT NOT NULL,
+            code_challenge TEXT NOT NULL,
+            code_challenge_method TEXT NOT NULL DEFAULT 'S256',
+            expires_at TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0
+        );
+        """,
+    )
+
+
+ACCOUNTS_STEPS = (_step_1_trainers_and_mcp, _step_2_oauth)
 
 
 def init_accounts_db(conn):
@@ -226,7 +266,13 @@ def register_account_routes(app, get_adb, *, open_paths, failure_delay=1.0):
 
     @app.before_request
     def require_sign_in():
-        if request.path in open_paths or request.path.startswith("/static/"):
+        if (
+            request.path in open_paths
+            or request.path.startswith("/static/")
+            or request.path.startswith("/mcp/")
+            or request.path.startswith("/.well-known/")
+            or request.path.startswith("/oauth/")
+        ):
             return None
         g.account = current_account()
         if not g.account:

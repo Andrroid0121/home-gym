@@ -8,6 +8,7 @@ import json
 from flask import jsonify, request
 
 from app.database import get_adb, get_gdb
+from app.oauth import external_base_url
 from app.gym_equipment import (
     EQUIPMENT_CATEGORIES,
     LATERALITIES,
@@ -697,92 +698,144 @@ def _call_tool(adb, gdb, actor, name, args):
     raise KeyError(f"Unknown tool: {name}")
 
 
-def _authenticate_bearer(adb):
+SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+
+
+def _authenticate_request(adb, path_token=None):
+    token = ""
     auth = request.headers.get("Authorization") or ""
-    if not auth.lower().startswith("bearer "):
+    if auth.lower().startswith("bearer "):
+        token = auth[7:].strip()
+    elif path_token:
+        token = str(path_token).strip()
+    elif request.args.get("token"):
+        token = str(request.args.get("token")).strip()
+    if not token:
         return None
-    token = auth[7:].strip()
     return lookup_mcp_account(adb, token)
 
 
-def register_mcp_routes(app):
-    @app.get("/mcp")
-    def mcp_info():
-        acct = _authenticate_bearer(get_adb())
-        if not acct:
-            return jsonify(error="Unauthorized. Provide Authorization: Bearer <token>."), 401
-        return jsonify(
-            name="Home Gym MCP",
-            protocol=PROTOCOL_VERSION,
-            account=acct["username"],
-            admin=bool(acct["is_admin"]),
-        )
+def _with_cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Mcp-Session-Id, MCP-Protocol-Version"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+    return resp
 
-    @app.post("/mcp")
-    def mcp_rpc():
-        adb = get_adb()
-        acct = _authenticate_bearer(adb)
-        if not acct:
-            return jsonify(error="Unauthorized. Provide Authorization: Bearer <token>."), 401
 
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
-            return jsonify(jsonrpc="2.0", id=None, error={"code": -32700, "message": "Invalid JSON"}), 400
+def _handle_rpc_message(adb, acct, payload):
+    if not isinstance(payload, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON"}}, 400
 
-        req_id = payload.get("id")
-        method = payload.get("method") or ""
-        params = payload.get("params") or {}
+    req_id = payload.get("id")
+    method = payload.get("method") or ""
+    params = payload.get("params") or {}
 
-        if method == "notifications/initialized":
-            return "", 202
+    if method == "notifications/initialized" or (method.startswith("notifications/") and req_id is None):
+        return None, 202
 
-        if method == "ping":
-            return jsonify(jsonrpc="2.0", id=req_id, result={})
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}, 200
 
-        if method == "initialize":
-            return jsonify(
-                jsonrpc="2.0",
-                id=req_id,
-                result={
-                    "protocolVersion": PROTOCOL_VERSION,
-                    "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "Home Gym", "version": "1.0.0"},
+    if method == "initialize":
+        req_ver = str(params.get("protocolVersion") or "")
+        ver = req_ver if req_ver in SUPPORTED_PROTOCOL_VERSIONS else PROTOCOL_VERSION
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": ver,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "Home Gym", "version": "1.0.0"},
+            },
+        }, 200
+
+    if method == "tools/list":
+        visible = [
+            {"name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"]}
+            for t in TOOLS
+            if not t["admin_only"] or acct["is_admin"]
+        ]
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": visible}}, 200
+
+    if method == "tools/call":
+        tname = params.get("name") or ""
+        targs = params.get("arguments") or {}
+        try:
+            res = _call_tool(adb, get_gdb(), acct, tname, targs)
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": json.dumps(res, indent=2)}],
+                    "isError": False,
                 },
+            }, 200
+        except (ValueError, LookupError, KeyError, PermissionError) as e:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": f"Error: {e}"}],
+                    "isError": True,
+                },
+            }, 200
+
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }, 200
+
+
+def register_mcp_routes(app):
+    @app.route("/mcp", methods=["GET", "POST", "DELETE", "OPTIONS"])
+    @app.route("/mcp/<path_token>", methods=["GET", "POST", "DELETE", "OPTIONS"])
+    def mcp_endpoint(path_token=None):
+        if request.method == "OPTIONS":
+            return _with_cors(app.make_response(("", 204)))
+
+        adb = get_adb()
+        acct = _authenticate_request(adb, path_token=path_token)
+        if not acct:
+            base = external_base_url()
+            resp = app.make_response(
+                (jsonify(error="Unauthorized. Provide Authorization: Bearer <token> or sign in via OAuth."), 401)
+            )
+            resp.headers["WWW-Authenticate"] = (
+                f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'
+            )
+            return _with_cors(resp)
+
+        if request.method == "DELETE":
+            return _with_cors(app.make_response(("", 204)))
+
+        if request.method == "GET":
+            accept = (request.headers.get("Accept") or "").lower()
+            if "text/event-stream" in accept and "application/json" not in accept:
+                return _with_cors(app.make_response(("", 405)))
+            return _with_cors(
+                app.make_response(
+                    jsonify(
+                        name="Home Gym MCP",
+                        protocol=PROTOCOL_VERSION,
+                        account=acct["username"],
+                        admin=bool(acct["is_admin"]),
+                    )
+                )
             )
 
-        if method == "tools/list":
-            visible = [
-                {"name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"]}
-                for t in TOOLS
-                if not t["admin_only"] or acct["is_admin"]
-            ]
-            return jsonify(jsonrpc="2.0", id=req_id, result={"tools": visible})
+        payload = request.get_json(silent=True)
+        if isinstance(payload, list):
+            responses = []
+            for item in payload:
+                body, _status = _handle_rpc_message(adb, acct, item)
+                if body is not None:
+                    responses.append(body)
+            if not responses:
+                return _with_cors(app.make_response(("", 202)))
+            return _with_cors(app.make_response((jsonify(responses), 200)))
 
-        if method == "tools/call":
-            tname = params.get("name") or ""
-            targs = params.get("arguments") or {}
-            try:
-                res = _call_tool(adb, get_gdb(), acct, tname, targs)
-                return jsonify(
-                    jsonrpc="2.0",
-                    id=req_id,
-                    result={
-                        "content": [{"type": "text", "text": json.dumps(res, indent=2)}],
-                        "isError": False,
-                    },
-                )
-            except (ValueError, LookupError, KeyError, PermissionError) as e:
-                return jsonify(
-                    jsonrpc="2.0",
-                    id=req_id,
-                    result={
-                        "content": [{"type": "text", "text": f"Error: {e}"}],
-                        "isError": True,
-                    },
-                )
-
-        return jsonify(
-            jsonrpc="2.0",
-            id=req_id,
-            error={"code": -32601, "message": f"Method not found: {method}"},
-        )
+        body, status = _handle_rpc_message(adb, acct, payload)
+        if body is None:
+            return _with_cors(app.make_response(("", status)))
+        return _with_cors(app.make_response((jsonify(body), status)))

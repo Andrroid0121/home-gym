@@ -224,7 +224,12 @@
             </form>
             <div class="err" id="mcpErr"></div>
             <div class="secret-box" id="mcpSecretBox" hidden>
-              <div class="secret-label">New Bearer token (shown once — copy now)</div>
+              <div class="secret-label">Claude Connector URL (paste into Claude — shown once)</div>
+              <div class="secret-row" style="margin-bottom:10px">
+                <code id="mcpConnectorUrlVal"></code>
+                <button type="button" class="btn primary small-btn" id="copyMcpConnectorUrlBtn">Copy URL</button>
+              </div>
+              <div class="secret-label">Bearer Token (for CLI / API clients)</div>
               <div class="secret-row">
                 <code id="mcpSecretVal"></code>
                 <button type="button" class="btn small-btn" id="copyMcpSecretBtn">Copy</button>

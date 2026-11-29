@@ -1,6 +1,9 @@
 """Comprehensive tests for Home Gym v1: equipment, exercises, plans, live sessions, volume math, trainer mode, stats, MCP, and migrations."""
+import base64
+import hashlib
 import json
 import sqlite3
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -540,6 +543,89 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
     )
     assert del_plan["deleted"] is True
 
+    # Token-in-URL (/mcp/<token>) works without Authorization header
+    path_init = anon.post(
+        f"/mcp/{admin_tok}",
+        json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+    )
+    assert path_init.status_code == 200
+    assert path_init.get_json()["result"]["protocolVersion"] == "2025-06-18"
+
+    # GET /mcp with Accept: text/event-stream returns 405 per Streamable HTTP spec
+    assert anon.get(f"/mcp/{admin_tok}", headers={"Accept": "text/event-stream"}).status_code == 405
+
+    # Full Home Gym OAuth 2.1 + PKCE flow
+    unauth = anon.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    assert unauth.status_code == 401
+    assert "/.well-known/oauth-protected-resource" in unauth.headers.get("WWW-Authenticate", "")
+
+    pr = anon.get("/.well-known/oauth-protected-resource").get_json()
+    assert pr["resource"].endswith("/mcp")
+    as_meta = anon.get("/.well-known/oauth-authorization-server").get_json()
+    assert as_meta["authorization_endpoint"].endswith("/oauth/authorize")
+
+    reg = anon.post(
+        "/oauth/register",
+        json={"client_name": "Claude Mobile", "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"]},
+    )
+    assert reg.status_code == 201
+    cid = reg.get_json()["client_id"]
+
+    verifier = "test-pkce-verifier-string-1234567890abcdef"
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+
+    auth_page = anon.get(
+        "/oauth/authorize",
+        query_string={
+            "client_id": cid,
+            "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+            "response_type": "code",
+            "state": "xyz",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        },
+    )
+    assert auth_page.status_code == 200
+    assert b"Connect to Home Gym" in auth_page.data
+
+    auth_post = anon.post(
+        "/oauth/authorize",
+        data={
+            "action": "login",
+            "username": "Lucas",
+            "password": "password123",
+            "client_id": cid,
+            "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+            "response_type": "code",
+            "state": "xyz",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        },
+    )
+    assert auth_post.status_code == 302
+    loc = urlparse(auth_post.headers["Location"])
+    qs = parse_qs(loc.query)
+    assert qs["state"] == ["xyz"]
+    code = qs["code"][0]
+
+    tok_res = anon.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": cid,
+            "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+            "code_verifier": verifier,
+        },
+    )
+    assert tok_res.status_code == 200
+    oauth_token = tok_res.get_json()["access_token"]
+    assert oauth_token.startswith("hg_mcp_")
+
+    # Verify the OAuth-issued token works on /mcp with admin privileges
+    oauth_tools = rpc(oauth_token, "tools/list").get_json()["result"]["tools"]
+    assert any(t["name"] == "add_equipment" for t in oauth_tools)
+
 
 def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypatch):
     """Simulate an existing server running the v0 foundation DB upgrading to v1."""
@@ -594,7 +680,7 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     ac2 = sqlite3.connect(data_dir / "accounts.db")
     row = ac2.execute("SELECT username, is_admin, is_trainer FROM accounts").fetchone()
     assert row == ("ExistingAdmin", 1, 0)
-    assert ac2.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert ac2.execute("PRAGMA user_version").fetchone()[0] == 2
     ac2.close()
 
     gc2 = sqlite3.connect(data_dir / "gym.db")
