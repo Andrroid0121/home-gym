@@ -530,9 +530,27 @@
         </div>
         <label class="field"><span>Reference URL (optional)</span><input id="exUrl" type="url" value="${HG.escapeHtml(existing?.url || "")}" placeholder="https://youtube.com/..."></label>
         <div class="err" id="exErr"></div>
-        <button class="btn primary full" type="submit">${existing ? "Save Changes" : "Add Exercise"}</button>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn primary full" type="submit">${existing ? "Save Changes" : "Add Exercise"}</button>
+          ${existing && HG.user.admin ? '<button type="button" class="btn danger full" id="delExBtn">Delete Exercise</button>' : ""}
+        </div>
       </form>`
     );
+
+    const delExBtn = HG.$("delExBtn");
+    if (delExBtn && existing) {
+      delExBtn.addEventListener("click", async () => {
+        if (!confirm(`Delete "${existing.name}"?`)) return;
+        try {
+          await HG.api(`api/admin/exercises/${existing.id}`, { method: "DELETE" });
+          await HG.ensureExercises(true);
+          HG.closeModal();
+          await renderGymView();
+        } catch (err) {
+          HG.$("exErr").textContent = err.message;
+        }
+      });
+    }
 
     HG.$("exForm").addEventListener("submit", async (e) => {
       e.preventDefault();
