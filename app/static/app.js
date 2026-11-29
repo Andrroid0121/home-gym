@@ -161,11 +161,7 @@
     }
 
     showOnly("appView");
-    HG.$("userBadge").textContent = HG.user.admin
-      ? `${HG.user.display_name} · Admin`
-      : HG.user.is_trainer
-      ? `${HG.user.display_name} · Trainer`
-      : HG.user.display_name;
+    HG.$("userBadge").textContent = HG.user.display_name;
 
     document.querySelectorAll(".admin-only").forEach((el) => {
       el.hidden = !HG.user.admin;
