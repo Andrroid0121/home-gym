@@ -81,9 +81,11 @@
   });
 
   // AI / MCP tab
+  let mcpBaseUrl = "";
+
   async function loadMcpInfo() {
     const data = await HG.api("api/account/mcp");
-    HG.$("mcpUrlVal").textContent = data.mcp_url;
+    mcpBaseUrl = (data.mcp_url || "").replace(/\/+$/, "");
     const list = HG.$("mcpTokensList");
     list.innerHTML = "";
     if (!data.tokens.length) {
@@ -111,9 +113,7 @@
     }
   }
 
-  HG.$("copyMcpUrlBtn").addEventListener("click", () => HG.copyText(HG.$("mcpUrlVal").textContent, HG.$("copyMcpUrlBtn")));
   HG.$("copyMcpConnectorUrlBtn").addEventListener("click", () => HG.copyText(HG.$("mcpConnectorUrlVal").textContent, HG.$("copyMcpConnectorUrlBtn")));
-  HG.$("copyMcpSecretBtn").addEventListener("click", () => HG.copyText(HG.$("mcpSecretVal").textContent, HG.$("copyMcpSecretBtn")));
 
   HG.$("createMcpTokenForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -124,9 +124,7 @@
         body: { label: HG.$("mcpTokenLabel").value.trim() },
       });
       HG.$("createMcpTokenForm").reset();
-      const baseUrl = (HG.$("mcpUrlVal").textContent || "").replace(/\/+$/, "");
-      HG.$("mcpConnectorUrlVal").textContent = baseUrl ? `${baseUrl}/${res.secret}` : res.secret;
-      HG.$("mcpSecretVal").textContent = res.secret;
+      HG.$("mcpConnectorUrlVal").textContent = mcpBaseUrl ? `${mcpBaseUrl}/${res.secret}` : res.secret;
       HG.$("mcpSecretBox").hidden = false;
       await loadMcpInfo();
     } catch (err) {

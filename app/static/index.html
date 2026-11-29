@@ -200,39 +200,21 @@
         <div class="panel">
           <div class="panel-head">
             <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
-              <span class="caret">▾</span><span>MCP Endpoint</span>
+              <span class="caret">▾</span><span>Connect AI Assistant</span>
             </button>
           </div>
           <div class="panel-body">
-            <p class="muted small">Connect Claude, Gemini, or any MCP client using a Bearer token from below.</p>
-            <div class="secret-row">
-              <code id="mcpUrlVal">-</code>
-              <button type="button" class="btn small-btn" id="copyMcpUrlBtn">Copy URL</button>
-            </div>
-          </div>
-        </div>
-        <div class="panel">
-          <div class="panel-head">
-            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
-              <span class="caret">▾</span><span>API Tokens</span>
-            </button>
-          </div>
-          <div class="panel-body">
+            <p class="muted small">Create a token to get your private Connector URL for any MCP-compatible AI assistant.</p>
             <form id="createMcpTokenForm" class="inline-form" autocomplete="off">
-              <input id="mcpTokenLabel" required placeholder="Assistant name (e.g. Claude)" maxlength="40">
+              <input id="mcpTokenLabel" required placeholder="Assistant name (e.g. Claude, ChatGPT)" maxlength="40">
               <button class="btn primary small-btn" type="submit">Create Token</button>
             </form>
             <div class="err" id="mcpErr"></div>
             <div class="secret-box" id="mcpSecretBox" hidden>
-              <div class="secret-label">Claude Connector URL (paste into Claude — shown once)</div>
-              <div class="secret-row" style="margin-bottom:10px">
+              <div class="secret-label">Connector URL (paste into your AI assistant — shown once)</div>
+              <div class="secret-row">
                 <code id="mcpConnectorUrlVal"></code>
                 <button type="button" class="btn primary small-btn" id="copyMcpConnectorUrlBtn">Copy URL</button>
-              </div>
-              <div class="secret-label">Bearer Token (for CLI / API clients)</div>
-              <div class="secret-row">
-                <code id="mcpSecretVal"></code>
-                <button type="button" class="btn small-btn" id="copyMcpSecretBtn">Copy</button>
               </div>
             </div>
             <div id="mcpTokensList" class="list"></div>

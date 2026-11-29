@@ -43,15 +43,23 @@ try {
     Set-Content -LiteralPath $backupPath -Value $raw -Encoding ascii -NoNewline
 
     # Remove any previous Home Gym block so re-running is idempotent.
-    $clean = [regex]::Replace($raw, "(?ms)\r?\n?\t# Home Gym \(added by home-gym\\ops\\link-caddy\.bat\)\..*?\r?\n\t\}\r?\n", "`n")
+    $clean = [regex]::Replace($raw, "(?ms)\r?\n?\t# Home Gym \(added by home-gym\\ops\\link-caddy\.bat\)\..*?\r?\n\t# End Home Gym\r?\n", "`n")
+    $clean = [regex]::Replace($clean, "(?ms)\r?\n?\t# Home Gym \(added by home-gym\\ops\\link-caddy\.bat\)\..*?\r?\n\t\}\r?\n", "`n")
 
     $gymBlock = "`t# Home Gym (added by home-gym\ops\link-caddy.bat).`n" +
+                "`thandle /.well-known/oauth-protected-resource/gym* {`n" +
+                "`t`treverse_proxy 127.0.0.1:$outsidePort`n" +
+                "`t}`n" +
+                "`thandle /.well-known/oauth-authorization-server/gym* {`n" +
+                "`t`treverse_proxy 127.0.0.1:$outsidePort`n" +
+                "`t}`n" +
                 "`tredir /gym /gym/`n" +
                 "`thandle_path /gym/* {`n" +
                 "`t`treverse_proxy 127.0.0.1:$outsidePort {`n" +
                 "`t`t`theader_up X-Client-IP {remote_host}`n" +
                 "`t`t}`n" +
-                "`t}`n`n"
+                "`t}`n" +
+                "`t# End Home Gym`n`n"
 
     if ($clean -match '(?m)^(\t handle \{|\thandle \{)') {
         $updated = [regex]::Replace($clean, '(?m)(^\thandle \{)', ($gymBlock + '$1'), 1)
