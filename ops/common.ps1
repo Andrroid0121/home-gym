@@ -65,12 +65,14 @@ function Copy-Code([string]$from, [string]$to, [switch]$KeepConfig) {
 }
 
 function Find-Python([string]$oldApp) {
-    $cfg = Join-Path $oldApp '.venv\pyvenv.cfg'
-    if ($oldApp -and (Test-Path $cfg)) {
-        $line = Select-String -Path $cfg -Pattern '^\s*executable\s*=\s*(.+)$' | Select-Object -First 1
-        if ($line) { $exe = $line.Matches[0].Groups[1].Value.Trim(); if (Test-Path $exe) { return @($exe) } }
-        $line = Select-String -Path $cfg -Pattern '^\s*home\s*=\s*(.+)$' | Select-Object -First 1
-        if ($line) { $exe = Join-Path $line.Matches[0].Groups[1].Value.Trim() 'python.exe'; if (Test-Path $exe) { return @($exe) } }
+    if ($oldApp) {
+        $cfg = Join-Path $oldApp '.venv\pyvenv.cfg'
+        if (Test-Path $cfg) {
+            $line = Select-String -Path $cfg -Pattern '^\s*executable\s*=\s*(.+)$' | Select-Object -First 1
+            if ($line) { $exe = $line.Matches[0].Groups[1].Value.Trim(); if (Test-Path $exe) { return @($exe) } }
+            $line = Select-String -Path $cfg -Pattern '^\s*home\s*=\s*(.+)$' | Select-Object -First 1
+            if ($line) { $exe = Join-Path $line.Matches[0].Groups[1].Value.Trim() 'python.exe'; if (Test-Path $exe) { return @($exe) } }
+        }
     }
     if (Get-Command py.exe -ErrorAction SilentlyContinue) { return @('py.exe', '-3') }
     $p = Get-Command python.exe -ErrorAction SilentlyContinue
