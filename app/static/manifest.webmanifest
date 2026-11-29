@@ -1,0 +1,8 @@
+{
+  "name": "Home Gym",
+  "short_name": "Home Gym",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#111317",
+  "theme_color": "#111317"
+}

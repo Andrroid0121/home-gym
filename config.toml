@@ -1,0 +1,21 @@
+# Ports, addresses, update settings, and folders for Home Gym.
+# Folders are relative to this file's folder. Environment variables override these values
+# (used by dev.py and tests). update.bat always preserves this file as-is.
+
+[server]
+home_host = "0.0.0.0" # home port on the home network too ("127.0.0.1" = this PC only)
+public_url = ""       # outside HTTPS URL (e.g. "https://yourname.asuscomm.com/gym/") for invite links
+
+[update]
+github_repo = "Andrroid0121/home-gym"
+github_branch = "main"
+github_token = ""     # required for private repos (fine-grained PAT with Contents: Read-only)
+
+[folders]
+data = "data"         # data\ (never touched by updates)
+backups = "backups"
+logs = "logs"
+
+[gym]
+home_port = 8100      # this PC and the home network
+outside_port = 8101   # 127.0.0.1 only, for Caddy (outside address "/gym/")

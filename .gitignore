@@ -1,0 +1,11 @@
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local & dev runtime data (never commit databases, keys, backups, or logs)
+data/
+backups/
+logs/
+.dev-data/
