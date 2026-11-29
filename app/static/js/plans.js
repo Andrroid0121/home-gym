@@ -109,18 +109,26 @@
         : `${(p.exercises || []).length} exercise${(p.exercises || []).length === 1 ? "" : "s"}`;
 
       card.innerHTML = `
-        <div class="plan-card-head">
-          <div>
-            <div class="plan-card-title">
-              <strong>${HG.escapeHtml(p.name)}</strong>
-              <span class="pill muted-pill">${countPill}</span>
-            </div>
-            ${p.description ? `<p class="plan-card-desc">${HG.escapeHtml(p.description)}</p>` : ""}
-          </div>
-          <div class="actions" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        <button type="button" class="section-toggle collapsed plan-card-toggle" aria-expanded="false" style="width:100%;font-size:0.98rem">
+          <span class="caret">▾</span>
+          <span style="flex:1;min-width:0">${HG.escapeHtml(p.name)}</span>
+          <span class="pill muted-pill" style="flex-shrink:0">${countPill}</span>
+        </button>
+        <div class="actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
+        <div class="plan-card-body" hidden>
+          ${p.description ? `<p class="plan-card-desc" style="margin:10px 0 6px">${HG.escapeHtml(p.description)}</p>` : ""}
+          ${bodyHtml}
         </div>
-        ${bodyHtml}
       `;
+
+      const pTog = card.querySelector(".plan-card-toggle");
+      const pBody = card.querySelector(".plan-card-body");
+      pTog.addEventListener("click", () => {
+        const open = pBody.hidden;
+        pBody.hidden = !open;
+        pTog.classList.toggle("collapsed", !open);
+        pTog.setAttribute("aria-expanded", String(open));
+      });
 
       const acts = card.querySelector(".actions");
 
