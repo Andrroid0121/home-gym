@@ -4,10 +4,10 @@
 - `config.toml` — Ports, folders, public URL, and GitHub update settings (preserved across updates).
 - `serve.py` — Production Waitress server entrypoint (home port + outside 127.0.0.1 port + daily backups).
 - `dev.py` — Local development launcher using isolated `.dev-data/`.
-- `core/` — Shared infrastructure: `config.py`, `db.py`, `web.py`, `accounts.py`, `backups.py`.
-- `app/` — Flask web application (`app.py`, `database.py`, `static/`).
+- `core/` — Shared infrastructure: `config.py`, `db.py`, `web.py`, `accounts.py` (auth, trainers, MCP tokens), `backups.py`.
+- `app/` — Flask web app (`app.py`, `database.py`, `gym_equipment.py`, `plans.py`, `sessions.py`, `stats.py`, `mcp.py`, `static/js/`).
 - `ops/` — Windows installation, GitHub updater, health checks, and Caddy linker (`common.ps1`, `install.ps1`, `update.ps1`, `check.py`, `link-caddy.bat`, `link-caddy.ps1`).
-- `tests/` — Automated pytest suite (`test_foundation.py`).
+- `tests/` — Automated pytest suite (`test_foundation.py`, `test_gym_features.py`).
 
 ## Conventions
 1. **Relative URLs in frontend:** Always use relative URLs (`static/...`, `api/...`) so the app works both at `http://<LAN-IP>:8100/` and behind Caddy at `https://<domain>/gym/`.

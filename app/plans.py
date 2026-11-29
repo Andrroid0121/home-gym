@@ -1,0 +1,348 @@
+"""Workout plans, supersets, global match-all defaults, and Admin Plan Library downloads."""
+import json
+
+from flask import g, jsonify, request
+
+from app.database import get_adb, get_gdb
+from core.accounts import resolve_target_user
+from core.db import now_iso
+
+
+def _clean_text(v, limit=200):
+    return " ".join(str(v or "").split())[:limit]
+
+
+def _clamp_int(v, default, lo, hi):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, n))
+
+
+def hydrate_plan(gdb, plan_row):
+    ex_rows = gdb.execute(
+        "SELECT pe.*, e.name AS exercise_name, e.equipment_category, e.laterality, e.load_type, "
+        "e.primary_muscles_json, e.secondary_muscles_json "
+        "FROM plan_exercises pe JOIN exercises e ON e.id = pe.exercise_id "
+        "WHERE pe.plan_id = ? ORDER BY pe.sort_order ASC, pe.id ASC",
+        (plan_row["id"],),
+    ).fetchall()
+    exercises = []
+    for r in ex_rows:
+        exercises.append({
+            "id": r["id"],
+            "exercise_id": r["exercise_id"],
+            "exercise_name": r["exercise_name"],
+            "equipment_category": r["equipment_category"],
+            "laterality": r["laterality"],
+            "load_type": r["load_type"],
+            "primary_muscles": json.loads(r["primary_muscles_json"] or "[]"),
+            "sort_order": r["sort_order"],
+            "superset_group": r["superset_group"] or "",
+            "sets": r["sets"],
+            "rep_min": r["rep_min"],
+            "rep_max": r["rep_max"],
+            "rest_sec": r["rest_sec"],
+            "notes": r["notes"],
+        })
+    return {
+        "id": plan_row["id"],
+        "name": plan_row["name"],
+        "description": plan_row["description"],
+        "owner_user_id": plan_row["owner_user_id"],
+        "is_template": bool(plan_row["is_template"]),
+        "source_plan_id": plan_row["source_plan_id"],
+        "default_sets": plan_row["default_sets"],
+        "default_rep_min": plan_row["default_rep_min"],
+        "default_rep_max": plan_row["default_rep_max"],
+        "default_rest_sec": plan_row["default_rest_sec"],
+        "match_sets": bool(plan_row["match_sets"]),
+        "match_reps": bool(plan_row["match_reps"]),
+        "match_rest": bool(plan_row["match_rest"]),
+        "created_at": plan_row["created_at"],
+        "updated_at": plan_row["updated_at"],
+        "exercises": exercises,
+    }
+
+
+def _normalize_plan_exercises(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest):
+    raw_items = body.get("exercises") or []
+    if not isinstance(raw_items, list) or not raw_items:
+        raise ValueError("Add at least one exercise to the plan.")
+    normalized = []
+    for idx, item in enumerate(raw_items):
+        ex_id = item.get("exercise_id")
+        try:
+            ex_id = int(ex_id)
+        except (TypeError, ValueError):
+            raise ValueError("Each plan item must specify a valid exercise_id.") from None
+        if not gdb.execute("SELECT 1 FROM exercises WHERE id=?", (ex_id,)).fetchone():
+            raise ValueError(f"Exercise {ex_id} not found.")
+        sets = d_sets if m_sets else _clamp_int(item.get("sets"), d_sets, 1, 20)
+        rep_min = d_rmin if m_reps else _clamp_int(item.get("rep_min"), d_rmin, 1, 300)
+        rep_max = d_rmax if m_reps else _clamp_int(item.get("rep_max"), max(rep_min, d_rmax), rep_min, 300)
+        rest_sec = d_rest if m_rest else _clamp_int(item.get("rest_sec"), d_rest, 0, 600)
+        ss = _clean_text(item.get("superset_group"), 4).upper() or None
+        notes = _clean_text(item.get("notes"), 240)
+        normalized.append((ex_id, idx, ss, sets, rep_min, rep_max, rest_sec, notes))
+    return normalized
+
+
+def create_plan_record(gdb, body, *, owner_user_id, is_template=False):
+    name = _clean_text(body.get("name"), 100)
+    if not name:
+        raise ValueError("Plan name is required.")
+    description = _clean_text(body.get("description"), 400)
+    d_sets = _clamp_int(body.get("default_sets"), 3, 1, 20)
+    d_rmin = _clamp_int(body.get("default_rep_min"), 8, 1, 300)
+    d_rmax = _clamp_int(body.get("default_rep_max"), max(d_rmin, 12), d_rmin, 300)
+    d_rest = _clamp_int(body.get("default_rest_sec"), 90, 0, 600)
+    m_sets = 1 if body.get("match_sets") else 0
+    m_reps = 1 if body.get("match_reps") else 0
+    m_rest = 1 if body.get("match_rest") else 0
+
+    items = _normalize_plan_exercises(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest)
+    now = now_iso()
+    cur = gdb.execute(
+        "INSERT INTO workout_plans "
+        "(name, description, owner_user_id, is_template, default_sets, default_rep_min, default_rep_max, "
+        "default_rest_sec, match_sets, match_reps, match_rest, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            name,
+            description,
+            None if is_template else owner_user_id,
+            1 if is_template else 0,
+            d_sets,
+            d_rmin,
+            d_rmax,
+            d_rest,
+            m_sets,
+            m_reps,
+            m_rest,
+            now,
+            now,
+        ),
+    )
+    pid = cur.lastrowid
+    for ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes in items:
+        gdb.execute(
+            "INSERT INTO plan_exercises "
+            "(plan_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (pid, ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes),
+        )
+    gdb.commit()
+    row = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (pid,)).fetchone()
+    return hydrate_plan(gdb, row)
+
+
+def download_plan_for_user(gdb, template_id, target_user_id):
+    tpl = gdb.execute(
+        "SELECT * FROM workout_plans WHERE id=? AND is_template=1", (template_id,)
+    ).fetchone()
+    if not tpl:
+        raise LookupError("Gym library plan not found.")
+    now = now_iso()
+    cur = gdb.execute(
+        "INSERT INTO workout_plans "
+        "(name, description, owner_user_id, is_template, source_plan_id, default_sets, default_rep_min, "
+        "default_rep_max, default_rest_sec, match_sets, match_reps, match_rest, created_at, updated_at) "
+        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            tpl["name"],
+            tpl["description"],
+            target_user_id,
+            tpl["id"],
+            tpl["default_sets"],
+            tpl["default_rep_min"],
+            tpl["default_rep_max"],
+            tpl["default_rest_sec"],
+            tpl["match_sets"],
+            tpl["match_reps"],
+            tpl["match_rest"],
+            now,
+            now,
+        ),
+    )
+    new_id = cur.lastrowid
+    rows = gdb.execute(
+        "SELECT * FROM plan_exercises WHERE plan_id=? ORDER BY sort_order ASC, id ASC", (tpl["id"],)
+    ).fetchall()
+    for r in rows:
+        gdb.execute(
+            "INSERT INTO plan_exercises "
+            "(plan_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                new_id,
+                r["exercise_id"],
+                r["sort_order"],
+                r["superset_group"],
+                r["sets"],
+                r["rep_min"],
+                r["rep_max"],
+                r["rest_sec"],
+                r["notes"],
+            ),
+        )
+    gdb.commit()
+    row = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (new_id,)).fetchone()
+    return hydrate_plan(gdb, row)
+
+
+def update_plan_record(gdb, plan_id, body, *, actor_is_admin, target_user_id):
+    existing = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (plan_id,)).fetchone()
+    if not existing:
+        raise LookupError("Plan not found.")
+    if existing["is_template"]:
+        if not actor_is_admin:
+            raise PermissionError("Only an admin can edit Gym Plans.")
+    elif existing["owner_user_id"] != target_user_id:
+        raise PermissionError("Not allowed to edit this plan.")
+
+    name = _clean_text(body.get("name", existing["name"]), 100)
+    if not name:
+        raise ValueError("Plan name is required.")
+    description = _clean_text(body.get("description", existing["description"]), 400)
+    d_sets = _clamp_int(body.get("default_sets", existing["default_sets"]), existing["default_sets"], 1, 20)
+    d_rmin = _clamp_int(body.get("default_rep_min", existing["default_rep_min"]), existing["default_rep_min"], 1, 300)
+    d_rmax = _clamp_int(
+        body.get("default_rep_max", existing["default_rep_max"]), max(d_rmin, existing["default_rep_max"]), d_rmin, 300
+    )
+    d_rest = _clamp_int(body.get("default_rest_sec", existing["default_rest_sec"]), existing["default_rest_sec"], 0, 600)
+    m_sets = 1 if body.get("match_sets", bool(existing["match_sets"])) else 0
+    m_reps = 1 if body.get("match_reps", bool(existing["match_reps"])) else 0
+    m_rest = 1 if body.get("match_rest", bool(existing["match_rest"])) else 0
+
+    if "exercises" in body and body["exercises"] is not None:
+        items = _normalize_plan_exercises(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest)
+    else:
+        cur_rows = gdb.execute(
+            "SELECT * FROM plan_exercises WHERE plan_id=? ORDER BY sort_order ASC, id ASC", (plan_id,)
+        ).fetchall()
+        items = [
+            (
+                r["exercise_id"],
+                idx,
+                r["superset_group"],
+                d_sets if m_sets else r["sets"],
+                d_rmin if m_reps else r["rep_min"],
+                d_rmax if m_reps else r["rep_max"],
+                d_rest if m_rest else r["rest_sec"],
+                r["notes"],
+            )
+            for idx, r in enumerate(cur_rows)
+        ]
+
+    gdb.execute(
+        "UPDATE workout_plans SET name=?, description=?, default_sets=?, default_rep_min=?, default_rep_max=?, "
+        "default_rest_sec=?, match_sets=?, match_reps=?, match_rest=?, updated_at=? WHERE id=?",
+        (name, description, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest, now_iso(), plan_id),
+    )
+    gdb.execute("DELETE FROM plan_exercises WHERE plan_id=?", (plan_id,))
+    for ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes in items:
+        gdb.execute(
+            "INSERT INTO plan_exercises "
+            "(plan_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (plan_id, ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes),
+        )
+    gdb.commit()
+    row = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (plan_id,)).fetchone()
+    return hydrate_plan(gdb, row)
+
+
+def delete_plan_record(gdb, plan_id, *, actor_is_admin, target_user_id):
+    existing = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (plan_id,)).fetchone()
+    if not existing:
+        raise LookupError("Plan not found.")
+    if existing["is_template"]:
+        if not actor_is_admin:
+            raise PermissionError("Only an admin can delete Gym Plans.")
+    elif existing["owner_user_id"] != target_user_id:
+        raise PermissionError("Not allowed to delete this plan.")
+    gdb.execute("DELETE FROM workout_plans WHERE id=?", (plan_id,))
+    gdb.commit()
+    return {"deleted": True, "plan_id": plan_id}
+
+
+def register_plan_routes(app):
+    @app.get("/api/plans")
+    def list_plans():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        gdb = get_gdb()
+        my_rows = gdb.execute(
+            "SELECT * FROM workout_plans WHERE is_template=0 AND owner_user_id=? ORDER BY updated_at DESC, id DESC",
+            (target_id,),
+        ).fetchall()
+        lib_rows = gdb.execute(
+            "SELECT * FROM workout_plans WHERE is_template=1 ORDER BY name COLLATE NOCASE ASC"
+        ).fetchall()
+        return jsonify(
+            my_plans=[hydrate_plan(gdb, r) for r in my_rows],
+            library=[hydrate_plan(gdb, r) for r in lib_rows],
+        )
+
+    @app.post("/api/plans")
+    def create_plan():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        is_template = bool(body.get("is_template"))
+        if is_template and not g.account["is_admin"]:
+            return jsonify(error="Only an admin can publish plans to the Gym Library."), 403
+        try:
+            plan = create_plan_record(get_gdb(), body, owner_user_id=target_id, is_template=is_template)
+            return jsonify(plan), 201
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+
+    @app.put("/api/plans/<int:plan_id>")
+    def update_plan(plan_id):
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        try:
+            return jsonify(
+                update_plan_record(
+                    get_gdb(), plan_id, body, actor_is_admin=bool(g.account["is_admin"]), target_user_id=target_id
+                )
+            )
+        except LookupError as e:
+            return jsonify(error=str(e)), 404
+        except PermissionError as e:
+            return jsonify(error=str(e)), 403
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+
+    @app.delete("/api/plans/<int:plan_id>")
+    def delete_plan(plan_id):
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            delete_plan_record(
+                get_gdb(), plan_id, actor_is_admin=bool(g.account["is_admin"]), target_user_id=target_id
+            )
+            return "", 204
+        except LookupError as e:
+            return jsonify(error=str(e)), 404
+        except PermissionError as e:
+            return jsonify(error=str(e)), 403
+
+    @app.post("/api/plans/<int:plan_id>/download")
+    def download_plan(plan_id):
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            plan = download_plan_for_user(get_gdb(), plan_id, target_id)
+            return jsonify(plan), 201
+        except LookupError as e:
+            return jsonify(error=str(e)), 404

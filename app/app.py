@@ -4,6 +4,11 @@ import os
 from flask import Flask, jsonify, send_from_directory
 
 from app.database import close_dbs, get_adb, setup_databases
+from app.gym_equipment import register_equipment_routes
+from app.mcp import register_mcp_routes
+from app.plans import register_plan_routes
+from app.sessions import register_session_routes
+from app.stats import register_stats_routes
 from core import config
 from core.accounts import register_account_routes
 from core.backups import register_backup_routes
@@ -20,6 +25,7 @@ OPEN_PATHS = {
     "/api/login",
     "/api/logout",
     "/api/signup",
+    "/mcp",
 }
 
 
@@ -45,6 +51,11 @@ def create_app(*, failure_delay=1.0):
     )
     flask_app.extensions["accounts"] = acct_ctx
     register_backup_routes(flask_app)
+    register_equipment_routes(flask_app)
+    register_plan_routes(flask_app)
+    register_session_routes(flask_app)
+    register_stats_routes(flask_app)
+    register_mcp_routes(flask_app)
 
     @flask_app.get("/")
     def index():

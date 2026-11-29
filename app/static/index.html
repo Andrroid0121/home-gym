@@ -16,7 +16,7 @@
   <div class="auth-card">
     <div class="brand">🏋️ <span>Home Gym</span></div>
     <h1>Initial Admin Setup</h1>
-    <p class="muted" id="setupNote">Create the primary admin account for this Home Gym server.</p>
+    <p class="muted">Create the primary admin account for this Home Gym server.</p>
     <div class="alert warn" id="setupOutsideWarn" hidden>
       Initial setup is only allowed on your home Wi-Fi for security. Open this app on your local network (port 8100) to create the admin account.
     </div>
@@ -98,36 +98,55 @@
     <div class="header-inner">
       <div class="brand">🏋️ <span>Home Gym</span></div>
       <div class="header-right">
+        <select id="coachSelect" class="coach-select" hidden aria-label="Coaching user switcher"></select>
         <span class="user-badge" id="userBadge"></span>
         <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" title="Settings">⚙︎</button>
       </div>
     </div>
+    <div class="coach-banner" id="coachBanner" hidden>
+      <span id="coachBannerText">Coaching Mode</span>
+      <button type="button" class="btn small-btn" id="exitCoachBtn">Switch back to Myself</button>
+    </div>
+    <nav class="main-nav" id="mainNav">
+      <button type="button" class="nav-btn active" data-view="workout">Workout</button>
+      <button type="button" class="nav-btn" data-view="plans">Plans</button>
+      <button type="button" class="nav-btn" data-view="gym">Gym</button>
+      <button type="button" class="nav-btn" data-view="stats">Stats</button>
+    </nav>
   </header>
 
   <main class="container">
-    <section class="hero-card">
-      <div class="status-pill" id="connectionPill">Home Network</div>
-      <h2>Foundation Ready</h2>
-      <p class="muted">
-        Authentication, Admin &amp; User accounts, automatic backups, GitHub updates, and external HTTPS routing are all wired up.
-      </p>
-      <div class="meta-grid">
-        <div class="meta-item">
-          <span class="meta-label">Signed in as</span>
-          <strong id="dashUser">-</strong>
-        </div>
-        <div class="meta-item">
-          <span class="meta-label">Role</span>
-          <strong id="dashRole">-</strong>
-        </div>
-      </div>
-      <p class="muted small">
-        Use the <strong>⚙︎</strong> button in the top right to manage your password, users, invite links, and backups. We're ready to design your workouts, equipment, and tracking features next.
-      </p>
-    </section>
+    <section id="view-workout" class="main-view"></section>
+    <section id="view-plans" class="main-view" hidden></section>
+    <section id="view-stats" class="main-view" hidden></section>
+    <section id="view-gym" class="main-view" hidden></section>
   </main>
 </div>
 
+<!-- Rest Timer Floating Bar -->
+<div class="rest-bar" id="restBar" hidden>
+  <div class="rest-info">
+    <span class="muted small">Rest Timer</span>
+    <strong id="restClock">01:30</strong>
+  </div>
+  <div class="rest-actions">
+    <button type="button" class="btn small-btn" id="restAdd15">+15s</button>
+    <button type="button" class="btn small-btn" id="restSkip">Skip</button>
+  </div>
+</div>
+
+<!-- Generic Dynamic Modal (Plan Builder, Equipment Editor, Exercise Editor, Session Summary, Picker) -->
+<div class="modal-backdrop" id="appModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h2 id="appModalTitle">Modal</h2>
+      <button type="button" class="icon-btn" id="closeAppModalBtn" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body" id="appModalBody"></div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
 <div class="modal-backdrop" id="settingsModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-head">
@@ -136,94 +155,174 @@
     </div>
     <nav class="tabs" id="settingsTabs">
       <button type="button" class="tab active" data-tab="account">Account</button>
-      <button type="button" class="tab admin-only" data-tab="users" hidden>Users &amp; Invites</button>
+      <button type="button" class="tab" data-tab="mcp">AI / MCP</button>
+      <button type="button" class="tab admin-only" data-tab="users" hidden>Users</button>
       <button type="button" class="tab admin-only" data-tab="backups" hidden>Backups</button>
     </nav>
 
     <div class="modal-body">
       <section class="tab-pane" id="pane-account">
         <div class="panel">
-          <h3>Change Password</h3>
-          <form id="pwForm" autocomplete="off">
-            <label class="field">
-              <span>Current password</span>
-              <input id="curPw" type="password" required autocomplete="current-password">
-            </label>
-            <label class="field">
-              <span>New password (at least 8 characters)</span>
-              <input id="newPw" type="password" required autocomplete="new-password">
-            </label>
-            <div class="row">
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>Change Password</span>
+            </button>
+          </div>
+          <div class="panel-body">
+            <form id="pwForm" autocomplete="off">
+              <label class="field">
+                <span>Current password</span>
+                <input id="curPw" type="password" required autocomplete="current-password">
+              </label>
+              <label class="field">
+                <span>New password (at least 8 characters)</span>
+                <input id="newPw" type="password" required autocomplete="new-password">
+              </label>
               <button class="btn primary" type="submit">Update Password</button>
-            </div>
-            <div class="err" id="pwErr"></div>
-            <div class="ok" id="pwOk"></div>
-          </form>
+              <div class="err" id="pwErr"></div>
+              <div class="ok" id="pwOk"></div>
+            </form>
+          </div>
         </div>
         <div class="panel">
-          <h3>Session</h3>
-          <button type="button" class="btn danger" id="logoutBtn">Sign out</button>
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>Session</span>
+            </button>
+          </div>
+          <div class="panel-body">
+            <button type="button" class="btn danger" id="logoutBtn">Sign out</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-pane" id="pane-mcp" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>MCP Endpoint</span>
+            </button>
+          </div>
+          <div class="panel-body">
+            <p class="muted small">Connect Claude, Gemini, or any MCP client using a Bearer token from below.</p>
+            <div class="secret-row">
+              <code id="mcpUrlVal">-</code>
+              <button type="button" class="btn small-btn" id="copyMcpUrlBtn">Copy URL</button>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>API Tokens</span>
+            </button>
+          </div>
+          <div class="panel-body">
+            <form id="createMcpTokenForm" class="inline-form" autocomplete="off">
+              <input id="mcpTokenLabel" required placeholder="Assistant name (e.g. Claude)" maxlength="40">
+              <button class="btn primary small-btn" type="submit">Create Token</button>
+            </form>
+            <div class="err" id="mcpErr"></div>
+            <div class="secret-box" id="mcpSecretBox" hidden>
+              <div class="secret-label">New Bearer token (shown once — copy now)</div>
+              <div class="secret-row">
+                <code id="mcpSecretVal"></code>
+                <button type="button" class="btn small-btn" id="copyMcpSecretBtn">Copy</button>
+              </div>
+            </div>
+            <div id="mcpTokensList" class="list"></div>
+          </div>
         </div>
       </section>
 
       <section class="tab-pane" id="pane-users" hidden>
         <div class="panel">
-          <h3>Add User Directly</h3>
-          <p class="muted small">Leave password blank to generate a one-time temporary password you can share.</p>
-          <form id="createUserForm" autocomplete="off">
-            <div class="grid-2">
-              <label class="field">
-                <span>Username</span>
-                <input id="newUserName" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. Alex">
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>Add User Directly</span>
+            </button>
+          </div>
+          <div class="panel-body">
+            <p class="muted small">Leave password blank to generate a one-time temporary password.</p>
+            <form id="createUserForm" autocomplete="off">
+              <div class="grid-2">
+                <label class="field">
+                  <span>Username</span>
+                  <input id="newUserName" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. Alex">
+                </label>
+                <label class="field">
+                  <span>Password (optional)</span>
+                  <input id="newUserPw" type="text" autocomplete="off" placeholder="Auto-generate if blank">
+                </label>
+              </div>
+              <label class="check-row">
+                <input id="newUserTrainer" type="checkbox">
+                <span>Trainer account (can log workouts for assigned clients)</span>
               </label>
-              <label class="field">
-                <span>Password (optional)</span>
-                <input id="newUserPw" type="text" autocomplete="off" placeholder="Auto-generate if blank">
-              </label>
-            </div>
-            <button class="btn primary" type="submit">Create User</button>
-            <div class="err" id="createUserErr"></div>
-          </form>
-          <div class="secret-box" id="tempSecretBox" hidden>
-            <div class="secret-label" id="tempSecretLabel">Temporary password</div>
-            <div class="secret-row">
-              <code id="tempSecretVal"></code>
-              <button type="button" class="btn small-btn" id="copyTempSecretBtn">Copy</button>
+              <button class="btn primary" type="submit">Create User</button>
+              <div class="err" id="createUserErr"></div>
+            </form>
+            <div class="secret-box" id="tempSecretBox" hidden>
+              <div class="secret-label" id="tempSecretLabel">Temporary password</div>
+              <div class="secret-row">
+                <code id="tempSecretVal"></code>
+                <button type="button" class="btn small-btn" id="copyTempSecretBtn">Copy</button>
+              </div>
             </div>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h3>Invite Links</h3>
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>Invite Links</span>
+            </button>
             <button type="button" class="btn primary small-btn" id="createInviteBtn">+ New Invite Link</button>
           </div>
-          <p class="muted small">Single-use links valid for 7 days.</p>
-          <div id="invitesList" class="list"></div>
+          <div class="panel-body">
+            <p class="muted small">Single-use links valid for 7 days.</p>
+            <div id="invitesList" class="list"></div>
+          </div>
         </div>
 
         <div class="panel">
-          <h3>Accounts</h3>
-          <div id="usersList" class="list"></div>
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>Accounts &amp; Trainer Assignments</span>
+            </button>
+          </div>
+          <div class="panel-body">
+            <div id="usersList" class="list"></div>
+          </div>
         </div>
       </section>
 
       <section class="tab-pane" id="pane-backups" hidden>
         <div class="panel">
           <div class="panel-head">
-            <h3>Data Backups</h3>
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>Data Backups</span>
+            </button>
             <button type="button" class="btn primary small-btn" id="createBackupBtn">Back Up Now</button>
           </div>
-          <p class="muted small" id="backupNote">Daily backups run automatically (last 30 kept). Downloading and restoring require home Wi-Fi.</p>
-          <div class="err" id="backupErr"></div>
-          <div class="ok" id="backupOk"></div>
-          <div id="backupsList" class="list"></div>
+          <div class="panel-body">
+            <p class="muted small">Daily backups run automatically (last 30 kept). Downloading and restoring require home Wi-Fi.</p>
+            <div class="err" id="backupErr"></div>
+            <div class="ok" id="backupOk"></div>
+            <div id="backupsList" class="list"></div>
+          </div>
         </div>
       </section>
     </div>
   </div>
 </div>
 
+<script src="static/js/api.js"></script>
+<script src="static/js/workout.js"></script>
+<script src="static/js/plans.js"></script>
+<script src="static/js/stats.js"></script>
+<script src="static/js/gym.js"></script>
+<script src="static/js/settings.js"></script>
 <script src="static/app.js"></script>
 </body>
 </html>

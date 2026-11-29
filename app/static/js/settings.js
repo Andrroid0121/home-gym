@@ -1,0 +1,385 @@
+(() => {
+  const HG = window.HG;
+
+  function inviteBaseUrl(publicUrl) {
+    if (publicUrl) return publicUrl;
+    const base = window.location.origin + window.location.pathname;
+    return base.endsWith("/") ? base : base + "/";
+  }
+
+  function openSettings() {
+    HG.$("settingsModal").hidden = false;
+    HG.syncBodyScrollLock();
+    selectSettingsTab("account");
+  }
+
+  function closeSettings() {
+    HG.$("settingsModal").hidden = true;
+    HG.syncBodyScrollLock();
+    HG.$("tempSecretBox").hidden = true;
+    HG.$("mcpSecretBox").hidden = true;
+    HG.$("pwErr").textContent = "";
+    HG.$("pwOk").textContent = "";
+  }
+
+  function selectSettingsTab(name) {
+    document.querySelectorAll("#settingsTabs .tab").forEach((t) => {
+      t.classList.toggle("active", t.dataset.tab === name);
+    });
+    for (const pane of ["account", "mcp", "users", "backups"]) {
+      HG.$(`pane-${pane}`).hidden = pane !== name;
+    }
+    if (name === "mcp") loadMcpInfo();
+    if (name === "users" && HG.user?.admin) loadUsersAndInvites();
+    if (name === "backups" && HG.user?.admin) loadBackups();
+  }
+
+  HG.$("settingsBtn").addEventListener("click", openSettings);
+  HG.$("closeSettingsBtn").addEventListener("click", closeSettings);
+  HG.$("settingsModal").addEventListener("click", (e) => {
+    if (e.target === HG.$("settingsModal")) closeSettings();
+  });
+  document.querySelectorAll("#settingsTabs .tab").forEach((btn) => {
+    btn.addEventListener("click", () => selectSettingsTab(btn.dataset.tab));
+  });
+
+  // Collapsible sections inside Settings
+  document.querySelectorAll("#settingsModal .settings-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const panel = btn.closest(".panel");
+      const body = panel?.querySelector(".panel-body");
+      if (!panel || !body) return;
+      const nowCollapsed = !body.hidden;
+      body.hidden = nowCollapsed;
+      btn.classList.toggle("collapsed", nowCollapsed);
+      btn.setAttribute("aria-expanded", String(!nowCollapsed));
+      panel.classList.toggle("is-collapsed", nowCollapsed);
+    });
+  });
+
+  // Account tab
+  HG.$("pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    HG.$("pwErr").textContent = "";
+    HG.$("pwOk").textContent = "";
+    try {
+      await HG.api("api/account/password", {
+        method: "POST",
+        body: { current: HG.$("curPw").value, password: HG.$("newPw").value },
+      });
+      HG.$("pwForm").reset();
+      HG.$("pwOk").textContent = "Password updated.";
+    } catch (err) {
+      HG.$("pwErr").textContent = err.message;
+    }
+  });
+
+  HG.$("logoutBtn").addEventListener("click", async () => {
+    await HG.api("api/logout", { method: "POST" });
+    closeSettings();
+    await HG.loadSession();
+  });
+
+  // AI / MCP tab
+  async function loadMcpInfo() {
+    const data = await HG.api("api/account/mcp");
+    HG.$("mcpUrlVal").textContent = data.mcp_url;
+    const list = HG.$("mcpTokensList");
+    list.innerHTML = "";
+    if (!data.tokens.length) {
+      list.innerHTML = '<div class="muted small">No MCP tokens created yet.</div>';
+      return;
+    }
+    for (const t of data.tokens) {
+      const row = document.createElement("div");
+      row.className = "list-item";
+      row.innerHTML = `<div class="info">
+        <strong>${HG.escapeHtml(t.label)}</strong>
+        <span class="muted small"><code>${HG.escapeHtml(t.prefix)}</code> · Last used: ${HG.escapeHtml(t.last_used_at ? t.last_used_at.replace("T", " ") : "Never")}</span>
+      </div>`;
+      const revBtn = document.createElement("button");
+      revBtn.type = "button";
+      revBtn.className = "btn danger small-btn";
+      revBtn.textContent = "Revoke";
+      revBtn.addEventListener("click", async () => {
+        if (!confirm(`Revoke MCP token "${t.label}"?`)) return;
+        await HG.api(`api/account/mcp/tokens/${t.id}`, { method: "DELETE" });
+        await loadMcpInfo();
+      });
+      row.appendChild(revBtn);
+      list.appendChild(row);
+    }
+  }
+
+  HG.$("copyMcpUrlBtn").addEventListener("click", () => HG.copyText(HG.$("mcpUrlVal").textContent, HG.$("copyMcpUrlBtn")));
+  HG.$("copyMcpSecretBtn").addEventListener("click", () => HG.copyText(HG.$("mcpSecretVal").textContent, HG.$("copyMcpSecretBtn")));
+
+  HG.$("createMcpTokenForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    HG.$("mcpErr").textContent = "";
+    try {
+      const res = await HG.api("api/account/mcp/tokens", {
+        method: "POST",
+        body: { label: HG.$("mcpTokenLabel").value.trim() },
+      });
+      HG.$("createMcpTokenForm").reset();
+      HG.$("mcpSecretVal").textContent = res.secret;
+      HG.$("mcpSecretBox").hidden = false;
+      await loadMcpInfo();
+    } catch (err) {
+      HG.$("mcpErr").textContent = err.message;
+    }
+  });
+
+  // Admin: Users, Trainers & Invites
+  function showTempSecret(label, value) {
+    HG.$("tempSecretLabel").textContent = label;
+    HG.$("tempSecretVal").textContent = value;
+    HG.$("tempSecretBox").hidden = false;
+  }
+
+  HG.$("copyTempSecretBtn").addEventListener("click", () => HG.copyText(HG.$("tempSecretVal").textContent, HG.$("copyTempSecretBtn")));
+
+  async function loadUsersAndInvites() {
+    const [users, invData] = await Promise.all([
+      HG.api("api/admin/users"),
+      HG.api("api/admin/invites"),
+    ]);
+
+    const uList = HG.$("usersList");
+    uList.innerHTML = "";
+    for (const u of users) {
+      const row = document.createElement("div");
+      row.className = "list-item";
+      row.style.flexDirection = "column";
+      row.style.alignItems = "stretch";
+
+      const top = document.createElement("div");
+      top.style.display = "flex";
+      top.style.justifyContent = "space-between";
+      top.style.alignItems = "center";
+      top.style.flexWrap = "wrap";
+      top.style.gap = "8px";
+
+      const info = document.createElement("div");
+      info.className = "info";
+      info.innerHTML = `<div><strong>${HG.escapeHtml(u.display_name)}</strong>
+        ${u.admin ? '<span class="pill">Admin</span>' : ""}
+        ${u.is_trainer ? '<span class="pill amber">Trainer</span>' : ""}</div>
+        <span class="muted small">Created ${HG.escapeHtml((u.created_at || "").slice(0, 10))}</span>`;
+
+      const acts = document.createElement("div");
+      acts.className = "actions";
+
+      const trBtn = document.createElement("button");
+      trBtn.type = "button";
+      trBtn.className = "btn small-btn";
+      trBtn.textContent = u.is_trainer ? "Disable Trainer" : "Make Trainer";
+      trBtn.addEventListener("click", async () => {
+        await HG.api(`api/admin/users/${u.id}/trainer`, {
+          method: "POST",
+          body: { is_trainer: !u.is_trainer },
+        });
+        await HG.loadSession(true);
+        await loadUsersAndInvites();
+      });
+      acts.appendChild(trBtn);
+
+      if (!u.admin) {
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "btn small-btn";
+        resetBtn.textContent = "Reset Password";
+        resetBtn.addEventListener("click", async () => {
+          if (!confirm(`Reset password for ${u.display_name}?`)) return;
+          const res = await HG.api(`api/admin/users/${u.id}/reset-password`, { method: "POST" });
+          showTempSecret(`New temporary password for ${u.display_name}`, res.password);
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn danger small-btn";
+        delBtn.textContent = "Remove";
+        delBtn.addEventListener("click", async () => {
+          if (!confirm(`Remove account "${u.display_name}"?`)) return;
+          await HG.api(`api/admin/users/${u.id}`, { method: "DELETE" });
+          await loadUsersAndInvites();
+        });
+        acts.append(resetBtn, delBtn);
+      }
+      top.append(info, acts);
+      row.appendChild(top);
+
+      // Client assignment chips for trainers
+      if (u.is_trainer) {
+        const otherUsers = users.filter((o) => o.id !== u.id);
+        const assigned = new Set(u.client_ids || []);
+        const assignWrap = document.createElement("div");
+        assignWrap.style.marginTop = "8px";
+        assignWrap.style.paddingTop = "8px";
+        assignWrap.style.borderTop = "1px solid var(--border)";
+        if (!otherUsers.length) {
+          assignWrap.innerHTML = '<span class="muted small">Add another user to assign as a client.</span>';
+        } else {
+          assignWrap.innerHTML = `<div class="muted small" style="margin-bottom:6px">Assigned clients (can log workouts for):</div>
+            <div class="muscle-checks">
+              ${otherUsers
+                .map(
+                  (o) =>
+                    `<label class="chip-check"><input type="checkbox" class="tc-cb" value="${o.id}" ${assigned.has(o.id) ? "checked" : ""}><span>${HG.escapeHtml(o.display_name)}</span></label>`
+                )
+                .join("")}
+            </div>`;
+          assignWrap.querySelectorAll(".tc-cb").forEach((cb) => {
+            cb.addEventListener("change", async () => {
+              const ids = [...assignWrap.querySelectorAll(".tc-cb:checked")].map((c) => parseInt(c.value, 10));
+              await HG.api(`api/admin/trainers/${u.id}/clients`, {
+                method: "PUT",
+                body: { client_ids: ids },
+              });
+              await HG.loadSession(true);
+            });
+          });
+        }
+        row.appendChild(assignWrap);
+      }
+
+      uList.appendChild(row);
+    }
+
+    const iList = HG.$("invitesList");
+    iList.innerHTML = "";
+    const base = inviteBaseUrl(invData.public_url);
+    if (!invData.invites.length) {
+      iList.innerHTML = '<div class="muted small">No active invite links.</div>';
+    } else {
+      for (const inv of invData.invites) {
+        const url = `${base}?invite=${encodeURIComponent(inv.code)}`;
+        const row = document.createElement("div");
+        row.className = "list-item";
+        row.innerHTML = `<div class="info">
+          <code>${HG.escapeHtml(url)}</code>
+          <span class="muted small">Expires ${HG.escapeHtml((inv.expires_at || "").slice(0, 10))}</span>
+        </div>`;
+        const acts = document.createElement("div");
+        acts.className = "actions";
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn small-btn";
+        copyBtn.textContent = "Copy Link";
+        copyBtn.addEventListener("click", () => HG.copyText(url, copyBtn));
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn danger small-btn";
+        cancelBtn.textContent = "Cancel";
+        cancelBtn.addEventListener("click", async () => {
+          await HG.api(`api/admin/invites/${encodeURIComponent(inv.code)}`, { method: "DELETE" });
+          await loadUsersAndInvites();
+        });
+        acts.append(copyBtn, cancelBtn);
+        row.appendChild(acts);
+        iList.appendChild(row);
+      }
+    }
+  }
+
+  HG.$("createUserForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    HG.$("createUserErr").textContent = "";
+    try {
+      const res = await HG.api("api/admin/users", {
+        method: "POST",
+        body: {
+          username: HG.$("newUserName").value.trim(),
+          password: HG.$("newUserPw").value,
+          is_trainer: HG.$("newUserTrainer").checked,
+        },
+      });
+      HG.$("createUserForm").reset();
+      if (res.password) {
+        showTempSecret(`Temporary password for ${res.user.display_name}`, res.password);
+      }
+      await loadUsersAndInvites();
+    } catch (err) {
+      HG.$("createUserErr").textContent = err.message;
+    }
+  });
+
+  HG.$("createInviteBtn").addEventListener("click", async () => {
+    const res = await HG.api("api/admin/invites", { method: "POST" });
+    const url = `${inviteBaseUrl(res.public_url)}?invite=${encodeURIComponent(res.code)}`;
+    showTempSecret("New invite link (valid 7 days)", url);
+    await loadUsersAndInvites();
+  });
+
+  // Backups tab
+  async function loadBackups() {
+    HG.$("backupErr").textContent = "";
+    const data = await HG.api("api/admin/backups");
+    const list = HG.$("backupsList");
+    list.innerHTML = "";
+    if (!data.backups.length) {
+      list.innerHTML = '<div class="muted small">No backups yet.</div>';
+      return;
+    }
+    for (const b of data.backups) {
+      const row = document.createElement("div");
+      row.className = "list-item";
+      row.innerHTML = `<div class="info">
+        <strong>${HG.escapeHtml(b.name)}</strong>
+        <span class="muted small">${HG.escapeHtml(b.kind)} · ${HG.fmtSize(b.size)} · ${HG.escapeHtml(b.modified.replace("T", " "))}</span>
+      </div>`;
+      const acts = document.createElement("div");
+      acts.className = "actions";
+      if (!data.outside) {
+        const dl = document.createElement("a");
+        dl.className = "btn small-btn";
+        dl.href = `api/admin/backups/${encodeURIComponent(b.name)}`;
+        dl.textContent = "Download";
+
+        const restoreBtn = document.createElement("button");
+        restoreBtn.type = "button";
+        restoreBtn.className = "btn small-btn";
+        restoreBtn.textContent = "Restore";
+        restoreBtn.addEventListener("click", async () => {
+          if (!confirm(`Restore gym data from ${b.name}? (A safety backup will be taken first; accounts are preserved.)`)) return;
+          HG.$("backupErr").textContent = "";
+          HG.$("backupOk").textContent = "";
+          try {
+            const res = await HG.api(`api/admin/backups/${encodeURIComponent(b.name)}/restore`, { method: "POST" });
+            HG.$("backupOk").textContent = `Restored ${res.restored_files} file(s). Safety backup: ${res.safety_backup}`;
+            await loadBackups();
+          } catch (err) {
+            HG.$("backupErr").textContent = err.message;
+          }
+        });
+        acts.append(dl, restoreBtn);
+      }
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn danger small-btn";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        if (!confirm(`Delete backup ${b.name}?`)) return;
+        await HG.api(`api/admin/backups/${encodeURIComponent(b.name)}`, { method: "DELETE" });
+        await loadBackups();
+      });
+      acts.appendChild(delBtn);
+      row.appendChild(acts);
+      list.appendChild(row);
+    }
+  }
+
+  HG.$("createBackupBtn").addEventListener("click", async () => {
+    HG.$("backupErr").textContent = "";
+    HG.$("backupOk").textContent = "";
+    try {
+      const res = await HG.api("api/admin/backups", { method: "POST" });
+      HG.$("backupOk").textContent = `Created ${res.name}`;
+      await loadBackups();
+    } catch (err) {
+      HG.$("backupErr").textContent = err.message;
+    }
+  });
+})();

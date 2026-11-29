@@ -1,0 +1,604 @@
+"""Comprehensive tests for Home Gym v1: equipment, exercises, plans, live sessions, volume math, trainer mode, stats, MCP, and migrations."""
+import json
+import sqlite3
+
+import pytest
+
+from app.app import create_app
+from core import config
+
+
+@pytest.fixture()
+def app_ctx(tmp_path, monkeypatch):
+    monkeypatch.setenv("GYM_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setenv("LOGS_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("GYM_HOME_PORT", "8100")
+    monkeypatch.setenv("GYM_OUTSIDE_PORT", "8101")
+    flask_app = create_app(failure_delay=0.0)
+    flask_app.config["TESTING"] = True
+    return flask_app
+
+
+def _setup_admin_and_member(app_ctx):
+    admin = app_ctx.test_client()
+    assert admin.post("/api/setup", json={"username": "Lucas", "password": "password123"}).status_code == 201
+
+    r = admin.post("/api/admin/users", json={"username": "Alex", "password": "password123"})
+    assert r.status_code == 201
+    alex_id = r.get_json()["user"]["id"]
+
+    member = app_ctx.test_client()
+    assert member.post("/api/login", json={"username": "Alex", "password": "password123"}).status_code == 200
+    return admin, member, alex_id
+
+
+def test_equipment_and_exercise_library_filtering(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+
+    # Stock exercises are seeded automatically (include_unavailable=1 shows all)
+    all_ex = member.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    assert len(all_ex) >= 40
+    db_bench = next(e for e in all_ex if e["name"] == "Dumbbell Bench Press")
+    assert db_bench["laterality"] == "bilateral"
+    assert db_bench["load_type"] == "per_hand"
+
+    chop = next(e for e in all_ex if e["name"] == "Cable Woodchop")
+    assert chop["laterality"] == "unilateral"
+    assert chop["load_type"] == "per_side"
+
+    # Member cannot add equipment
+    assert member.post("/api/admin/equipment", json={"name": "DBs", "category": "dumbbells"}).status_code == 403
+
+    # By default, /api/exercises only shows exercises matching available gym equipment (bodyweight initially)
+    avail_before = member.get("/api/exercises").get_json()["exercises"]
+    assert all(e["equipment_category"] == "bodyweight" for e in avail_before)
+
+    # Member cannot create an exercise for equipment not in the gym
+    r_bad_ex = member.post(
+        "/api/exercises",
+        json={
+            "name": "Kettlebell Snatch",
+            "equipment_category": "kettlebells",
+            "laterality": "unilateral",
+            "load_type": "per_side",
+            "primary_muscles": ["Shoulders"],
+        },
+    )
+    assert r_bad_ex.status_code == 400
+
+    # Admin adds dumbbells & cable machine
+    r1 = admin.post(
+        "/api/admin/equipment",
+        json={
+            "name": "Hex Dumbbells",
+            "category": "dumbbells",
+            "config": {"weights": [5, 10, 15, 20, 25, 30, 40, 50], "pair": True},
+        },
+    )
+    assert r1.status_code == 201
+    assert "5-50 lb" in r1.get_json()["summary"]
+
+    r2 = admin.post(
+        "/api/admin/equipment",
+        json={
+            "name": "Cable Pulley",
+            "category": "pulley",
+            "config": {"plate_loaded": True, "ratio": "1:1"},
+        },
+    )
+    assert r2.status_code == 201
+
+    avail_after = member.get("/api/exercises").get_json()["exercises"]
+    cats = {e["equipment_category"] for e in avail_after}
+    assert {"bodyweight", "dumbbells", "pulley"}.issubset(cats)
+    assert "barbell" not in cats
+
+    # Multi-equipment check: adding barbell + plates unlocks Barbell Deadlift, but NOT Barbell Bench Press (needs bench + rack)
+    admin.post("/api/admin/equipment", json={"name": "Olympic Bar", "category": "barbell", "config": {"bar_weight": 45}})
+    admin.post("/api/admin/equipment", json={"name": "Bumper Plates", "category": "plates", "config": {"pairs": {"45": 2}}})
+    names_bp = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
+    assert "Barbell Deadlift" in names_bp
+    assert "Barbell Bench Press" not in names_bp
+    assert "Barbell Back Squat" not in names_bp
+
+    admin.post("/api/admin/equipment", json={"name": "Power Rack", "category": "rack"})
+    names_bpr = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
+    assert "Barbell Back Squat" in names_bpr
+    assert "Barbell Bench Press" not in names_bpr
+
+    admin.post("/api/admin/equipment", json={"name": "Adjustable Bench", "category": "bench"})
+    names_all = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
+    assert "Barbell Bench Press" in names_all
+
+    # Member CAN create an exercise using specific named equipment IDs
+    cable_id = r2.get_json()["id"]
+    r_ok_ex = member.post(
+        "/api/exercises",
+        json={
+            "name": "High-to-Low Cable Chop",
+            "required_equipment_ids": [cable_id],
+            "laterality": "unilateral",
+            "load_type": "per_side",
+            "primary_muscles": ["Core"],
+            "url": "https://example.com/cable-chop",
+            "notes": "Keep arms straight",
+        },
+    )
+    assert r_ok_ex.status_code == 201
+    assert r_ok_ex.get_json()["url"] == "https://example.com/cable-chop"
+    assert r_ok_ex.get_json()["required_equipment_ids"] == [cable_id]
+    assert r_ok_ex.get_json()["equipment_names"] == ["Cable Pulley"]
+
+    # Invalid URL scheme rejected
+    assert member.post(
+        "/api/exercises",
+        json={
+            "name": "Bad URL Exercise",
+            "equipment_category": "pulley",
+            "laterality": "bilateral",
+            "load_type": "total",
+            "primary_muscles": ["Core"],
+            "url": "javascript:alert(1)",
+        },
+    ).status_code == 400
+
+
+def test_plans_match_all_supersets_and_download(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    ex1 = next(e for e in exs if e["name"] == "Dumbbell Bench Press")["id"]
+    ex2 = next(e for e in exs if e["name"] == "Cable Woodchop")["id"]
+
+    # Admin publishes a library template with match_sets, match_reps, match_rest enabled
+    r = admin.post(
+        "/api/plans",
+        json={
+            "name": "Upper Power",
+            "description": "Admin template",
+            "is_template": True,
+            "default_sets": 4,
+            "default_rep_min": 6,
+            "default_rep_max": 10,
+            "default_rest_sec": 75,
+            "match_sets": True,
+            "match_reps": True,
+            "match_rest": True,
+            "exercises": [
+                {"exercise_id": ex1, "superset_group": "A", "sets": 1, "rep_min": 1, "rep_max": 2, "rest_sec": 10},
+                {"exercise_id": ex2, "superset_group": "A", "sets": 2, "rep_min": 5, "rep_max": 6, "rest_sec": 20},
+            ],
+        },
+    )
+    assert r.status_code == 201
+    tpl = r.get_json()
+    assert tpl["is_template"] is True
+    # Match-all forced all exercises to 4 sets, 6-10 reps, 75s rest
+    for item in tpl["exercises"]:
+        assert item["sets"] == 4
+        assert item["rep_min"] == 6
+        assert item["rep_max"] == 10
+        assert item["rest_sec"] == 75
+        assert item["superset_group"] == "A"
+
+    # Member cannot publish a template
+    assert member.post(
+        "/api/plans",
+        json={"name": "Sneaky", "is_template": True, "exercises": [{"exercise_id": ex1}]},
+    ).status_code == 403
+
+    # Member downloads template into My Plans
+    dl = member.post(f"/api/plans/{tpl['id']}/download")
+    assert dl.status_code == 201
+    my_plan = dl.get_json()
+    assert my_plan["is_template"] is False
+    assert my_plan["source_plan_id"] == tpl["id"]
+    assert len(my_plan["exercises"]) == 2
+
+
+def test_live_session_bilateral_unilateral_volume_extra_sets_and_prs(app_ctx):
+    admin, _, _ = _setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    db_bench_id = next(e for e in exs if e["name"] == "Dumbbell Bench Press")["id"]
+    chop_id = next(e for e in exs if e["name"] == "Cable Woodchop")["id"]
+
+    # Create a 1-set plan for quick testing
+    plan = admin.post(
+        "/api/plans",
+        json={
+            "name": "Quick Test",
+            "exercises": [
+                {"exercise_id": db_bench_id, "sets": 1, "rep_min": 8, "rep_max": 12, "rest_sec": 60},
+                {"exercise_id": chop_id, "sets": 1, "rep_min": 10, "rep_max": 15, "rest_sec": 45},
+            ],
+        },
+    ).get_json()
+
+    # Start session from plan
+    sess = admin.post("/api/sessions/start", json={"plan_id": plan["id"]}).get_json()
+    sid = sess["id"]
+    se_bench = sess["exercises"][0]
+    se_chop = sess["exercises"][1]
+
+    # Log simultaneous dumbbell set with optional set note + exercise session note
+    assert admin.patch(
+        f"/api/sessions/{sid}/exercises/{se_bench['id']}",
+        json={"notes": "Bench notch 2"},
+    ).status_code == 200
+    r_b = admin.patch(
+        f"/api/sessions/{sid}/sets/{se_bench['sets'][0]['id']}",
+        json={"weight_lb": 40, "reps": 10, "done": True, "notes": "Paused reps"},
+    ).get_json()
+    assert r_b["volume_lb"] == 800.0
+    assert r_b["notes"] == "Paused reps"
+
+    # Add an extra set to Dumbbell Bench Press (+ Add Set)
+    sess = admin.post(f"/api/sessions/{sid}/exercises/{se_bench['id']}/sets").get_json()
+    extra_set = sess["exercises"][0]["sets"][1]
+    assert extra_set["is_extra"] is True
+    r_b2 = admin.patch(
+        f"/api/sessions/{sid}/sets/{extra_set['id']}",
+        json={"weight_lb": 45, "reps": 8, "done": True},
+    ).get_json()
+    assert r_b2["volume_lb"] == 720.0  # 45 * 2 * 8
+
+    # Log unilateral Cable Woodchop: Left 30x12 (360) + Right 30x10 (300) = 660 lb
+    r_c = admin.patch(
+        f"/api/sessions/{sid}/sets/{se_chop['sets'][0]['id']}",
+        json={
+            "left_weight_lb": 30,
+            "left_reps": 12,
+            "left_done": True,
+            "right_weight_lb": 30,
+            "right_reps": 10,
+            "right_done": True,
+        },
+    ).get_json()
+    assert r_c["volume_lb"] == 660.0
+
+    # End session -> total volume = 800 + 720 + 660 = 2180 lb, and 2 new PRs!
+    end = admin.post(f"/api/sessions/{sid}/end", json={"notes": "Felt strong"}).get_json()
+    assert end["session"]["total_volume_lb"] == 2180.0
+    assert len(end["new_prs"]) == 2
+
+    # Stats overview, PRs, muscle usage, and exercise progress
+    ov = admin.get("/api/stats/overview?days=30").get_json()
+    assert ov["total_sessions"] == 1
+    assert ov["total_volume_lb"] == 2180.0
+
+    prs = admin.get("/api/stats/prs").get_json()["prs"]
+    bench_pr = next(p for p in prs if p["exercise_id"] == db_bench_id)
+    assert bench_pr["max_weight_lb"] == 45.0
+
+    muscles = {m["muscle"]: m["sets"] for m in admin.get("/api/stats/muscles?days=30").get_json()["muscles"]}
+    assert muscles["Chest"] == 2.0        # 2 primary sets
+    assert muscles["Core"] == 1.0         # 1 primary set (woodchop)
+    assert muscles["Triceps"] == 1.0      # 2 secondary sets * 0.5
+
+    hist = admin.get(f"/api/stats/exercise/{db_bench_id}").get_json()
+    assert len(hist["points"]) == 1
+    assert hist["points"][0]["best_weight_lb"] == 45.0
+
+
+def test_trainer_assignment_and_coaching_mode(app_ctx):
+    admin, member, alex_id = _setup_admin_and_member(app_ctx)
+
+    # Create a second user who is NOT assigned to Alex
+    admin.post("/api/admin/users", json={"username": "Sam", "password": "password123"})
+    sam = app_ctx.test_client()
+    sam.post("/api/login", json={"username": "Sam", "password": "password123"})
+
+    # Sam cannot act as Alex
+    assert sam.get("/api/sessions/history", headers={"X-Act-As-User": str(alex_id)}).status_code == 403
+
+    # Admin assigns themselves (id=1) as trainer for Alex
+    users = admin.get("/api/admin/users").get_json()
+    lucas_id = next(u["id"] for u in users if u["username"] == "Lucas")
+    assert admin.put(f"/api/admin/trainers/{lucas_id}/clients", json={"client_ids": [alex_id]}).status_code == 200
+
+    # Session info for Lucas now lists Alex as a client
+    sess_info = admin.get("/api/session").get_json()
+    assert any(c["id"] == alex_id for c in sess_info["clients"])
+
+    # Lucas starts and ends a custom workout FOR Alex using X-Act-As-User
+    ex_id = admin.get("/api/exercises").get_json()["exercises"][0]["id"]
+    started = admin.post(
+        "/api/sessions/start",
+        json={"title": "Coached Leg Day"},
+        headers={"X-Act-As-User": str(alex_id)},
+    ).get_json()
+    sid = started["id"]
+    admin.post(
+        f"/api/sessions/{sid}/exercises",
+        json={"exercise_id": ex_id, "sets": 1},
+        headers={"X-Act-As-User": str(alex_id)},
+    )
+    end = admin.post(f"/api/sessions/{sid}/end", headers={"X-Act-As-User": str(alex_id)}).get_json()
+    assert end["session"]["user_id"] == alex_id
+    assert end["session"]["logged_by_user_id"] == lucas_id
+
+    # Alex sees the coached session in their own history!
+    alex_hist = member.get("/api/sessions/history").get_json()["sessions"]
+    assert len(alex_hist) == 1
+    assert alex_hist[0]["title"] == "Coached Leg Day"
+    assert alex_hist[0]["logged_by_name"] == "Lucas"
+
+
+def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+
+    # Unauthenticated /mcp rejected
+    anon = app_ctx.test_client()
+    assert anon.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 401
+
+    # Create tokens for admin and member
+    admin_tok = admin.post("/api/account/mcp/tokens", json={"label": "Claude Admin"}).get_json()["secret"]
+    member_tok = member.post("/api/account/mcp/tokens", json={"label": "Claude Member"}).get_json()["secret"]
+
+    def rpc(token, method, params=None):
+        return anon.post(
+            "/mcp",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+        )
+
+    # Initialize
+    assert rpc(admin_tok, "initialize").get_json()["result"]["serverInfo"]["name"] == "Home Gym"
+
+    # Member tools/list hides admin-only tools
+    m_tools = [t["name"] for t in rpc(member_tok, "tools/list").get_json()["result"]["tools"]]
+    assert "list_equipment" in m_tools
+    assert "add_equipment" not in m_tools
+
+    # Member calling add_equipment gets isError=True
+    m_call = rpc(member_tok, "tools/call", {"name": "add_equipment", "arguments": {"name": "Bar", "category": "barbell"}})
+    assert m_call.get_json()["result"]["isError"] is True
+
+    # Admin tools/list includes add_equipment and calling it succeeds
+    a_tools = [t["name"] for t in rpc(admin_tok, "tools/list").get_json()["result"]["tools"]]
+    assert "add_equipment" in a_tools
+    a_call = rpc(
+        admin_tok,
+        "tools/call",
+        {
+            "name": "add_equipment",
+            "arguments": {"name": "Olympic Bar", "category": "barbell", "config": {"bar_weight": 45}},
+        },
+    ).get_json()["result"]
+    assert a_call["isError"] is False
+    assert json.loads(a_call["content"][0]["text"])["name"] == "Olympic Bar"
+
+    # Member logs a workout via MCP with exercise & set notes
+    log_res = rpc(
+        member_tok,
+        "tools/call",
+        {
+            "name": "log_workout_session",
+            "arguments": {
+                "title": "MCP Push Day",
+                "duration_min": 35,
+                "exercises": [
+                    {
+                        "exercise_name": "Dumbbell Bench Press",
+                        "notes": "Flat bench",
+                        "sets": [{"weight_lb": 35, "reps": 10, "notes": "Smooth reps"}],
+                    }
+                ],
+            },
+        },
+    ).get_json()["result"]
+    assert log_res["isError"] is False
+    parsed = json.loads(log_res["content"][0]["text"])
+    assert parsed["session"]["total_volume_lb"] == 700.0  # 35 * 2 * 10
+    sid = parsed["session"]["id"]
+
+    # Member inspects session detail & exercise progress via MCP
+    det = json.loads(
+        rpc(member_tok, "tools/call", {"name": "get_session_detail", "arguments": {"session_id": sid}})
+        .get_json()["result"]["content"][0]["text"]
+    )
+    assert det["exercises"][0]["notes"] == "Flat bench"
+    assert det["exercises"][0]["sets"][0]["notes"] == "Smooth reps"
+
+    prog = json.loads(
+        rpc(member_tok, "tools/call", {"name": "get_exercise_progress", "arguments": {"exercise_name": "Dumbbell Bench Press"}})
+        .get_json()["result"]["content"][0]["text"]
+    )
+    assert len(prog["points"]) == 1 and prog["points"][0]["best_weight_lb"] == 35.0
+
+    # Admin updates an exercise URL via MCP
+    upd = rpc(
+        admin_tok,
+        "tools/call",
+        {"name": "update_exercise", "arguments": {"exercise_name": "Cable Woodchop", "url": "https://example.com/chop"}},
+    ).get_json()["result"]
+    assert upd["isError"] is False
+    assert json.loads(upd["content"][0]["text"])["url"] == "https://example.com/chop"
+
+    # Member can add an exercise for available equipment (barbell was added above), rejected for unavailable (kettlebells)
+    assert rpc(
+        member_tok,
+        "tools/call",
+        {
+            "name": "add_exercise",
+            "arguments": {
+                "name": "Landmine Press",
+                "equipment_category": "barbell",
+                "laterality": "unilateral",
+                "load_type": "per_side",
+                "primary_muscles": ["Shoulders"],
+                "url": "https://example.com/landmine",
+            },
+        },
+    ).get_json()["result"]["isError"] is False
+    assert rpc(
+        member_tok,
+        "tools/call",
+        {
+            "name": "add_exercise",
+            "arguments": {
+                "name": "KB Clean",
+                "equipment_category": "kettlebells",
+                "laterality": "unilateral",
+                "load_type": "per_side",
+                "primary_muscles": ["Shoulders"],
+            },
+        },
+    ).get_json()["result"]["isError"] is True
+
+
+    # Admin adds pulley + rope accessory, links exercise by required_equipment_ids, updates, and deletes it
+    pulley_eq = json.loads(
+        rpc(
+            admin_tok,
+            "tools/call",
+            {
+                "name": "add_equipment",
+                "arguments": {"name": "Home Pulley", "category": "pulley", "config": {"plate_loaded": True, "ratio": "1:1"}},
+            },
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    rope_eq = json.loads(
+        rpc(
+            admin_tok,
+            "tools/call",
+            {"name": "add_equipment", "arguments": {"name": "Tricep Rope", "category": "accessory"}},
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    added_ex = json.loads(
+        rpc(
+            admin_tok,
+            "tools/call",
+            {
+                "name": "add_exercise",
+                "arguments": {
+                    "name": "Rope Face Pull",
+                    "required_equipment_ids": [pulley_eq["id"], rope_eq["id"]],
+                    "laterality": "bilateral",
+                    "load_type": "total",
+                    "primary_muscles": ["Shoulders", "Back"],
+                },
+            },
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    assert added_ex["required_equipment_ids"] == [pulley_eq["id"], rope_eq["id"]]
+    assert added_ex["equipment_names"] == ["Home Pulley", "Tricep Rope"]
+
+    # Update exercise equipment_ids via MCP
+    upd_ex = json.loads(
+        rpc(
+            admin_tok,
+            "tools/call",
+            {
+                "name": "update_exercise",
+                "arguments": {"exercise_id": added_ex["id"], "required_equipment_ids": [pulley_eq["id"]]},
+            },
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    assert upd_ex["required_equipment_ids"] == [pulley_eq["id"]]
+    assert upd_ex["equipment_names"] == ["Home Pulley"]
+
+    # Delete exercise via MCP (blocked for non-admin, allowed for admin)
+    assert rpc(
+        member_tok, "tools/call", {"name": "delete_exercise", "arguments": {"exercise_id": added_ex["id"]}}
+    ).get_json()["result"]["isError"] is True
+    del_ex = json.loads(
+        rpc(
+            admin_tok, "tools/call", {"name": "delete_exercise", "arguments": {"exercise_id": added_ex["id"]}}
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    assert del_ex["deleted"] is True
+
+    # Create, update (without re-sending exercises), and delete a workout plan via MCP
+    plan = json.loads(
+        rpc(
+            admin_tok,
+            "tools/call",
+            {
+                "name": "create_workout_plan",
+                "arguments": {
+                    "name": "MCP Test Plan",
+                    "is_template": True,
+                    "exercises": [{"exercise_name": "Dumbbell Bench Press", "sets": 3, "rep_min": 8, "rep_max": 12}],
+                },
+            },
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    upd_plan = json.loads(
+        rpc(
+            admin_tok,
+            "tools/call",
+            {"name": "update_workout_plan", "arguments": {"plan_id": plan["id"], "name": "MCP Test Plan v2"}},
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    assert upd_plan["name"] == "MCP Test Plan v2"
+    assert len(upd_plan["exercises"]) == 1
+    del_plan = json.loads(
+        rpc(
+            admin_tok, "tools/call", {"name": "delete_workout_plan", "arguments": {"plan_id": plan["id"]}}
+        ).get_json()["result"]["content"][0]["text"]
+    )
+    assert del_plan["deleted"] is True
+
+
+def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypatch):
+    """Simulate an existing server running the v0 foundation DB upgrading to v1."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setenv("GYM_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setenv("LOGS_DIR", str(tmp_path / "logs"))
+
+    # Create v0 accounts.db (without is_trainer, trainer_clients, mcp_tokens)
+    ac = sqlite3.connect(data_dir / "accounts.db")
+    ac.executescript(
+        """
+        CREATE TABLE accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            display_name TEXT NOT NULL,
+            pw_hash TEXT NOT NULL,
+            pw_version TEXT NOT NULL,
+            is_admin INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE invites (
+            code TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_at TEXT,
+            used_by TEXT
+        );
+        INSERT INTO accounts (username, display_name, pw_hash, pw_version, is_admin, created_at)
+        VALUES ('ExistingAdmin', 'ExistingAdmin', 'dummy', 'v1', 1, '2026-11-28T00:00:00');
+        PRAGMA user_version = 0;
+        """
+    )
+    ac.close()
+
+    # Create v0 gym.db (only settings table)
+    gc = sqlite3.connect(data_dir / "gym.db")
+    gc.executescript(
+        """
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO settings (key, value) VALUES ('keep_me', 'yes');
+        PRAGMA user_version = 0;
+        """
+    )
+    gc.close()
+
+    # Boot v1 app -> migrates both DBs cleanly without losing ExistingAdmin or settings!
+    flask_app = create_app(failure_delay=0.0)
+    assert flask_app is not None
+
+    ac2 = sqlite3.connect(data_dir / "accounts.db")
+    row = ac2.execute("SELECT username, is_admin, is_trainer FROM accounts").fetchone()
+    assert row == ("ExistingAdmin", 1, 0)
+    assert ac2.execute("PRAGMA user_version").fetchone()[0] == 1
+    ac2.close()
+
+    gc2 = sqlite3.connect(data_dir / "gym.db")
+    assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
+    assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 5
+    gc2.close()

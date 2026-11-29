@@ -1,0 +1,387 @@
+"""Workout volume math, Personal Records (PRs), muscle group usage, and session analytics."""
+import json
+from datetime import date, datetime, timedelta
+
+from flask import jsonify, request
+
+from app.database import get_adb, get_gdb
+from app.gym_equipment import MUSCLE_GROUPS
+from core.accounts import resolve_target_user
+
+
+def compute_set_volume(load_type, laterality, s):
+    """Compute total weight lifted (lbs) for a single set row (dict or sqlite3.Row).
+
+    - unilateral: sums completed Left (left_weight * left_reps) + completed Right (right_weight * right_reps).
+    - bilateral + per_hand (simultaneous dumbbells): weight * 2 * reps when done.
+    - bilateral + total/bodyweight: weight * reps when done.
+    """
+    if laterality == "unilateral":
+        vol = 0.0
+        if s["left_done"]:
+            vol += float(s["left_weight_lb"] or 0) * int(s["left_reps"] or 0)
+        if s["right_done"]:
+            vol += float(s["right_weight_lb"] or 0) * int(s["right_reps"] or 0)
+        return round(vol, 2)
+    if not s["done"]:
+        return 0.0
+    w = float(s["weight_lb"] or 0)
+    r = int(s["reps"] or 0)
+    mult = 2.0 if load_type == "per_hand" else 1.0
+    return round(w * mult * r, 2)
+
+
+def set_is_completed(laterality, s):
+    if laterality == "unilateral":
+        return bool(s["left_done"] or s["right_done"])
+    return bool(s["done"])
+
+
+def set_peak_weight_and_1rm(laterality, s):
+    """Return (best_weight_lb, est_1rm_lb) for a completed set."""
+    candidates = []
+    if laterality == "unilateral":
+        if s["left_done"] and s["left_weight_lb"] is not None:
+            candidates.append((float(s["left_weight_lb"]), int(s["left_reps"] or 0)))
+        if s["right_done"] and s["right_weight_lb"] is not None:
+            candidates.append((float(s["right_weight_lb"]), int(s["right_reps"] or 0)))
+    elif s["done"] and s["weight_lb"] is not None:
+        candidates.append((float(s["weight_lb"]), int(s["reps"] or 0)))
+
+    best_w = 0.0
+    best_1rm = 0.0
+    for w, r in candidates:
+        if w > best_w:
+            best_w = w
+        if w > 0 and r > 0:
+            est = w if r == 1 else w * (1.0 + r / 30.0)
+            if est > best_1rm:
+                best_1rm = est
+    return round(best_w, 2), round(best_1rm, 1)
+
+
+def _cutoff_iso(days):
+    if not days or days <= 0:
+        return None
+    return (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+
+
+def compute_stats_overview(gdb, user_id, days=30):
+    cutoff = _cutoff_iso(days)
+    params = [user_id]
+    where = "user_id = ? AND ended_at IS NOT NULL"
+    if cutoff:
+        where += " AND started_at >= ?"
+        params.append(cutoff)
+
+    rows = gdb.execute(
+        f"SELECT id, title, started_at, ended_at, duration_sec, total_volume_lb "
+        f"FROM workout_sessions WHERE {where} ORDER BY started_at ASC",
+        params,
+    ).fetchall()
+
+    total_sessions = len(rows)
+    total_duration_sec = sum(int(r["duration_sec"] or 0) for r in rows)
+    total_volume_lb = round(sum(float(r["total_volume_lb"] or 0) for r in rows), 1)
+    avg_duration_sec = int(total_duration_sec / total_sessions) if total_sessions else 0
+
+    # Average training hours per week over the selected window
+    if not rows:
+        avg_hours_per_week = 0.0
+    else:
+        if days and days > 0:
+            weeks = max(1.0, days / 7.0)
+        else:
+            try:
+                first_d = date.fromisoformat(rows[0]["started_at"][:10])
+                span_days = max(7, (date.today() - first_d).days + 1)
+            except ValueError:
+                span_days = 7
+            weeks = span_days / 7.0
+        avg_hours_per_week = round((total_duration_sec / 3600.0) / weeks, 1)
+
+    series = [
+        {
+            "id": r["id"],
+            "title": r["title"],
+            "date": r["started_at"][:10],
+            "volume_lb": round(float(r["total_volume_lb"] or 0), 1),
+            "duration_sec": int(r["duration_sec"] or 0),
+        }
+        for r in rows[-20:]
+    ]
+
+    return {
+        "days": days,
+        "total_sessions": total_sessions,
+        "total_duration_sec": total_duration_sec,
+        "avg_duration_sec": avg_duration_sec,
+        "total_volume_lb": total_volume_lb,
+        "avg_hours_per_week": avg_hours_per_week,
+        "recent_series": series,
+    }
+
+
+def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
+    """Return dict[exercise_id] -> PR stats across completed sessions for `user_id`."""
+    params = [user_id]
+    extra = ""
+    if exclude_session_id is not None:
+        extra = " AND ws.id != ?"
+        params.append(exclude_session_id)
+
+    rows = gdb.execute(
+        "SELECT ws.id AS session_id, ws.started_at, e.id AS exercise_id, e.name AS exercise_name, "
+        "e.laterality, e.load_type, e.equipment_category, e.primary_muscles_json, e.secondary_muscles_json, ss.* "
+        "FROM session_sets ss "
+        "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+        "JOIN workout_sessions ws ON ws.id = se.session_id "
+        "JOIN exercises e ON e.id = se.exercise_id "
+        f"WHERE ws.user_id = ? AND ws.ended_at IS NOT NULL{extra} "
+        "ORDER BY ws.started_at ASC, ss.id ASC",
+        params,
+    ).fetchall()
+
+    prs = {}
+    for r in rows:
+        if not set_is_completed(r["laterality"], r):
+            continue
+        eid = r["exercise_id"]
+        best_w, est_1rm = set_peak_weight_and_1rm(r["laterality"], r)
+        vol = compute_set_volume(r["load_type"], r["laterality"], r)
+        rec = prs.setdefault(
+            eid,
+            {
+                "exercise_id": eid,
+                "exercise_name": r["exercise_name"],
+                "equipment_category": r["equipment_category"],
+                "laterality": r["laterality"],
+                "load_type": r["load_type"],
+                "primary_muscles": json.loads(r["primary_muscles_json"] or "[]"),
+                "secondary_muscles": json.loads(r["secondary_muscles_json"] or "[]"),
+                "max_weight_lb": 0.0,
+                "max_weight_date": None,
+                "best_est_1rm_lb": 0.0,
+                "best_est_1rm_date": None,
+                "best_set_volume_lb": 0.0,
+                "best_set_volume_date": None,
+                "total_sets": 0,
+            },
+        )
+        rec["total_sets"] += 1
+        d = r["started_at"][:10]
+        if best_w > rec["max_weight_lb"]:
+            rec["max_weight_lb"] = best_w
+            rec["max_weight_date"] = d
+        if est_1rm > rec["best_est_1rm_lb"]:
+            rec["best_est_1rm_lb"] = est_1rm
+            rec["best_est_1rm_date"] = d
+        if vol > rec["best_set_volume_lb"]:
+            rec["best_set_volume_lb"] = vol
+            rec["best_set_volume_date"] = d
+
+    return prs
+
+
+def compute_muscle_usage(gdb, user_id, days=30):
+    cutoff = _cutoff_iso(days)
+    params = [user_id]
+    where = "ws.user_id = ? AND ws.ended_at IS NOT NULL"
+    if cutoff:
+        where += " AND ws.started_at >= ?"
+        params.append(cutoff)
+
+    rows = gdb.execute(
+        "SELECT e.laterality, e.load_type, e.primary_muscles_json, e.secondary_muscles_json, ss.* "
+        "FROM session_sets ss "
+        "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+        "JOIN workout_sessions ws ON ws.id = se.session_id "
+        "JOIN exercises e ON e.id = se.exercise_id "
+        f"WHERE {where}",
+        params,
+    ).fetchall()
+
+    usage = {m: {"muscle": m, "sets": 0.0, "volume_lb": 0.0} for m in MUSCLE_GROUPS}
+    for r in rows:
+        if not set_is_completed(r["laterality"], r):
+            continue
+        vol = compute_set_volume(r["load_type"], r["laterality"], r)
+        prim = json.loads(r["primary_muscles_json"] or "[]")
+        sec = json.loads(r["secondary_muscles_json"] or "[]")
+        for m in prim:
+            if m in usage:
+                usage[m]["sets"] = round(usage[m]["sets"] + 1.0, 1)
+                usage[m]["volume_lb"] = round(usage[m]["volume_lb"] + vol, 1)
+        for m in sec:
+            if m in usage:
+                usage[m]["sets"] = round(usage[m]["sets"] + 0.5, 1)
+                usage[m]["volume_lb"] = round(usage[m]["volume_lb"] + vol * 0.5, 1)
+
+    return sorted(usage.values(), key=lambda x: (-x["sets"], x["muscle"]))
+
+
+def compute_exercise_history(gdb, user_id, exercise_id, days=0):
+    ex = gdb.execute("SELECT * FROM exercises WHERE id=?", (exercise_id,)).fetchone()
+    if not ex:
+        return None
+    cutoff = _cutoff_iso(days)
+    params = [user_id, exercise_id]
+    where = "ws.user_id = ? AND ws.ended_at IS NOT NULL AND se.exercise_id = ?"
+    if cutoff:
+        where += " AND ws.started_at >= ?"
+        params.append(cutoff)
+    rows = gdb.execute(
+        "SELECT ws.id AS session_id, ws.title, ws.started_at, ss.* "
+        "FROM session_sets ss "
+        "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+        "JOIN workout_sessions ws ON ws.id = se.session_id "
+        f"WHERE {where} "
+        "ORDER BY ws.started_at ASC, ss.set_number ASC",
+        params,
+    ).fetchall()
+
+    by_sess = {}
+    order = []
+    for r in rows:
+        if not set_is_completed(ex["laterality"], r):
+            continue
+        sid = r["session_id"]
+        if sid not in by_sess:
+            by_sess[sid] = {
+                "session_id": sid,
+                "title": r["title"],
+                "date": r["started_at"][:10],
+                "best_weight_lb": 0.0,
+                "best_est_1rm_lb": 0.0,
+                "total_volume_lb": 0.0,
+                "completed_sets": 0,
+            }
+            order.append(sid)
+        entry = by_sess[sid]
+        bw, est = set_peak_weight_and_1rm(ex["laterality"], r)
+        vol = compute_set_volume(ex["load_type"], ex["laterality"], r)
+        entry["best_weight_lb"] = max(entry["best_weight_lb"], bw)
+        entry["best_est_1rm_lb"] = max(entry["best_est_1rm_lb"], est)
+        entry["total_volume_lb"] = round(entry["total_volume_lb"] + vol, 1)
+        entry["completed_sets"] += 1
+
+    return {
+        "exercise_id": ex["id"],
+        "exercise_name": ex["name"],
+        "laterality": ex["laterality"],
+        "load_type": ex["load_type"],
+        "points": [by_sess[sid] for sid in order],
+    }
+
+
+def compute_muscle_history(gdb, user_id, muscle, days=30):
+    if muscle not in MUSCLE_GROUPS:
+        return None
+    cutoff = _cutoff_iso(days)
+    params = [user_id]
+    where = "ws.user_id = ? AND ws.ended_at IS NOT NULL"
+    if cutoff:
+        where += " AND ws.started_at >= ?"
+        params.append(cutoff)
+
+    rows = gdb.execute(
+        "SELECT ws.id AS session_id, ws.title, ws.started_at, e.laterality, e.load_type, "
+        "e.primary_muscles_json, e.secondary_muscles_json, ss.* "
+        "FROM session_sets ss "
+        "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+        "JOIN workout_sessions ws ON ws.id = se.session_id "
+        "JOIN exercises e ON e.id = se.exercise_id "
+        f"WHERE {where} ORDER BY ws.started_at ASC, ss.id ASC",
+        params,
+    ).fetchall()
+
+    by_sess = {}
+    order = []
+    for r in rows:
+        if not set_is_completed(r["laterality"], r):
+            continue
+        prim = json.loads(r["primary_muscles_json"] or "[]")
+        sec = json.loads(r["secondary_muscles_json"] or "[]")
+        weight = 1.0 if muscle in prim else (0.5 if muscle in sec else 0.0)
+        if weight == 0.0:
+            continue
+        sid = r["session_id"]
+        if sid not in by_sess:
+            by_sess[sid] = {
+                "session_id": sid,
+                "title": r["title"],
+                "date": r["started_at"][:10],
+                "volume_lb": 0.0,
+                "sets": 0.0,
+            }
+            order.append(sid)
+        vol = compute_set_volume(r["load_type"], r["laterality"], r)
+        by_sess[sid]["volume_lb"] = round(by_sess[sid]["volume_lb"] + vol * weight, 1)
+        by_sess[sid]["sets"] = round(by_sess[sid]["sets"] + weight, 1)
+
+    return {
+        "muscle": muscle,
+        "days": days,
+        "points": [by_sess[sid] for sid in order],
+    }
+
+
+def register_stats_routes(app):
+    @app.get("/api/stats/overview")
+    def api_stats_overview():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 30))
+        except ValueError:
+            days = 30
+        return jsonify(compute_stats_overview(get_gdb(), target_id, days=days))
+
+    @app.get("/api/stats/prs")
+    def api_stats_prs():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        prs = compute_personal_records(get_gdb(), target_id)
+        items = sorted(prs.values(), key=lambda r: (-r["max_weight_lb"], r["exercise_name"].lower()))
+        return jsonify(prs=items)
+
+    @app.get("/api/stats/muscles")
+    def api_stats_muscles():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 30))
+        except ValueError:
+            days = 30
+        return jsonify(days=days, muscles=compute_muscle_usage(get_gdb(), target_id, days=days))
+
+    @app.get("/api/stats/exercise/<int:exercise_id>")
+    def api_stats_exercise(exercise_id):
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 0))
+        except ValueError:
+            days = 0
+        data = compute_exercise_history(get_gdb(), target_id, exercise_id, days=days)
+        if data is None:
+            return jsonify(error="Exercise not found."), 404
+        return jsonify(data)
+
+    @app.get("/api/stats/muscle/<muscle>")
+    def api_stats_muscle(muscle):
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 30))
+        except ValueError:
+            days = 30
+        data = compute_muscle_history(get_gdb(), target_id, muscle, days=days)
+        if data is None:
+            return jsonify(error="Unknown muscle group."), 404
+        return jsonify(data)

@@ -1,20 +1,272 @@
-"""Database initialization and per-request connection helpers for Home Gym."""
+"""Database initialization, migrations, stock exercise seeding, and per-request connections."""
+import json
+
 from flask import g
 
 from core import config
 from core.accounts import init_accounts_db
-from core.db import connect, load_secret_key, upgrade
+from core.db import connect, load_secret_key, now_iso, run_script, upgrade
 
 GYM_SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS equipment (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    category TEXT NOT NULL,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    available INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS exercises (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    equipment_category TEXT NOT NULL,
+    required_equipment_json TEXT NOT NULL DEFAULT '[]',
+    required_equipment_ids_json TEXT NOT NULL DEFAULT '[]',
+    equipment_id INTEGER,
+    laterality TEXT NOT NULL DEFAULT 'bilateral',
+    load_type TEXT NOT NULL DEFAULT 'total',
+    primary_muscles_json TEXT NOT NULL DEFAULT '[]',
+    secondary_muscles_json TEXT NOT NULL DEFAULT '[]',
+    is_stock INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS workout_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    owner_user_id INTEGER,
+    is_template INTEGER NOT NULL DEFAULT 0,
+    source_plan_id INTEGER,
+    default_sets INTEGER NOT NULL DEFAULT 3,
+    default_rep_min INTEGER NOT NULL DEFAULT 8,
+    default_rep_max INTEGER NOT NULL DEFAULT 12,
+    default_rest_sec INTEGER NOT NULL DEFAULT 90,
+    match_sets INTEGER NOT NULL DEFAULT 0,
+    match_reps INTEGER NOT NULL DEFAULT 0,
+    match_rest INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plan_exercises (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    exercise_id INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    superset_group TEXT,
+    sets INTEGER NOT NULL DEFAULT 3,
+    rep_min INTEGER NOT NULL DEFAULT 8,
+    rep_max INTEGER NOT NULL DEFAULT 12,
+    rest_sec INTEGER NOT NULL DEFAULT 90,
+    notes TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (plan_id) REFERENCES workout_plans(id) ON DELETE CASCADE,
+    FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS workout_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    logged_by_user_id INTEGER NOT NULL,
+    plan_id INTEGER,
+    title TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    duration_sec INTEGER NOT NULL DEFAULT 0,
+    total_volume_lb REAL NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS session_exercises (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    exercise_id INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    superset_group TEXT,
+    target_sets INTEGER NOT NULL DEFAULT 3,
+    target_rep_min INTEGER NOT NULL DEFAULT 8,
+    target_rep_max INTEGER NOT NULL DEFAULT 12,
+    target_rest_sec INTEGER NOT NULL DEFAULT 90,
+    notes TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS session_sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_exercise_id INTEGER NOT NULL,
+    set_number INTEGER NOT NULL,
+    is_extra INTEGER NOT NULL DEFAULT 0,
+    weight_lb REAL,
+    reps INTEGER,
+    done INTEGER NOT NULL DEFAULT 0,
+    left_weight_lb REAL,
+    left_reps INTEGER,
+    left_done INTEGER NOT NULL DEFAULT 0,
+    right_weight_lb REAL,
+    right_reps INTEGER,
+    right_done INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    completed_at TEXT,
+    FOREIGN KEY (session_exercise_id) REFERENCES session_exercises(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON workout_sessions(user_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_session_ex_session ON session_exercises(session_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_session_sets_ex ON session_sets(session_exercise_id, set_number);
 """
 
 
+def _step_1_gym_v1(conn):
+    run_script(conn, GYM_SCHEMA)
+
+
+def _step_2_notes_and_urls(conn):
+    ex_cols = {r[1] for r in conn.execute("PRAGMA table_info(exercises)").fetchall()}
+    if "url" not in ex_cols:
+        conn.execute("ALTER TABLE exercises ADD COLUMN url TEXT NOT NULL DEFAULT ''")
+    set_cols = {r[1] for r in conn.execute("PRAGMA table_info(session_sets)").fetchall()}
+    if "notes" not in set_cols:
+        conn.execute("ALTER TABLE session_sets ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+
+
+def _step_3_multi_equipment(conn):
+    ex_cols = {r[1] for r in conn.execute("PRAGMA table_info(exercises)").fetchall()}
+    if "required_equipment_json" not in ex_cols:
+        conn.execute("ALTER TABLE exercises ADD COLUMN required_equipment_json TEXT NOT NULL DEFAULT '[]'")
+    # Split legacy bench_rack into rack (if present)
+    conn.execute("UPDATE equipment SET category='rack' WHERE category='bench_rack'")
+    # Backfill stock exercises with accurate multi-equipment lists
+    stock_map = {name: req_eq for name, req_eq, *_ in STOCK_EXERCISES}
+    rows = conn.execute("SELECT id, name, equipment_category, required_equipment_json FROM exercises").fetchall()
+    for r in rows:
+        if r["name"] in stock_map:
+            req = stock_map[r["name"]]
+            conn.execute(
+                "UPDATE exercises SET equipment_category=?, required_equipment_json=? WHERE id=?",
+                (req[0], json.dumps(req), r["id"]),
+            )
+        else:
+            cur_req = json.loads(r["required_equipment_json"] or "[]")
+            if not cur_req:
+                cat = "rack" if r["equipment_category"] == "bench_rack" else r["equipment_category"]
+                conn.execute(
+                    "UPDATE exercises SET equipment_category=?, required_equipment_json=? WHERE id=?",
+                    (cat, json.dumps([cat]), r["id"]),
+                )
+
+
+def _step_4_equipment_ids(conn):
+    ex_cols = {r[1] for r in conn.execute("PRAGMA table_info(exercises)").fetchall()}
+    if "required_equipment_ids_json" not in ex_cols:
+        conn.execute("ALTER TABLE exercises ADD COLUMN required_equipment_ids_json TEXT NOT NULL DEFAULT '[]'")
+
+
+def _step_5_pulley_category(conn):
+    conn.execute("UPDATE equipment SET category='pulley' WHERE category IN ('cable', 'machine')")
+    rows = conn.execute("SELECT id, equipment_category, required_equipment_json FROM exercises").fetchall()
+    for r in rows:
+        req = json.loads(r["required_equipment_json"] or "[]") or [r["equipment_category"]]
+        new_req = []
+        for c in req:
+            mapped = "pulley" if c in ("cable", "machine") else c
+            if mapped not in new_req:
+                new_req.append(mapped)
+        conn.execute(
+            "UPDATE exercises SET equipment_category=?, required_equipment_json=? WHERE id=?",
+            (new_req[0], json.dumps(new_req), r["id"]),
+        )
+
+
+GYM_STEPS = (_step_1_gym_v1, _step_2_notes_and_urls, _step_3_multi_equipment, _step_4_equipment_ids, _step_5_pulley_category)
+
+# Curated stock exercise library:
+# (name, required_equipment_list, laterality, load_type, primary_muscles, secondary_muscles, notes)
+STOCK_EXERCISES = [
+    # Chest
+    ("Barbell Bench Press", ["barbell", "plates", "bench", "rack"], "bilateral", "total", ["Chest"], ["Triceps", "Shoulders"], ""),
+    ("Incline Barbell Bench Press", ["barbell", "plates", "bench", "rack"], "bilateral", "total", ["Chest"], ["Shoulders", "Triceps"], ""),
+    ("Dumbbell Bench Press", ["dumbbells", "bench"], "bilateral", "per_hand", ["Chest"], ["Triceps", "Shoulders"], ""),
+    ("Incline Dumbbell Press", ["dumbbells", "bench"], "bilateral", "per_hand", ["Chest"], ["Shoulders", "Triceps"], ""),
+    ("Dumbbell Chest Fly", ["dumbbells", "bench"], "bilateral", "per_hand", ["Chest"], ["Shoulders"], ""),
+    ("Cable Chest Fly", ["pulley"], "bilateral", "total", ["Chest"], ["Shoulders"], ""),
+    ("Single-Arm Cable Chest Press", ["pulley"], "unilateral", "per_side", ["Chest"], ["Triceps", "Core"], ""),
+    ("Push-Up", ["bodyweight"], "bilateral", "bodyweight", ["Chest"], ["Triceps", "Shoulders", "Core"], ""),
+    ("Chest Dip", ["bodyweight"], "bilateral", "bodyweight", ["Chest"], ["Triceps", "Shoulders"], ""),
+    # Back
+    ("Barbell Deadlift", ["barbell", "plates"], "bilateral", "total", ["Back", "Hamstrings"], ["Glutes", "Core"], ""),
+    ("Barbell Bent-Over Row", ["barbell", "plates"], "bilateral", "total", ["Back"], ["Biceps", "Core"], ""),
+    ("Single-Arm Dumbbell Row", ["dumbbells", "bench"], "unilateral", "per_side", ["Back"], ["Biceps"], ""),
+    ("Chest-Supported Dumbbell Row", ["dumbbells", "bench"], "bilateral", "per_hand", ["Back"], ["Biceps"], ""),
+    ("Lat Pulldown", ["pulley"], "bilateral", "total", ["Back"], ["Biceps"], ""),
+    ("Seated Cable Row", ["pulley"], "bilateral", "total", ["Back"], ["Biceps"], ""),
+    ("Single-Arm Cable Row", ["pulley"], "unilateral", "per_side", ["Back"], ["Biceps", "Core"], ""),
+    ("Straight-Arm Cable Pulldown", ["pulley"], "bilateral", "total", ["Back"], ["Core"], ""),
+    ("Pull-Up", ["bodyweight"], "bilateral", "bodyweight", ["Back"], ["Biceps", "Core"], ""),
+    # Shoulders
+    ("Barbell Overhead Press", ["barbell", "plates", "rack"], "bilateral", "total", ["Shoulders"], ["Triceps", "Core"], ""),
+    ("Seated Dumbbell Shoulder Press", ["dumbbells", "bench"], "bilateral", "per_hand", ["Shoulders"], ["Triceps"], ""),
+    ("Dumbbell Lateral Raise", ["dumbbells"], "bilateral", "per_hand", ["Shoulders"], [], ""),
+    ("Single-Arm Cable Lateral Raise", ["pulley"], "unilateral", "per_side", ["Shoulders"], [], ""),
+    ("Cable Face Pull", ["pulley"], "bilateral", "total", ["Shoulders", "Back"], [], ""),
+    ("Dumbbell Rear Delt Fly", ["dumbbells"], "bilateral", "per_hand", ["Shoulders"], ["Back"], ""),
+    # Biceps
+    ("Barbell Bicep Curl", ["barbell", "plates"], "bilateral", "total", ["Biceps"], [], ""),
+    ("Dumbbell Bicep Curl (Simultaneous)", ["dumbbells"], "bilateral", "per_hand", ["Biceps"], [], ""),
+    ("Alternating Dumbbell Curl", ["dumbbells"], "unilateral", "per_side", ["Biceps"], [], ""),
+    ("Dumbbell Hammer Curl", ["dumbbells"], "bilateral", "per_hand", ["Biceps"], [], ""),
+    ("Cable Bicep Curl", ["pulley"], "bilateral", "total", ["Biceps"], [], ""),
+    ("Single-Arm Cable Curl", ["pulley"], "unilateral", "per_side", ["Biceps"], [], ""),
+    # Triceps
+    ("Cable Tricep Pushdown", ["pulley"], "bilateral", "total", ["Triceps"], [], ""),
+    ("Overhead Cable Tricep Extension", ["pulley"], "bilateral", "total", ["Triceps"], [], ""),
+    ("Single-Arm Cable Tricep Pushdown", ["pulley"], "unilateral", "per_side", ["Triceps"], [], ""),
+    ("Dumbbell Skull Crusher", ["dumbbells", "bench"], "bilateral", "per_hand", ["Triceps"], [], ""),
+    ("Single-Arm Dumbbell Overhead Extension", ["dumbbells"], "unilateral", "per_side", ["Triceps"], [], ""),
+    # Legs (Quads, Hamstrings, Glutes, Calves)
+    ("Barbell Back Squat", ["barbell", "plates", "rack"], "bilateral", "total", ["Quads", "Glutes"], ["Hamstrings", "Core"], ""),
+    ("Barbell Romanian Deadlift", ["barbell", "plates"], "bilateral", "total", ["Hamstrings", "Glutes"], ["Back"], ""),
+    ("Dumbbell Goblet Squat", ["dumbbells"], "bilateral", "total", ["Quads", "Glutes"], ["Core"], ""),
+    ("Dumbbell Romanian Deadlift", ["dumbbells"], "bilateral", "per_hand", ["Hamstrings", "Glutes"], ["Back"], ""),
+    ("Bulgarian Split Squat", ["dumbbells", "bench"], "unilateral", "per_side", ["Quads", "Glutes"], ["Hamstrings"], ""),
+    ("Dumbbell Walking Lunge", ["dumbbells"], "unilateral", "per_side", ["Quads", "Glutes"], ["Hamstrings"], ""),
+    ("Kettlebell Swing", ["kettlebells"], "bilateral", "total", ["Glutes", "Hamstrings"], ["Back", "Core"], ""),
+    ("Standing Calf Raise", ["dumbbells"], "bilateral", "per_hand", ["Calves"], [], ""),
+    # Core
+    ("Cable Woodchop", ["pulley"], "unilateral", "per_side", ["Core"], ["Shoulders"], ""),
+    ("Cable Crunch", ["pulley"], "bilateral", "total", ["Core"], [], ""),
+    ("Hanging Leg Raise", ["bodyweight"], "bilateral", "bodyweight", ["Core"], [], ""),
+    ("Plank", ["bodyweight"], "bilateral", "bodyweight", ["Core"], ["Shoulders"], ""),
+]
+
+
+def seed_stock_exercises(conn):
+    existing = conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0]
+    if existing > 0:
+        return
+    now = now_iso()
+    for name, req_eq, lat, load_type, prim, sec, notes in STOCK_EXERCISES:
+        conn.execute(
+            "INSERT OR IGNORE INTO exercises "
+            "(name, equipment_category, required_equipment_json, laterality, load_type, primary_muscles_json, secondary_muscles_json, is_stock, notes, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+            (name, req_eq[0], json.dumps(req_eq), lat, load_type, json.dumps(prim), json.dumps(sec), notes, now),
+        )
+    conn.commit()
+
+
 def setup_databases():
-    """Ensure secret.key, accounts.db, and gym.db exist and are migrated."""
+    """Ensure secret.key, accounts.db, and gym.db exist, are migrated, and have stock exercises."""
     secret = load_secret_key(config.data_dir())
     aconn = connect(config.accounts_db())
     try:
@@ -24,7 +276,8 @@ def setup_databases():
 
     gconn = connect(config.gym_db())
     try:
-        upgrade(gconn, GYM_SCHEMA, ())
+        upgrade(gconn, GYM_SCHEMA, GYM_STEPS)
+        seed_stock_exercises(gconn)
     finally:
         gconn.close()
 

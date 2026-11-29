@@ -1,0 +1,333 @@
+(() => {
+  const HG = window.HG;
+  const collapsed = { my: true, lib: true };
+
+  async function renderPlansView() {
+    const root = HG.$("view-plans");
+    root.innerHTML = '<div class="muted small">Loading plans...</div>';
+    const data = await HG.api("api/plans");
+    const myPlans = data.my_plans || [];
+    const library = data.library || [];
+
+    root.innerHTML = `
+      <div class="card">
+        <div class="card-head" style="margin-bottom:${collapsed.my ? "0" : "12px"}">
+          <button type="button" class="section-toggle ${collapsed.my ? "collapsed" : ""}" id="toggleMyPlans" aria-expanded="${!collapsed.my}">
+            <span class="caret">▾</span>
+            <span>My Plans</span>
+            <span class="pill muted-pill">${myPlans.length}</span>
+          </button>
+          <button type="button" class="btn primary small-btn" id="newMyPlanBtn">+ Add Plan</button>
+        </div>
+        <div id="plansMyBody" ${collapsed.my ? "hidden" : ""}>
+          <div class="list" id="plansMyList" style="margin-top:0"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:${collapsed.lib ? "0" : "12px"}">
+          <button type="button" class="section-toggle ${collapsed.lib ? "collapsed" : ""}" id="toggleLibPlans" aria-expanded="${!collapsed.lib}">
+            <span class="caret">▾</span>
+            <span>Gym Plans</span>
+            <span class="pill muted-pill">${library.length}</span>
+          </button>
+          ${HG.user.admin ? '<button type="button" class="btn primary small-btn" id="newLibPlanBtn">+ Add Plan</button>' : ""}
+        </div>
+        <div id="plansLibBody" ${collapsed.lib ? "hidden" : ""}>
+          <p class="muted small" style="margin:0 0 10px">Pre-built plans you can copy into your personal plans to run or customize.</p>
+          <div class="list" id="plansLibList" style="margin-top:0"></div>
+        </div>
+      </div>
+    `;
+
+    HG.$("toggleMyPlans").addEventListener("click", () => {
+      collapsed.my = !collapsed.my;
+      HG.$("toggleMyPlans").classList.toggle("collapsed", collapsed.my);
+      HG.$("toggleMyPlans").setAttribute("aria-expanded", String(!collapsed.my));
+      HG.$("plansMyBody").hidden = collapsed.my;
+      HG.$("toggleMyPlans").parentElement.style.marginBottom = collapsed.my ? "0" : "12px";
+    });
+
+    HG.$("toggleLibPlans").addEventListener("click", () => {
+      collapsed.lib = !collapsed.lib;
+      HG.$("toggleLibPlans").classList.toggle("collapsed", collapsed.lib);
+      HG.$("toggleLibPlans").setAttribute("aria-expanded", String(!collapsed.lib));
+      HG.$("plansLibBody").hidden = collapsed.lib;
+      HG.$("toggleLibPlans").parentElement.style.marginBottom = collapsed.lib ? "0" : "12px";
+    });
+
+    HG.$("newMyPlanBtn").addEventListener("click", () => openPlanBuilder(null, false));
+    if (HG.user.admin) {
+      HG.$("newLibPlanBtn").addEventListener("click", () => openPlanBuilder(null, true));
+    }
+
+    renderPlanList(HG.$("plansMyList"), myPlans, false);
+    renderPlanList(HG.$("plansLibList"), library, true);
+  }
+
+  function renderPlanList(container, plans, isLibrary) {
+    if (!plans.length) {
+      container.innerHTML = `<div class="muted small">${
+        isLibrary ? "No Gym Plans published yet." : "No personal plans yet. Create one or copy a plan from Gym Plans."
+      }</div>`;
+      return;
+    }
+    for (const p of plans) {
+      const card = document.createElement("div");
+      card.className = "plan-card";
+
+      const exRowsHtml = p.exercises
+        .map((e) => {
+          const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
+          const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
+          return `<div class="plan-ex-row">
+            <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
+            <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
+          </div>`;
+        })
+        .join("");
+
+      card.innerHTML = `
+        <div class="plan-card-head">
+          <div>
+            <div class="plan-card-title">
+              <strong>${HG.escapeHtml(p.name)}</strong>
+              <span class="pill muted-pill">${p.exercises.length} exercise${p.exercises.length === 1 ? "" : "s"}</span>
+            </div>
+            ${p.description ? `<p class="plan-card-desc">${HG.escapeHtml(p.description)}</p>` : ""}
+          </div>
+          <div class="actions" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        </div>
+        <div class="plan-ex-list">${exRowsHtml}</div>
+      `;
+
+      const acts = card.querySelector(".actions");
+
+      if (isLibrary) {
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn primary small-btn";
+        copyBtn.textContent = "Copy to My Plans";
+        copyBtn.addEventListener("click", async () => {
+          copyBtn.disabled = true;
+          await HG.api(`api/plans/${p.id}/download`, { method: "POST" });
+          collapsed.my = false;
+          await renderPlansView();
+        });
+        acts.appendChild(copyBtn);
+      } else {
+        const startBtn = document.createElement("button");
+        startBtn.type = "button";
+        startBtn.className = "btn primary small-btn";
+        startBtn.textContent = "Start";
+        startBtn.addEventListener("click", async () => {
+          await HG.api("api/sessions/start", { method: "POST", body: { plan_id: p.id } });
+          HG.switchView("workout");
+        });
+        acts.appendChild(startBtn);
+      }
+
+      if (!isLibrary || HG.user.admin) {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn small-btn";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", () => openPlanBuilder(p, isLibrary));
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn danger small-btn";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async () => {
+          if (!confirm(`Delete plan "${p.name}"?`)) return;
+          await HG.api(`api/plans/${p.id}`, { method: "DELETE" });
+          await renderPlansView();
+        });
+        acts.append(editBtn, delBtn);
+      }
+
+      container.appendChild(card);
+    }
+  }
+
+  async function openPlanBuilder(existing, isTemplate) {
+    const allEx = await HG.ensureExercises();
+    const items = existing
+      ? existing.exercises.map((e) => ({
+          exercise_id: e.exercise_id,
+          superset_group: e.superset_group || "",
+          sets: e.sets,
+          rep_min: e.rep_min,
+          rep_max: e.rep_max,
+          rest_sec: e.rest_sec,
+        }))
+      : [];
+
+    const exOptions = allEx
+      .map((e) => `<option value="${e.id}">${HG.escapeHtml(e.name)} (${HG.escapeHtml(e.equipment_category)})</option>`)
+      .join("");
+
+    HG.openModal(
+      existing ? `Edit Plan: ${existing.name}` : isTemplate ? "New Gym Plan" : "New Personal Plan",
+      `<form id="planBuilderForm">
+        <label class="field"><span>Plan name</span><input id="pbName" required value="${HG.escapeHtml(existing?.name || "")}" placeholder="e.g. Push Day A"></label>
+        <label class="field"><span>Description (optional)</span><input id="pbDesc" value="${HG.escapeHtml(existing?.description || "")}" placeholder="Chest, shoulders & triceps"></label>
+
+        <div class="panel is-collapsed">
+          <div class="panel-head">
+            <button type="button" class="section-toggle pb-toggle collapsed" aria-expanded="false">
+              <span class="caret">▾</span><span>Global Defaults &amp; Match-All Settings</span>
+            </button>
+          </div>
+          <div class="panel-body" hidden>
+            <div class="grid-3">
+              <label class="field"><span>Default Sets</span><input id="pbDefSets" type="number" min="1" max="20" value="${existing?.default_sets ?? 3}"></label>
+              <label class="field"><span>Rep Min</span><input id="pbDefRMin" type="number" min="1" max="300" value="${existing?.default_rep_min ?? 8}"></label>
+              <label class="field"><span>Rep Max</span><input id="pbDefRMax" type="number" min="1" max="300" value="${existing?.default_rep_max ?? 12}"></label>
+              <label class="field"><span>Rest (sec)</span><input id="pbDefRest" type="number" min="0" max="600" value="${existing?.default_rest_sec ?? 90}"></label>
+            </div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap">
+              <label class="check-row"><input id="pbMatchSets" type="checkbox" ${existing?.match_sets ? "checked" : ""}><span>Match sets for all</span></label>
+              <label class="check-row"><input id="pbMatchReps" type="checkbox" ${existing?.match_reps ? "checked" : ""}><span>Match rep range for all</span></label>
+              <label class="check-row"><input id="pbMatchRest" type="checkbox" ${existing?.match_rest ? "checked" : ""}><span>Match rest for all</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel is-collapsed">
+          <div class="panel-head">
+            <button type="button" class="section-toggle pb-toggle collapsed" aria-expanded="false">
+              <span class="caret">▾</span><span>Exercises &amp; Supersets</span>
+            </button>
+          </div>
+          <div class="panel-body" hidden>
+            <div class="filter-bar" id="pbExFilterBar"></div>
+            <div class="inline-form" style="margin-bottom:10px">
+              <select id="pbAddExSelect"></select>
+              <button type="button" class="btn small-btn" id="pbAddExBtn">+ Add</button>
+            </div>
+            <div id="pbItemsList" class="list"></div>
+          </div>
+        </div>
+
+        <div class="err" id="pbErr"></div>
+        <button class="btn primary full" type="submit">${existing ? "Save Changes" : "Save Plan"}</button>
+      </form>`
+    );
+
+    const renderItems = () => {
+      const mSets = HG.$("pbMatchSets").checked;
+      const mReps = HG.$("pbMatchReps").checked;
+      const mRest = HG.$("pbMatchRest").checked;
+      const wrap = HG.$("pbItemsList");
+      wrap.innerHTML = "";
+      if (!items.length) {
+        wrap.innerHTML = '<div class="muted small">Add exercises above. Use Superset (A, B, C) to group exercises into supersets.</div>';
+        return;
+      }
+      items.forEach((it, idx) => {
+        const ex = allEx.find((e) => e.id === it.exercise_id);
+        const row = document.createElement("div");
+        row.className = "list-item";
+        row.style.flexDirection = "column";
+        row.style.alignItems = "stretch";
+        row.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <strong>${idx + 1}. ${HG.escapeHtml(ex?.name || `Exercise #${it.exercise_id}`)}</strong>
+            <div style="display:flex;gap:4px">
+              <button type="button" class="btn small-btn up-btn">↑</button>
+              <button type="button" class="btn small-btn dn-btn">↓</button>
+              <button type="button" class="btn danger small-btn rm-btn">✕</button>
+            </div>
+          </div>
+          <div class="grid-3" style="margin-top:6px">
+            <label class="field" style="margin:0"><span>Superset</span><input class="it-ss" maxlength="4" placeholder="None / A" value="${HG.escapeHtml(it.superset_group)}"></label>
+            <label class="field" style="margin:0"><span>Sets</span><input class="it-sets" type="number" min="1" max="20" value="${mSets ? HG.$("pbDefSets").value : it.sets}" ${mSets ? "disabled" : ""}></label>
+            <label class="field" style="margin:0"><span>Rep Min</span><input class="it-rmin" type="number" min="1" max="300" value="${mReps ? HG.$("pbDefRMin").value : it.rep_min}" ${mReps ? "disabled" : ""}></label>
+            <label class="field" style="margin:0"><span>Rep Max</span><input class="it-rmax" type="number" min="1" max="300" value="${mReps ? HG.$("pbDefRMax").value : it.rep_max}" ${mReps ? "disabled" : ""}></label>
+            <label class="field" style="margin:0"><span>Rest (s)</span><input class="it-rest" type="number" min="0" max="600" value="${mRest ? HG.$("pbDefRest").value : it.rest_sec}" ${mRest ? "disabled" : ""}></label>
+          </div>
+        `;
+        row.querySelector(".it-ss").addEventListener("input", (e) => { it.superset_group = e.target.value.toUpperCase(); });
+        row.querySelector(".it-sets").addEventListener("input", (e) => { it.sets = parseInt(e.target.value, 10) || 3; });
+        row.querySelector(".it-rmin").addEventListener("input", (e) => { it.rep_min = parseInt(e.target.value, 10) || 8; });
+        row.querySelector(".it-rmax").addEventListener("input", (e) => { it.rep_max = parseInt(e.target.value, 10) || 12; });
+        row.querySelector(".it-rest").addEventListener("input", (e) => { it.rest_sec = parseInt(e.target.value, 10) || 90; });
+        row.querySelector(".up-btn").addEventListener("click", () => {
+          if (idx > 0) { [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]]; renderItems(); }
+        });
+        row.querySelector(".dn-btn").addEventListener("click", () => {
+          if (idx < items.length - 1) { [items[idx + 1], items[idx]] = [items[idx], items[idx + 1]]; renderItems(); }
+        });
+        row.querySelector(".rm-btn").addEventListener("click", () => { items.splice(idx, 1); renderItems(); });
+        wrap.appendChild(row);
+      });
+    };
+
+    ["pbMatchSets", "pbMatchReps", "pbMatchRest", "pbDefSets", "pbDefRMin", "pbDefRMax", "pbDefRest"].forEach((id) => {
+      HG.$(id).addEventListener("change", renderItems);
+    });
+
+    HG.wireExercisePicker("pbExFilterBar", "pbAddExSelect", allEx);
+
+    document.querySelectorAll("#planBuilderForm .pb-toggle").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const panel = btn.closest(".panel");
+        const body = panel?.querySelector(".panel-body");
+        if (!panel || !body) return;
+        const nowCollapsed = !body.hidden;
+        body.hidden = nowCollapsed;
+        btn.classList.toggle("collapsed", nowCollapsed);
+        btn.setAttribute("aria-expanded", String(!nowCollapsed));
+        panel.classList.toggle("is-collapsed", nowCollapsed);
+      });
+    });
+
+    HG.$("pbAddExBtn").addEventListener("click", () => {
+      const exId = parseInt(HG.$("pbAddExSelect").value, 10);
+      if (!exId) return;
+      items.push({
+        exercise_id: exId,
+        superset_group: "",
+        sets: parseInt(HG.$("pbDefSets").value, 10) || 3,
+        rep_min: parseInt(HG.$("pbDefRMin").value, 10) || 8,
+        rep_max: parseInt(HG.$("pbDefRMax").value, 10) || 12,
+        rest_sec: parseInt(HG.$("pbDefRest").value, 10) || 90,
+      });
+      renderItems();
+    });
+
+    renderItems();
+
+    HG.$("planBuilderForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      HG.$("pbErr").textContent = "";
+      const payload = {
+        name: HG.$("pbName").value.trim(),
+        description: HG.$("pbDesc").value.trim(),
+        is_template: isTemplate,
+        default_sets: parseInt(HG.$("pbDefSets").value, 10) || 3,
+        default_rep_min: parseInt(HG.$("pbDefRMin").value, 10) || 8,
+        default_rep_max: parseInt(HG.$("pbDefRMax").value, 10) || 12,
+        default_rest_sec: parseInt(HG.$("pbDefRest").value, 10) || 90,
+        match_sets: HG.$("pbMatchSets").checked,
+        match_reps: HG.$("pbMatchReps").checked,
+        match_rest: HG.$("pbMatchRest").checked,
+        exercises: items,
+      };
+      try {
+        if (existing) {
+          await HG.api(`api/plans/${existing.id}`, { method: "PUT", body: payload });
+        } else {
+          await HG.api("api/plans", { method: "POST", body: payload });
+        }
+        HG.closeModal();
+        await renderPlansView();
+      } catch (err) {
+        HG.$("pbErr").textContent = err.message;
+      }
+    });
+  }
+
+  HG.renderPlansView = renderPlansView;
+})();
