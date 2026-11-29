@@ -90,7 +90,7 @@ try {
         if (-not $existingPub -and (Test-Path -LiteralPath $cfgPath)) {
             $cfgRaw = Get-Content -LiteralPath $cfgPath -Raw
             $cfgUpdated = [regex]::Replace($cfgRaw, '(?m)^public_url\s*=\s*""', "public_url = `"$pubUrl`"")
-            Set-Content -LiteralPath $cfgPath -Value $cfgUpdated -Encoding utf8 -NoNewline
+            [System.IO.File]::WriteAllText($cfgPath, $cfgUpdated, (New-Object System.Text.UTF8Encoding $false))
             Say "Set public_url = $pubUrl in config.toml"
         }
         Write-Host ''

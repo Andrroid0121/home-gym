@@ -9,8 +9,8 @@ CONFIG_PATH = os.path.join(ROOT, "config.toml")
 def _load_cfg():
     if not os.path.isfile(CONFIG_PATH):
         return {}
-    with open(CONFIG_PATH, "rb") as f:
-        return tomllib.load(f)
+    with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
+        return tomllib.loads(f.read())
 
 
 _CFG = _load_cfg()
