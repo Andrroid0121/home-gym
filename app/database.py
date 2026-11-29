@@ -59,9 +59,18 @@ CREATE TABLE IF NOT EXISTS workout_plans (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS plan_days (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL DEFAULT 'Day 1',
+    FOREIGN KEY (plan_id) REFERENCES workout_plans(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS plan_exercises (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     plan_id INTEGER NOT NULL,
+    day_id INTEGER,
     exercise_id INTEGER NOT NULL,
     sort_order INTEGER NOT NULL DEFAULT 0,
     superset_group TEXT,
@@ -71,6 +80,7 @@ CREATE TABLE IF NOT EXISTS plan_exercises (
     rest_sec INTEGER NOT NULL DEFAULT 90,
     notes TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (plan_id) REFERENCES workout_plans(id) ON DELETE CASCADE,
+    FOREIGN KEY (day_id) REFERENCES plan_days(id) ON DELETE CASCADE,
     FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
 );
 
@@ -79,6 +89,7 @@ CREATE TABLE IF NOT EXISTS workout_sessions (
     user_id INTEGER NOT NULL,
     logged_by_user_id INTEGER NOT NULL,
     plan_id INTEGER,
+    plan_day_id INTEGER,
     title TEXT NOT NULL,
     started_at TEXT NOT NULL,
     ended_at TEXT,
@@ -107,6 +118,7 @@ CREATE TABLE IF NOT EXISTS session_sets (
     session_exercise_id INTEGER NOT NULL,
     set_number INTEGER NOT NULL,
     is_extra INTEGER NOT NULL DEFAULT 0,
+    is_warmup INTEGER NOT NULL DEFAULT 0,
     weight_lb REAL,
     reps INTEGER,
     done INTEGER NOT NULL DEFAULT 0,
@@ -188,7 +200,56 @@ def _step_5_pulley_category(conn):
         )
 
 
-GYM_STEPS = (_step_1_gym_v1, _step_2_notes_and_urls, _step_3_multi_equipment, _step_4_equipment_ids, _step_5_pulley_category)
+def _step_6_warmup_sets(conn):
+    ss_cols = {r[1] for r in conn.execute("PRAGMA table_info(session_sets)").fetchall()}
+    if "is_warmup" not in ss_cols:
+        conn.execute("ALTER TABLE session_sets ADD COLUMN is_warmup INTEGER NOT NULL DEFAULT 0")
+
+
+def _step_7_plan_days(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS plan_days (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id INTEGER NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            name TEXT NOT NULL DEFAULT 'Day 1',
+            FOREIGN KEY (plan_id) REFERENCES workout_plans(id) ON DELETE CASCADE
+        )
+        """
+    )
+    pe_cols = {r[1] for r in conn.execute("PRAGMA table_info(plan_exercises)").fetchall()}
+    if "day_id" not in pe_cols:
+        conn.execute("ALTER TABLE plan_exercises ADD COLUMN day_id INTEGER")
+    ws_cols = {r[1] for r in conn.execute("PRAGMA table_info(workout_sessions)").fetchall()}
+    if "plan_day_id" not in ws_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN plan_day_id INTEGER")
+
+    # Backfill existing plans with a default "Day 1" and link orphan plan_exercises
+    plans = conn.execute("SELECT id FROM workout_plans").fetchall()
+    for p in plans:
+        existing_day = conn.execute(
+            "SELECT id FROM plan_days WHERE plan_id=? ORDER BY sort_order ASC, id ASC LIMIT 1", (p["id"],)
+        ).fetchone()
+        if existing_day:
+            day_id = existing_day["id"]
+        else:
+            cur = conn.execute(
+                "INSERT INTO plan_days (plan_id, sort_order, name) VALUES (?, 0, 'Day 1')", (p["id"],)
+            )
+            day_id = cur.lastrowid
+        conn.execute("UPDATE plan_exercises SET day_id=? WHERE plan_id=? AND day_id IS NULL", (day_id, p["id"]))
+
+
+GYM_STEPS = (
+    _step_1_gym_v1,
+    _step_2_notes_and_urls,
+    _step_3_multi_equipment,
+    _step_4_equipment_ids,
+    _step_5_pulley_category,
+    _step_6_warmup_sets,
+    _step_7_plan_days,
+)
 
 # Curated stock exercise library:
 # (name, required_equipment_list, laterality, load_type, primary_muscles, secondary_muscles, notes)

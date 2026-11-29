@@ -5,10 +5,12 @@ from datetime import datetime
 from flask import jsonify, request
 
 from app.database import get_adb, get_gdb
+from app.plans import create_plan_record
 from app.stats import (
     compute_personal_records,
     compute_set_volume,
     set_is_completed,
+    set_is_warmup,
     set_peak_weight_and_1rm,
 )
 from core.accounts import resolve_target_user
@@ -58,7 +60,7 @@ def _last_exercise_sets(gdb, user_id, exercise_id, exclude_session_id=None):
     sets = gdb.execute(
         "SELECT set_number, weight_lb, reps, done, left_weight_lb, left_reps, left_done, "
         "right_weight_lb, right_reps, right_done FROM session_sets "
-        "WHERE session_exercise_id = ? ORDER BY set_number ASC",
+        "WHERE session_exercise_id = ? AND COALESCE(is_warmup, 0) = 0 ORDER BY set_number ASC",
         (last_se["id"],),
     ).fetchall()
     return {
@@ -97,6 +99,7 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
                 "id": s["id"],
                 "set_number": s["set_number"],
                 "is_extra": bool(s["is_extra"]),
+                "is_warmup": set_is_warmup(s),
                 "weight_lb": s["weight_lb"],
                 "reps": s["reps"],
                 "done": bool(s["done"]),
@@ -183,6 +186,26 @@ def _check_session_owner(gdb, session_id, target_user_id):
     return sess, None
 
 
+def _recalculate_session_volume(gdb, session_id):
+    """Recompute and persist total_volume_lb for a session (used when editing completed sessions)."""
+    se_rows = gdb.execute(
+        "SELECT se.id, e.laterality, e.load_type "
+        "FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
+        "WHERE se.session_id = ?",
+        (session_id,),
+    ).fetchall()
+    total = 0.0
+    for se in se_rows:
+        s_rows = gdb.execute("SELECT * FROM session_sets WHERE session_exercise_id = ?", (se["id"],)).fetchall()
+        for s in s_rows:
+            if set_is_warmup(s) or not set_is_completed(se["laterality"], s):
+                continue
+            total += compute_set_volume(se["load_type"], se["laterality"], s)
+    total = round(total, 1)
+    gdb.execute("UPDATE workout_sessions SET total_volume_lb=? WHERE id=?", (total, session_id))
+    return total
+
+
 def finalize_session(gdb, adb, sess_row, notes=None):
     """Mark a session ended, calculate duration & total volume, and return newly achieved PRs."""
     now = now_iso()
@@ -211,7 +234,7 @@ def finalize_session(gdb, adb, sess_row, notes=None):
         sess_best_w = 0.0
         sess_best_1rm = 0.0
         for s in s_rows:
-            if not set_is_completed(se["laterality"], s):
+            if set_is_warmup(s) or not set_is_completed(se["laterality"], s):
                 continue
             total_volume += compute_set_volume(se["load_type"], se["laterality"], s)
             bw, est = set_peak_weight_and_1rm(se["laterality"], s)
@@ -345,29 +368,61 @@ def register_session_routes(app):
 
         body = request.get_json(silent=True) or {}
         plan_id = body.get("plan_id")
+        day_id = body.get("day_id")
         plan = None
+        chosen_day = None
         if plan_id:
             plan = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (int(plan_id),)).fetchone()
             if not plan:
                 return jsonify(error="Plan not found."), 404
-            title = _clean_text(body.get("title") or plan["name"], 100)
+            all_days = gdb.execute(
+                "SELECT * FROM plan_days WHERE plan_id=? ORDER BY sort_order ASC, id ASC", (plan["id"],)
+            ).fetchall()
+            if day_id is not None:
+                chosen_day = next((d for d in all_days if d["id"] == int(day_id)), None)
+                if not chosen_day:
+                    return jsonify(error="Plan day not found."), 404
+            elif all_days:
+                chosen_day = all_days[0]
+
+            default_title = (
+                f"{plan['name']} — {chosen_day['name']}"
+                if (chosen_day and len(all_days) > 1)
+                else plan["name"]
+            )
+            title = _clean_text(body.get("title") or default_title, 100)
         else:
             title = _clean_text(body.get("title") or "Custom Workout", 100)
 
         cur = gdb.execute(
-            "INSERT INTO workout_sessions (user_id, logged_by_user_id, plan_id, title, started_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (target_id, actor_id, plan["id"] if plan else None, title, now_iso()),
+            "INSERT INTO workout_sessions (user_id, logged_by_user_id, plan_id, plan_day_id, title, started_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                target_id,
+                actor_id,
+                plan["id"] if plan else None,
+                chosen_day["id"] if chosen_day else None,
+                title,
+                now_iso(),
+            ),
         )
         sid = cur.lastrowid
 
         if plan:
-            p_exs = gdb.execute(
-                "SELECT pe.*, e.laterality FROM plan_exercises pe "
-                "JOIN exercises e ON e.id = pe.exercise_id "
-                "WHERE pe.plan_id = ? ORDER BY pe.sort_order ASC, pe.id ASC",
-                (plan["id"],),
-            ).fetchall()
+            if chosen_day:
+                p_exs = gdb.execute(
+                    "SELECT pe.*, e.laterality FROM plan_exercises pe "
+                    "JOIN exercises e ON e.id = pe.exercise_id "
+                    "WHERE pe.plan_id = ? AND pe.day_id = ? ORDER BY pe.sort_order ASC, pe.id ASC",
+                    (plan["id"], chosen_day["id"]),
+                ).fetchall()
+            else:
+                p_exs = gdb.execute(
+                    "SELECT pe.*, e.laterality FROM plan_exercises pe "
+                    "JOIN exercises e ON e.id = pe.exercise_id "
+                    "WHERE pe.plan_id = ? ORDER BY pe.sort_order ASC, pe.id ASC",
+                    (plan["id"],),
+                ).fetchall()
             for pe in p_exs:
                 se_cur = gdb.execute(
                     "INSERT INTO session_exercises "
@@ -441,8 +496,7 @@ def register_session_routes(app):
         sess, serr = _check_session_owner(gdb, sid, target_id)
         if serr:
             return serr
-        if sess["ended_at"] is not None:
-            return jsonify(error="Session has already ended."), 400
+        is_ended = sess["ended_at"] is not None
         se = gdb.execute(
             "SELECT se.*, e.laterality FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
             "WHERE se.id=? AND se.session_id=?",
@@ -458,18 +512,42 @@ def register_session_routes(app):
         is_extra = 1 if next_num > se["target_sets"] else 0
         if se["laterality"] == "unilateral":
             gdb.execute(
-                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, left_weight_lb, right_weight_lb) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (se_id, next_num, is_extra, last_set["left_weight_lb"] if last_set else None, last_set["right_weight_lb"] if last_set else None),
+                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, "
+                "left_weight_lb, left_reps, left_done, right_weight_lb, right_reps, right_done, done, completed_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    se_id,
+                    next_num,
+                    is_extra,
+                    last_set["left_weight_lb"] if last_set else None,
+                    (last_set["left_reps"] if last_set else None) if is_ended else None,
+                    1 if is_ended else 0,
+                    last_set["right_weight_lb"] if last_set else None,
+                    (last_set["right_reps"] if last_set else None) if is_ended else None,
+                    1 if is_ended else 0,
+                    1 if is_ended else 0,
+                    now_iso() if is_ended else None,
+                ),
             )
         else:
             gdb.execute(
-                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, weight_lb) "
-                "VALUES (?, ?, ?, ?)",
-                (se_id, next_num, is_extra, last_set["weight_lb"] if last_set else None),
+                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, weight_lb, reps, done, completed_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    se_id,
+                    next_num,
+                    is_extra,
+                    last_set["weight_lb"] if last_set else None,
+                    (last_set["reps"] if last_set else None) if is_ended else None,
+                    1 if is_ended else 0,
+                    now_iso() if is_ended else None,
+                ),
             )
+        if is_ended:
+            _recalculate_session_volume(gdb, sid)
         gdb.commit()
-        return jsonify(hydrate_session(gdb, adb, sess, include_last=True)), 201
+        refreshed = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
+        return jsonify(hydrate_session(gdb, adb, refreshed, include_last=not is_ended)), 201
 
     @app.patch("/api/sessions/<int:sid>/exercises/<int:se_id>")
     def update_session_exercise(sid, se_id):
@@ -502,8 +580,6 @@ def register_session_routes(app):
         sess, serr = _check_session_owner(gdb, sid, target_id)
         if serr:
             return serr
-        if sess["ended_at"] is not None:
-            return jsonify(error="Session has already ended."), 400
         row = gdb.execute(
             "SELECT ss.*, e.laterality, e.load_type FROM session_sets ss "
             "JOIN session_exercises se ON se.id = ss.session_exercise_id "
@@ -517,6 +593,7 @@ def register_session_routes(app):
         body = request.get_json(silent=True) or {}
         cur_notes = row["notes"] if "notes" in row.keys() else ""
         notes = _clean_text(body["notes"], 200) if "notes" in body else cur_notes
+        is_warmup = (1 if body["is_warmup"] else 0) if "is_warmup" in body else (1 if set_is_warmup(row) else 0)
         if row["laterality"] == "unilateral":
             lw = _opt_float(body["left_weight_lb"]) if "left_weight_lb" in body else row["left_weight_lb"]
             lr = _opt_int(body["left_reps"]) if "left_reps" in body else row["left_reps"]
@@ -525,31 +602,40 @@ def register_session_routes(app):
             rr = _opt_int(body["right_reps"]) if "right_reps" in body else row["right_reps"]
             rd = (1 if body["right_done"] else 0) if "right_done" in body else row["right_done"]
             done_flag = 1 if (ld and rd) else 0
-            completed_at = now_iso() if (ld or rd) else None
+            completed_at = row["completed_at"] or (now_iso() if (ld or rd) else None)
+            if not (ld or rd):
+                completed_at = None
             gdb.execute(
-                "UPDATE session_sets SET left_weight_lb=?, left_reps=?, left_done=?, "
+                "UPDATE session_sets SET is_warmup=?, left_weight_lb=?, left_reps=?, left_done=?, "
                 "right_weight_lb=?, right_reps=?, right_done=?, done=?, notes=?, completed_at=? WHERE id=?",
-                (lw, lr, ld, rw, rr, rd, done_flag, notes, completed_at, set_id),
+                (is_warmup, lw, lr, ld, rw, rr, rd, done_flag, notes, completed_at, set_id),
             )
         else:
             w = _opt_float(body["weight_lb"]) if "weight_lb" in body else row["weight_lb"]
             r = _opt_int(body["reps"]) if "reps" in body else row["reps"]
             d = (1 if body["done"] else 0) if "done" in body else row["done"]
-            completed_at = now_iso() if d else None
+            completed_at = row["completed_at"] or (now_iso() if d else None)
+            if not d:
+                completed_at = None
             gdb.execute(
-                "UPDATE session_sets SET weight_lb=?, reps=?, done=?, notes=?, completed_at=? WHERE id=?",
-                (w, r, d, notes, completed_at, set_id),
+                "UPDATE session_sets SET is_warmup=?, weight_lb=?, reps=?, done=?, notes=?, completed_at=? WHERE id=?",
+                (is_warmup, w, r, d, notes, completed_at, set_id),
             )
+        sess_vol = _recalculate_session_volume(gdb, sid) if sess["ended_at"] is not None else None
         gdb.commit()
         updated = gdb.execute("SELECT * FROM session_sets WHERE id=?", (set_id,)).fetchone()
-        return jsonify(
-            id=updated["id"],
-            volume_lb=compute_set_volume(row["load_type"], row["laterality"], updated),
-            done=bool(updated["done"]),
-            left_done=bool(updated["left_done"]),
-            right_done=bool(updated["right_done"]),
-            notes=updated["notes"],
-        )
+        resp = {
+            "id": updated["id"],
+            "volume_lb": compute_set_volume(row["load_type"], row["laterality"], updated),
+            "is_warmup": set_is_warmup(updated),
+            "done": bool(updated["done"]),
+            "left_done": bool(updated["left_done"]),
+            "right_done": bool(updated["right_done"]),
+            "notes": updated["notes"],
+        }
+        if sess_vol is not None:
+            resp["session_total_volume_lb"] = sess_vol
+        return jsonify(resp)
 
     @app.delete("/api/sessions/<int:sid>/sets/<int:set_id>")
     def delete_set(sid, set_id):
@@ -566,6 +652,8 @@ def register_session_routes(app):
             "(SELECT id FROM session_exercises WHERE session_id=?)",
             (set_id, sid),
         )
+        if sess["ended_at"] is not None:
+            _recalculate_session_volume(gdb, sid)
         gdb.commit()
         return "", 204
 
@@ -629,6 +717,68 @@ def register_session_routes(app):
         if serr:
             return serr
         return jsonify(hydrate_session(gdb, adb, sess))
+
+    @app.patch("/api/sessions/<int:sid>")
+    def update_session_meta(sid):
+        adb = get_adb()
+        target_id, _actor_id, err = resolve_target_user(adb)
+        if err:
+            return err
+        gdb = get_gdb()
+        sess, serr = _check_session_owner(gdb, sid, target_id)
+        if serr:
+            return serr
+        body = request.get_json(silent=True) or {}
+        title = _clean_text(body.get("title", sess["title"]), 100) or sess["title"]
+        notes = _clean_text(body.get("notes", sess["notes"]), 500)
+        gdb.execute("UPDATE workout_sessions SET title=?, notes=? WHERE id=?", (title, notes, sid))
+        gdb.commit()
+        updated = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
+        return jsonify(hydrate_session(gdb, adb, updated))
+
+    @app.post("/api/sessions/<int:sid>/save-as-plan")
+    def save_session_as_plan(sid):
+        adb = get_adb()
+        target_id, _actor_id, err = resolve_target_user(adb)
+        if err:
+            return err
+        gdb = get_gdb()
+        sess, serr = _check_session_owner(gdb, sid, target_id)
+        if serr:
+            return serr
+        body = request.get_json(silent=True) or {}
+        plan_name = _clean_text(body.get("name") or sess["title"], 100) or "Saved Workout"
+        se_rows = gdb.execute(
+            "SELECT * FROM session_exercises WHERE session_id=? ORDER BY sort_order ASC, id ASC", (sid,)
+        ).fetchall()
+        if not se_rows:
+            return jsonify(error="This session has no exercises to save."), 400
+        exercises_payload = []
+        for se in se_rows:
+            s_rows = gdb.execute(
+                "SELECT * FROM session_sets WHERE session_exercise_id=? ORDER BY set_number ASC", (se["id"],)
+            ).fetchall()
+            working_sets = [s for s in s_rows if not set_is_warmup(s)]
+            set_count = max(1, len(working_sets) or len(s_rows) or int(se["target_sets"] or 3))
+            exercises_payload.append({
+                "exercise_id": se["exercise_id"],
+                "superset_group": se["superset_group"] or "",
+                "sets": set_count,
+                "rep_min": int(se["target_rep_min"] or 8),
+                "rep_max": int(se["target_rep_max"] or 12),
+                "rest_sec": int(se["target_rest_sec"] if se["target_rest_sec"] is not None else 90),
+                "notes": se["notes"] or "",
+            })
+        try:
+            plan = create_plan_record(
+                gdb,
+                {"name": plan_name, "description": "", "exercises": exercises_payload},
+                owner_user_id=target_id,
+                is_template=False,
+            )
+            return jsonify(plan), 201
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
 
     @app.delete("/api/sessions/<int:sid>")
     def delete_session(sid):

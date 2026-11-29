@@ -75,30 +75,51 @@
     for (const p of plans) {
       const card = document.createElement("div");
       card.className = "plan-card";
+      const planDays = (p.days && p.days.length) ? p.days : [{ id: null, name: "Day 1", exercises: p.exercises || [] }];
+      const isMultiDay = planDays.length > 1;
 
-      const exRowsHtml = p.exercises
-        .map((e) => {
-          const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
-          const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
-          return `<div class="plan-ex-row">
-            <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
-            <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
-          </div>`;
-        })
-        .join("");
+      const renderExRows = (exs) =>
+        (exs || [])
+          .map((e) => {
+            const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
+            const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
+            return `<div class="plan-ex-row">
+              <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
+              <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
+            </div>`;
+          })
+          .join("");
+
+      const bodyHtml = isMultiDay
+        ? planDays
+            .map(
+              (d, idx) => `<div class="plan-day-block">
+                <div class="plan-day-label">
+                  <strong>Day ${idx + 1}: ${HG.escapeHtml(d.name)}</strong>
+                  <span class="muted small">${(d.exercises || []).length} ex</span>
+                </div>
+                <div class="plan-ex-list">${renderExRows(d.exercises)}</div>
+              </div>`
+            )
+            .join("")
+        : `<div class="plan-ex-list">${renderExRows(planDays[0].exercises)}</div>`;
+
+      const countPill = isMultiDay
+        ? `${planDays.length} days`
+        : `${(p.exercises || []).length} exercise${(p.exercises || []).length === 1 ? "" : "s"}`;
 
       card.innerHTML = `
         <div class="plan-card-head">
           <div>
             <div class="plan-card-title">
               <strong>${HG.escapeHtml(p.name)}</strong>
-              <span class="pill muted-pill">${p.exercises.length} exercise${p.exercises.length === 1 ? "" : "s"}</span>
+              <span class="pill muted-pill">${countPill}</span>
             </div>
             ${p.description ? `<p class="plan-card-desc">${HG.escapeHtml(p.description)}</p>` : ""}
           </div>
           <div class="actions" style="display:flex;gap:6px;flex-wrap:wrap"></div>
         </div>
-        <div class="plan-ex-list">${exRowsHtml}</div>
+        ${bodyHtml}
       `;
 
       const acts = card.querySelector(".actions");
@@ -152,26 +173,26 @@
 
   async function openPlanBuilder(existing, isTemplate) {
     const allEx = await HG.ensureExercises();
-    const items = existing
-      ? existing.exercises.map((e) => ({
-          exercise_id: e.exercise_id,
-          superset_group: e.superset_group || "",
-          sets: e.sets,
-          rep_min: e.rep_min,
-          rep_max: e.rep_max,
-          rest_sec: e.rest_sec,
-        }))
-      : [];
-
-    const exOptions = allEx
-      .map((e) => `<option value="${e.id}">${HG.escapeHtml(e.name)} (${HG.escapeHtml(e.equipment_category)})</option>`)
-      .join("");
+    const mapEx = (e) => ({
+      exercise_id: e.exercise_id,
+      superset_group: e.superset_group || "",
+      sets: e.sets,
+      rep_min: e.rep_min,
+      rep_max: e.rep_max,
+      rest_sec: e.rest_sec,
+    });
+    const days = existing
+      ? (existing.days && existing.days.length
+          ? existing.days.map((d, i) => ({ name: d.name || `Day ${i + 1}`, exercises: (d.exercises || []).map(mapEx) }))
+          : [{ name: "Day 1", exercises: (existing.exercises || []).map(mapEx) }])
+      : [{ name: "Day 1", exercises: [] }];
+    let activeDayIdx = 0;
 
     HG.openModal(
       existing ? `Edit Plan: ${existing.name}` : isTemplate ? "New Gym Plan" : "New Personal Plan",
       `<form id="planBuilderForm">
         <label class="field"><span>Plan name</span><input id="pbName" required value="${HG.escapeHtml(existing?.name || "")}" placeholder="e.g. Push Day A"></label>
-        <label class="field"><span>Description (optional)</span><input id="pbDesc" value="${HG.escapeHtml(existing?.description || "")}" placeholder="Chest, shoulders & triceps"></label>
+        <label class="field"><span>Description (optional)</span><textarea id="pbDesc" rows="3" maxlength="400" placeholder="Chest, shoulders & triceps — focus on controlled eccentrics...">${HG.escapeHtml(existing?.description || "")}</textarea></label>
 
         <div class="panel is-collapsed">
           <div class="panel-head">
@@ -197,10 +218,15 @@
         <div class="panel is-collapsed">
           <div class="panel-head">
             <button type="button" class="section-toggle pb-toggle collapsed" aria-expanded="false">
-              <span class="caret">▾</span><span>Exercises &amp; Supersets</span>
+              <span class="caret">▾</span><span>Days &amp; Exercises</span>
             </button>
           </div>
           <div class="panel-body" hidden>
+            <div class="day-tabs" id="pbDayTabs"></div>
+            <div class="inline-form" id="pbDayNameRow" style="margin-bottom:10px">
+              <input id="pbDayNameInp" placeholder="Day name (e.g. Push, Pull, Legs)" maxlength="60">
+              <button type="button" class="btn danger small-btn" id="pbRmDayBtn" hidden>Remove Day</button>
+            </div>
             <div class="filter-bar" id="pbExFilterBar"></div>
             <div class="inline-form" style="margin-bottom:10px">
               <select id="pbAddExSelect"></select>
@@ -215,7 +241,57 @@
       </form>`
     );
 
+    const renderDayTabs = () => {
+      const bar = HG.$("pbDayTabs");
+      if (!bar) return;
+      bar.innerHTML = "";
+      days.forEach((d, i) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "ex-dot" + (i === activeDayIdx ? " active" : "");
+        pill.textContent = `${d.name || `Day ${i + 1}`} (${d.exercises.length})`;
+        pill.addEventListener("click", () => {
+          activeDayIdx = i;
+          renderDayTabs();
+          renderItems();
+        });
+        bar.appendChild(pill);
+      });
+      const addDayBtn = document.createElement("button");
+      addDayBtn.type = "button";
+      addDayBtn.className = "btn small-btn";
+      addDayBtn.textContent = "+ Add Day";
+      addDayBtn.addEventListener("click", () => {
+        days.push({ name: `Day ${days.length + 1}`, exercises: [] });
+        activeDayIdx = days.length - 1;
+        renderDayTabs();
+        renderItems();
+      });
+      bar.appendChild(addDayBtn);
+
+      const curDay = days[activeDayIdx];
+      HG.$("pbDayNameInp").value = curDay.name || "";
+      HG.$("pbRmDayBtn").hidden = days.length <= 1;
+    };
+
+    HG.$("pbDayNameInp").addEventListener("input", (e) => {
+      days[activeDayIdx].name = e.target.value;
+      const pills = HG.$("pbDayTabs").querySelectorAll(".ex-dot");
+      if (pills[activeDayIdx]) {
+        pills[activeDayIdx].textContent = `${e.target.value.trim() || `Day ${activeDayIdx + 1}`} (${days[activeDayIdx].exercises.length})`;
+      }
+    });
+
+    HG.$("pbRmDayBtn").addEventListener("click", () => {
+      if (days.length <= 1) return;
+      days.splice(activeDayIdx, 1);
+      if (activeDayIdx >= days.length) activeDayIdx = days.length - 1;
+      renderDayTabs();
+      renderItems();
+    });
+
     const renderItems = () => {
+      const items = days[activeDayIdx].exercises;
       const mSets = HG.$("pbMatchSets").checked;
       const mReps = HG.$("pbMatchReps").checked;
       const mRest = HG.$("pbMatchRest").checked;
@@ -259,7 +335,11 @@
         row.querySelector(".dn-btn").addEventListener("click", () => {
           if (idx < items.length - 1) { [items[idx + 1], items[idx]] = [items[idx], items[idx + 1]]; renderItems(); }
         });
-        row.querySelector(".rm-btn").addEventListener("click", () => { items.splice(idx, 1); renderItems(); });
+        row.querySelector(".rm-btn").addEventListener("click", () => {
+          items.splice(idx, 1);
+          renderDayTabs();
+          renderItems();
+        });
         wrap.appendChild(row);
       });
     };
@@ -267,6 +347,17 @@
     ["pbMatchSets", "pbMatchReps", "pbMatchRest", "pbDefSets", "pbDefRMin", "pbDefRMax", "pbDefRest"].forEach((id) => {
       HG.$(id).addEventListener("change", renderItems);
     });
+
+    const descEl = HG.$("pbDesc");
+    const autoGrowDesc = () => {
+      if (!descEl) return;
+      descEl.style.height = "auto";
+      descEl.style.height = Math.max(84, descEl.scrollHeight) + "px";
+    };
+    if (descEl) {
+      descEl.addEventListener("input", autoGrowDesc);
+      requestAnimationFrame(autoGrowDesc);
+    }
 
     HG.wireExercisePicker("pbExFilterBar", "pbAddExSelect", allEx);
 
@@ -286,7 +377,7 @@
     HG.$("pbAddExBtn").addEventListener("click", () => {
       const exId = parseInt(HG.$("pbAddExSelect").value, 10);
       if (!exId) return;
-      items.push({
+      days[activeDayIdx].exercises.push({
         exercise_id: exId,
         superset_group: "",
         sets: parseInt(HG.$("pbDefSets").value, 10) || 3,
@@ -294,9 +385,11 @@
         rep_max: parseInt(HG.$("pbDefRMax").value, 10) || 12,
         rest_sec: parseInt(HG.$("pbDefRest").value, 10) || 90,
       });
+      renderDayTabs();
       renderItems();
     });
 
+    renderDayTabs();
     renderItems();
 
     HG.$("planBuilderForm").addEventListener("submit", async (e) => {
@@ -313,7 +406,10 @@
         match_sets: HG.$("pbMatchSets").checked,
         match_reps: HG.$("pbMatchReps").checked,
         match_rest: HG.$("pbMatchRest").checked,
-        exercises: items,
+        days: days.map((d, i) => ({
+          name: (d.name || "").trim() || `Day ${i + 1}`,
+          exercises: d.exercises,
+        })),
       };
       try {
         if (existing) {

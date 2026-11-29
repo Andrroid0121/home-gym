@@ -686,5 +686,151 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     gc2 = sqlite3.connect(data_dir / "gym.db")
     assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
     assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
-    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 7
     gc2.close()
+
+
+def test_warmup_past_session_edit_save_plan_calendar_and_csv(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+
+    # Start custom session and add Bench Press with 2 sets
+    s = member.post("/api/sessions/start", json={"title": "Bench Day"}).get_json()
+    sid = s["id"]
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bench_id, "sets": 2}).get_json()
+    se_id = s["exercises"][0]["id"]
+    s1, s2 = s["exercises"][0]["sets"]
+
+    # Set 1 is a warm-up (135x10), Set 2 is a working set (225x5 -> 1125 lb)
+    r1 = member.patch(
+        f"/api/sessions/{sid}/sets/{s1['id']}",
+        json={"weight_lb": 135, "reps": 10, "done": True, "is_warmup": True},
+    )
+    assert r1.status_code == 200
+    assert r1.get_json()["volume_lb"] == 0.0
+    assert r1.get_json()["is_warmup"] is True
+
+    r2 = member.patch(
+        f"/api/sessions/{sid}/sets/{s2['id']}",
+        json={"weight_lb": 225, "reps": 5, "done": True, "is_warmup": False},
+    )
+    assert r2.status_code == 200
+    assert r2.get_json()["volume_lb"] == 1125.0
+
+    # End session -> total volume excludes warm-up (1125 lb), PR reflects working set only
+    ended = member.post(f"/api/sessions/{sid}/end", json={"notes": "Felt strong"}).get_json()
+    assert ended["session"]["total_volume_lb"] == 1125.0
+
+    prs = member.get("/api/stats/prs").get_json()["prs"]
+    assert len(prs) == 1
+    assert prs[0]["max_weight_lb"] == 225.0
+    assert prs[0]["total_sets"] == 1
+
+    # Edit completed session: change working set to 235x5 (1175 lb) and rename title
+    upd = member.patch(
+        f"/api/sessions/{sid}/sets/{s2['id']}",
+        json={"weight_lb": 235, "reps": 5, "done": True},
+    )
+    assert upd.status_code == 200
+    assert upd.get_json()["session_total_volume_lb"] == 1175.0
+
+    meta = member.patch(f"/api/sessions/{sid}", json={"title": "Heavy Bench Day", "notes": "Edited"}).get_json()
+    assert meta["title"] == "Heavy Bench Day"
+    assert meta["total_volume_lb"] == 1175.0
+
+    # Save session as a reusable personal plan
+    saved_plan = member.post(f"/api/sessions/{sid}/save-as-plan", json={"name": "Bench Template"})
+    assert saved_plan.status_code == 201
+    sp = saved_plan.get_json()
+    assert sp["name"] == "Bench Template"
+    assert len(sp["exercises"]) == 1
+    assert sp["exercises"][0]["sets"] == 1  # 1 working set (excluding warm-up)
+
+    # Calendar shows today's session and >= 1 week streak
+    cal = member.get("/api/stats/calendar").get_json()
+    assert cal["sessions_in_month"] >= 1
+    assert cal["weekly_streak"] >= 1
+
+    # CSV export includes header, warm-up row, and edited working set
+    csv_res = member.get("/api/export/workouts.csv")
+    assert csv_res.status_code == 200
+    assert "text/csv" in csv_res.content_type
+    text = csv_res.data.decode("utf-8")
+    assert "session_title" in text
+    assert "Heavy Bench Day" in text
+    assert "235.0" in text
+    assert ",yes," in text and ",no," in text
+
+
+def test_multi_day_plans_rotation_copy_and_mcp(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+    row_id = next(e for e in exs if e["name"] == "Single-Arm Dumbbell Row")["id"]
+    squat_id = next(e for e in exs if e["name"] == "Barbell Back Squat")["id"]
+
+    # Admin creates a 3-day Gym Plan
+    res = admin.post(
+        "/api/plans",
+        json={
+            "name": "PPL Split",
+            "description": "Line 1\nLine 2",
+            "is_template": True,
+            "days": [
+                {"name": "Push", "exercises": [{"exercise_id": bench_id, "sets": 3, "rep_min": 8, "rep_max": 10}]},
+                {"name": "Pull", "exercises": [{"exercise_id": row_id, "sets": 3, "rep_min": 8, "rep_max": 12}]},
+                {"name": "Legs", "exercises": [{"exercise_id": squat_id, "sets": 4, "rep_min": 6, "rep_max": 8}]},
+            ],
+        },
+    )
+    assert res.status_code == 201
+    tpl = res.get_json()
+    assert len(tpl["days"]) == 3
+    assert [d["name"] for d in tpl["days"]] == ["Push", "Pull", "Legs"]
+    assert tpl["description"] == "Line 1\nLine 2"
+
+    # Member copies the 3-day plan -> all 3 days are copied
+    copied = member.post(f"/api/plans/{tpl['id']}/download").get_json()
+    assert len(copied["days"]) == 3
+    assert copied["next_day_id"] == copied["days"][0]["id"]
+
+    # Member starts Day 1 (Push) -> only Push exercise is loaded, title is "PPL Split — Push"
+    d1, d2, d3 = copied["days"]
+    sess = member.post("/api/sessions/start", json={"plan_id": copied["id"], "day_id": d1["id"]}).get_json()
+    assert sess["title"] == "PPL Split — Push"
+    assert len(sess["exercises"]) == 1
+    assert sess["exercises"][0]["exercise_id"] == bench_id
+
+    # End Day 1 -> next_day_id advances to Day 2 (Pull)
+    member.post(f"/api/sessions/{sess['id']}/end", json={})
+    plans = member.get("/api/plans").get_json()["my_plans"]
+    my_ppl = next(p for p in plans if p["id"] == copied["id"])
+    assert my_ppl["next_day_id"] == d2["id"]
+
+    # Create a multi-day plan via MCP using exercise_name
+    admin_tok = admin.post("/api/account/mcp/tokens", json={"label": "Claude"}).get_json()["secret"]
+    anon = app_ctx.test_client()
+    mcp_res = anon.post(
+        f"/mcp/{admin_tok}",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "create_workout_plan",
+                "arguments": {
+                    "name": "Upper / Lower",
+                    "is_template": True,
+                    "days": [
+                        {"name": "Upper", "exercises": [{"exercise_name": "Barbell Bench Press", "sets": 3}]},
+                        {"name": "Lower", "exercises": [{"exercise_name": "Barbell Back Squat", "sets": 3}]},
+                    ],
+                },
+            },
+        },
+    ).get_json()["result"]
+    assert mcp_res["isError"] is False
+    mcp_plan = json.loads(mcp_res["content"][0]["text"])
+    assert len(mcp_plan["days"]) == 2
+    assert [d["name"] for d in mcp_plan["days"]] == ["Upper", "Lower"]

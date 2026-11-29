@@ -12,6 +12,11 @@ def _clean_text(v, limit=200):
     return " ".join(str(v or "").split())[:limit]
 
 
+def _clean_multiline(v, limit=400):
+    lines = [line.strip() for line in str(v or "").replace("\r\n", "\n").split("\n")]
+    return "\n".join(lines).strip()[:limit]
+
+
 def _clamp_int(v, default, lo, hi):
     try:
         n = int(v)
@@ -20,7 +25,31 @@ def _clamp_int(v, default, lo, hi):
     return max(lo, min(hi, n))
 
 
-def hydrate_plan(gdb, plan_row):
+def _ex_row_dict(r):
+    return {
+        "id": r["id"],
+        "day_id": r["day_id"] if "day_id" in r.keys() else None,
+        "exercise_id": r["exercise_id"],
+        "exercise_name": r["exercise_name"],
+        "equipment_category": r["equipment_category"],
+        "laterality": r["laterality"],
+        "load_type": r["load_type"],
+        "primary_muscles": json.loads(r["primary_muscles_json"] or "[]"),
+        "sort_order": r["sort_order"],
+        "superset_group": r["superset_group"] or "",
+        "sets": r["sets"],
+        "rep_min": r["rep_min"],
+        "rep_max": r["rep_max"],
+        "rest_sec": r["rest_sec"],
+        "notes": r["notes"],
+    }
+
+
+def hydrate_plan(gdb, plan_row, *, user_id=None):
+    day_rows = gdb.execute(
+        "SELECT * FROM plan_days WHERE plan_id = ? ORDER BY sort_order ASC, id ASC",
+        (plan_row["id"],),
+    ).fetchall()
     ex_rows = gdb.execute(
         "SELECT pe.*, e.name AS exercise_name, e.equipment_category, e.laterality, e.load_type, "
         "e.primary_muscles_json, e.secondary_muscles_json "
@@ -28,24 +57,49 @@ def hydrate_plan(gdb, plan_row):
         "WHERE pe.plan_id = ? ORDER BY pe.sort_order ASC, pe.id ASC",
         (plan_row["id"],),
     ).fetchall()
-    exercises = []
-    for r in ex_rows:
-        exercises.append({
-            "id": r["id"],
-            "exercise_id": r["exercise_id"],
-            "exercise_name": r["exercise_name"],
-            "equipment_category": r["equipment_category"],
-            "laterality": r["laterality"],
-            "load_type": r["load_type"],
-            "primary_muscles": json.loads(r["primary_muscles_json"] or "[]"),
-            "sort_order": r["sort_order"],
-            "superset_group": r["superset_group"] or "",
-            "sets": r["sets"],
-            "rep_min": r["rep_min"],
-            "rep_max": r["rep_max"],
-            "rest_sec": r["rest_sec"],
-            "notes": r["notes"],
+
+    exercises = [_ex_row_dict(r) for r in ex_rows]
+    by_day = {}
+    for ex in exercises:
+        by_day.setdefault(ex["day_id"], []).append(ex)
+
+    days = []
+    if day_rows:
+        for d in day_rows:
+            d_exs = by_day.get(d["id"], [])
+            # Attach any legacy NULL day_id exercises to the first day
+            if not days and None in by_day:
+                d_exs = d_exs + by_day[None]
+            days.append({
+                "id": d["id"],
+                "name": d["name"],
+                "sort_order": d["sort_order"],
+                "exercises": d_exs,
+            })
+    else:
+        days.append({
+            "id": None,
+            "name": "Day 1",
+            "sort_order": 0,
+            "exercises": exercises,
         })
+
+    # Compute next_day_id for multi-day rotation if user_id is known
+    next_day_id = None
+    if user_id is not None and len(days) > 1 and days[0]["id"] is not None:
+        last_sess = gdb.execute(
+            "SELECT plan_day_id FROM workout_sessions "
+            "WHERE user_id = ? AND plan_id = ? AND ended_at IS NOT NULL AND plan_day_id IS NOT NULL "
+            "ORDER BY started_at DESC, id DESC LIMIT 1",
+            (user_id, plan_row["id"]),
+        ).fetchone()
+        day_ids = [d["id"] for d in days]
+        if last_sess and last_sess["plan_day_id"] in day_ids:
+            idx = day_ids.index(last_sess["plan_day_id"])
+            next_day_id = day_ids[(idx + 1) % len(day_ids)]
+        else:
+            next_day_id = day_ids[0]
+
     return {
         "id": plan_row["id"],
         "name": plan_row["name"],
@@ -62,14 +116,15 @@ def hydrate_plan(gdb, plan_row):
         "match_rest": bool(plan_row["match_rest"]),
         "created_at": plan_row["created_at"],
         "updated_at": plan_row["updated_at"],
+        "days": days,
+        "next_day_id": next_day_id,
         "exercises": exercises,
     }
 
 
-def _normalize_plan_exercises(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest):
-    raw_items = body.get("exercises") or []
+def _normalize_day_exercises(gdb, raw_items, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest):
     if not isinstance(raw_items, list) or not raw_items:
-        raise ValueError("Add at least one exercise to the plan.")
+        raise ValueError("Add at least one exercise to each day.")
     normalized = []
     for idx, item in enumerate(raw_items):
         ex_id = item.get("exercise_id")
@@ -89,11 +144,49 @@ def _normalize_plan_exercises(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets,
     return normalized
 
 
+def _normalize_plan_days(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest):
+    """Accept either `days: [{name, exercises}]` or legacy flat `exercises: [...]`."""
+    raw_days = body.get("days")
+    if raw_days is not None:
+        if not isinstance(raw_days, list) or not raw_days:
+            raise ValueError("Add at least one day to the plan.")
+        out = []
+        for idx, d in enumerate(raw_days):
+            d_name = _clean_text(d.get("name"), 60) or f"Day {idx + 1}"
+            items = _normalize_day_exercises(
+                gdb, d.get("exercises") or [], d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest
+            )
+            out.append((d_name, idx, items))
+        return out
+    items = _normalize_day_exercises(
+        gdb, body.get("exercises") or [], d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest
+    )
+    return [("Day 1", 0, items)]
+
+
+def _write_plan_days(gdb, plan_id, normalized_days):
+    gdb.execute("DELETE FROM plan_exercises WHERE plan_id=?", (plan_id,))
+    gdb.execute("DELETE FROM plan_days WHERE plan_id=?", (plan_id,))
+    for d_name, d_order, items in normalized_days:
+        cur = gdb.execute(
+            "INSERT INTO plan_days (plan_id, sort_order, name) VALUES (?, ?, ?)",
+            (plan_id, d_order, d_name),
+        )
+        day_id = cur.lastrowid
+        for ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes in items:
+            gdb.execute(
+                "INSERT INTO plan_exercises "
+                "(plan_id, day_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (plan_id, day_id, ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes),
+            )
+
+
 def create_plan_record(gdb, body, *, owner_user_id, is_template=False):
     name = _clean_text(body.get("name"), 100)
     if not name:
         raise ValueError("Plan name is required.")
-    description = _clean_text(body.get("description"), 400)
+    description = _clean_multiline(body.get("description"), 400)
     d_sets = _clamp_int(body.get("default_sets"), 3, 1, 20)
     d_rmin = _clamp_int(body.get("default_rep_min"), 8, 1, 300)
     d_rmax = _clamp_int(body.get("default_rep_max"), max(d_rmin, 12), d_rmin, 300)
@@ -102,7 +195,7 @@ def create_plan_record(gdb, body, *, owner_user_id, is_template=False):
     m_reps = 1 if body.get("match_reps") else 0
     m_rest = 1 if body.get("match_rest") else 0
 
-    items = _normalize_plan_exercises(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest)
+    days = _normalize_plan_days(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest)
     now = now_iso()
     cur = gdb.execute(
         "INSERT INTO workout_plans "
@@ -126,16 +219,10 @@ def create_plan_record(gdb, body, *, owner_user_id, is_template=False):
         ),
     )
     pid = cur.lastrowid
-    for ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes in items:
-        gdb.execute(
-            "INSERT INTO plan_exercises "
-            "(plan_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (pid, ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes),
-        )
+    _write_plan_days(gdb, pid, days)
     gdb.commit()
     row = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (pid,)).fetchone()
-    return hydrate_plan(gdb, row)
+    return hydrate_plan(gdb, row, user_id=owner_user_id)
 
 
 def download_plan_for_user(gdb, template_id, target_user_id):
@@ -167,16 +254,34 @@ def download_plan_for_user(gdb, template_id, target_user_id):
         ),
     )
     new_id = cur.lastrowid
+    tpl_days = gdb.execute(
+        "SELECT * FROM plan_days WHERE plan_id=? ORDER BY sort_order ASC, id ASC", (tpl["id"],)
+    ).fetchall()
+    day_id_map = {}
+    if tpl_days:
+        for d in tpl_days:
+            dc = gdb.execute(
+                "INSERT INTO plan_days (plan_id, sort_order, name) VALUES (?, ?, ?)",
+                (new_id, d["sort_order"], d["name"]),
+            )
+            day_id_map[d["id"]] = dc.lastrowid
+        default_new_day = day_id_map[tpl_days[0]["id"]]
+    else:
+        dc = gdb.execute("INSERT INTO plan_days (plan_id, sort_order, name) VALUES (?, 0, 'Day 1')", (new_id,))
+        default_new_day = dc.lastrowid
+
     rows = gdb.execute(
         "SELECT * FROM plan_exercises WHERE plan_id=? ORDER BY sort_order ASC, id ASC", (tpl["id"],)
     ).fetchall()
     for r in rows:
+        new_day_id = day_id_map.get(r["day_id"], default_new_day)
         gdb.execute(
             "INSERT INTO plan_exercises "
-            "(plan_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "(plan_id, day_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 new_id,
+                new_day_id,
                 r["exercise_id"],
                 r["sort_order"],
                 r["superset_group"],
@@ -189,7 +294,7 @@ def download_plan_for_user(gdb, template_id, target_user_id):
         )
     gdb.commit()
     row = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (new_id,)).fetchone()
-    return hydrate_plan(gdb, row)
+    return hydrate_plan(gdb, row, user_id=target_user_id)
 
 
 def update_plan_record(gdb, plan_id, body, *, actor_is_admin, target_user_id):
@@ -205,7 +310,7 @@ def update_plan_record(gdb, plan_id, body, *, actor_is_admin, target_user_id):
     name = _clean_text(body.get("name", existing["name"]), 100)
     if not name:
         raise ValueError("Plan name is required.")
-    description = _clean_text(body.get("description", existing["description"]), 400)
+    description = _clean_multiline(body.get("description", existing["description"]), 400)
     d_sets = _clamp_int(body.get("default_sets", existing["default_sets"]), existing["default_sets"], 1, 20)
     d_rmin = _clamp_int(body.get("default_rep_min", existing["default_rep_min"]), existing["default_rep_min"], 1, 300)
     d_rmax = _clamp_int(
@@ -216,42 +321,34 @@ def update_plan_record(gdb, plan_id, body, *, actor_is_admin, target_user_id):
     m_reps = 1 if body.get("match_reps", bool(existing["match_reps"])) else 0
     m_rest = 1 if body.get("match_rest", bool(existing["match_rest"])) else 0
 
-    if "exercises" in body and body["exercises"] is not None:
-        items = _normalize_plan_exercises(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest)
-    else:
-        cur_rows = gdb.execute(
-            "SELECT * FROM plan_exercises WHERE plan_id=? ORDER BY sort_order ASC, id ASC", (plan_id,)
-        ).fetchall()
-        items = [
-            (
-                r["exercise_id"],
-                idx,
-                r["superset_group"],
-                d_sets if m_sets else r["sets"],
-                d_rmin if m_reps else r["rep_min"],
-                d_rmax if m_reps else r["rep_max"],
-                d_rest if m_rest else r["rest_sec"],
-                r["notes"],
-            )
-            for idx, r in enumerate(cur_rows)
-        ]
-
+    has_new_days = ("days" in body and body["days"] is not None) or ("exercises" in body and body["exercises"] is not None)
     gdb.execute(
         "UPDATE workout_plans SET name=?, description=?, default_sets=?, default_rep_min=?, default_rep_max=?, "
         "default_rest_sec=?, match_sets=?, match_reps=?, match_rest=?, updated_at=? WHERE id=?",
         (name, description, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest, now_iso(), plan_id),
     )
-    gdb.execute("DELETE FROM plan_exercises WHERE plan_id=?", (plan_id,))
-    for ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes in items:
-        gdb.execute(
-            "INSERT INTO plan_exercises "
-            "(plan_id, exercise_id, sort_order, superset_group, sets, rep_min, rep_max, rest_sec, notes) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (plan_id, ex_id, sort_order, ss, sets, rmin, rmax, rest_sec, notes),
-        )
+    if has_new_days:
+        days = _normalize_plan_days(gdb, body, d_sets, d_rmin, d_rmax, d_rest, m_sets, m_reps, m_rest)
+        _write_plan_days(gdb, plan_id, days)
+    else:
+        # Apply match-all overrides to existing exercises if toggled
+        cur_rows = gdb.execute(
+            "SELECT * FROM plan_exercises WHERE plan_id=? ORDER BY sort_order ASC, id ASC", (plan_id,)
+        ).fetchall()
+        for r in cur_rows:
+            gdb.execute(
+                "UPDATE plan_exercises SET sets=?, rep_min=?, rep_max=?, rest_sec=? WHERE id=?",
+                (
+                    d_sets if m_sets else r["sets"],
+                    d_rmin if m_reps else r["rep_min"],
+                    d_rmax if m_reps else r["rep_max"],
+                    d_rest if m_rest else r["rest_sec"],
+                    r["id"],
+                ),
+            )
     gdb.commit()
     row = gdb.execute("SELECT * FROM workout_plans WHERE id=?", (plan_id,)).fetchone()
-    return hydrate_plan(gdb, row)
+    return hydrate_plan(gdb, row, user_id=target_user_id)
 
 
 def delete_plan_record(gdb, plan_id, *, actor_is_admin, target_user_id):
@@ -283,8 +380,8 @@ def register_plan_routes(app):
             "SELECT * FROM workout_plans WHERE is_template=1 ORDER BY name COLLATE NOCASE ASC"
         ).fetchall()
         return jsonify(
-            my_plans=[hydrate_plan(gdb, r) for r in my_rows],
-            library=[hydrate_plan(gdb, r) for r in lib_rows],
+            my_plans=[hydrate_plan(gdb, r, user_id=target_id) for r in my_rows],
+            library=[hydrate_plan(gdb, r, user_id=target_id) for r in lib_rows],
         )
 
     @app.post("/api/plans")

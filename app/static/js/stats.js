@@ -1,7 +1,10 @@
 (() => {
   const HG = window.HG;
   let currentDays = 30;
-  const collapsed = { chart: true, balance: true, prs: true, history: true };
+  const collapsed = { calendar: true, chart: true, balance: true, prs: true, history: true };
+  const todayDt = new Date();
+  const calState = { year: todayDt.getFullYear(), month: todayDt.getMonth() + 1 };
+  const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const chartState = {
     scope: "all",       // "all" | "muscle" | "exercise"
     muscle: "Chest",
@@ -45,6 +48,25 @@
           <div class="kpi"><div class="kpi-label">Total Time</div><div class="kpi-val">${HG.fmtDuration(overview.total_duration_sec)}</div></div>
           <div class="kpi"><div class="kpi-label">Weight Lifted</div><div class="kpi-val">${HG.fmtVolume(overview.total_volume_lb)}</div></div>
           <div class="kpi"><div class="kpi-label">Avg Hours / Week</div><div class="kpi-val">${overview.avg_hours_per_week} hrs/wk</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:${collapsed.calendar ? "0" : "12px"}">
+          <button type="button" class="section-toggle ${collapsed.calendar ? "collapsed" : ""}" id="toggleCalSection" aria-expanded="${!collapsed.calendar}">
+            <span class="caret">▾</span>
+            <span>Workout Calendar</span>
+            <span class="pill" id="calStreakPill" hidden></span>
+          </button>
+        </div>
+        <div id="statsCalWrap" ${collapsed.calendar ? "hidden" : ""}>
+          <div class="cal-nav">
+            <button type="button" class="btn small-btn" id="calPrevBtn">‹</button>
+            <strong id="calMonthTitle"></strong>
+            <button type="button" class="btn small-btn" id="calNextBtn">›</button>
+          </div>
+          <div id="statsCalGrid"></div>
+          <div id="calDaySessions" style="margin-top:10px"></div>
         </div>
       </div>
 
@@ -134,6 +156,81 @@
         </div>
       </div>
     `;
+
+    HG.$("toggleCalSection").addEventListener("click", () => {
+      collapsed.calendar = !collapsed.calendar;
+      HG.$("toggleCalSection").classList.toggle("collapsed", collapsed.calendar);
+      HG.$("toggleCalSection").setAttribute("aria-expanded", String(!collapsed.calendar));
+      HG.$("statsCalWrap").hidden = collapsed.calendar;
+      HG.$("toggleCalSection").parentElement.style.marginBottom = collapsed.calendar ? "0" : "12px";
+      if (!collapsed.calendar) loadCalendar();
+    });
+
+    const loadCalendar = async () => {
+      const data = await HG.api(`api/stats/calendar?year=${calState.year}&month=${calState.month}`);
+      const streakEl = HG.$("calStreakPill");
+      if (streakEl) {
+        if (data.weekly_streak > 0) {
+          streakEl.textContent = `${data.weekly_streak} wk streak`;
+          streakEl.hidden = false;
+        } else {
+          streakEl.hidden = true;
+        }
+      }
+      HG.$("calMonthTitle").textContent = `${MONTH_NAMES[data.month - 1]} ${data.year}`;
+      const grid = HG.$("statsCalGrid");
+      const dayList = HG.$("calDaySessions");
+      dayList.innerHTML = "";
+      const dows = ["S", "M", "T", "W", "T", "F", "S"];
+      const todayIso = new Date().toISOString().slice(0, 10);
+      let html = '<div class="cal-grid">';
+      for (const d of dows) html += `<div class="cal-dow">${d}</div>`;
+      for (let i = 0; i < data.start_dow; i++) html += '<div class="cal-cell empty"></div>';
+      for (let day = 1; day <= data.num_days; day++) {
+        const iso = `${data.year}-${String(data.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const list = data.days[iso] || [];
+        const cls = ["cal-cell", list.length ? "trained" : "", iso === todayIso ? "today" : ""].filter(Boolean).join(" ");
+        html += `<button type="button" class="${cls}" data-day="${iso}" ${list.length ? "" : "disabled"}>${day}</button>`;
+      }
+      html += "</div>";
+      html += `<div class="muted small" style="margin-top:8px">${data.sessions_in_month} workout${data.sessions_in_month === 1 ? "" : "s"} across ${data.trained_days_in_month} day${data.trained_days_in_month === 1 ? "" : "s"}</div>`;
+      grid.innerHTML = html;
+
+      grid.querySelectorAll(".cal-cell.trained").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const iso = btn.dataset.day;
+          const list = data.days[iso] || [];
+          if (list.length === 1) {
+            openSessionDetailModal(list[0].id);
+            return;
+          }
+          dayList.innerHTML = `<div class="list">${list
+            .map(
+              (s) => `<div class="list-item">
+                <div class="info"><strong>${HG.escapeHtml(s.title)}</strong>
+                <span class="muted small">${HG.escapeHtml(iso)} · ${HG.fmtDuration(s.duration_sec)} · ${HG.fmtVolume(s.total_volume_lb)}</span></div>
+                <button type="button" class="btn small-btn open-cal-sess" data-sid="${s.id}">Details</button>
+              </div>`
+            )
+            .join("")}</div>`;
+          dayList.querySelectorAll(".open-cal-sess").forEach((b) => {
+            b.addEventListener("click", () => openSessionDetailModal(parseInt(b.dataset.sid, 10)));
+          });
+        });
+      });
+    };
+
+    HG.$("calPrevBtn").addEventListener("click", () => {
+      calState.month -= 1;
+      if (calState.month < 1) { calState.month = 12; calState.year -= 1; }
+      loadCalendar();
+    });
+    HG.$("calNextBtn").addEventListener("click", () => {
+      calState.month += 1;
+      if (calState.month > 12) { calState.month = 1; calState.year += 1; }
+      loadCalendar();
+    });
+    if (!collapsed.calendar) loadCalendar();
 
     HG.$("toggleChartSection").addEventListener("click", () => {
       collapsed.chart = !collapsed.chart;
@@ -398,30 +495,196 @@
     );
   }
 
-  async function openSessionDetailModal(sessionId) {
+  async function openSessionDetailModal(sessionId, editMode = false) {
     const s = await HG.api(`api/sessions/${sessionId}`);
-    const exHtml = (s.exercises || [])
-      .map((ex) => {
-        const setsHtml = ex.sets
-          .map((st) => {
-            const noteSuffix = st.notes ? ` — <em>${HG.escapeHtml(st.notes)}</em>` : "";
-            if (ex.laterality === "unilateral") {
-              return `<div class="muted small">Set ${st.set_number}: L ${st.left_weight_lb ?? 0}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${st.right_weight_lb ?? 0}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""} (${HG.fmtVolume(st.volume_lb)})${noteSuffix}</div>`;
-            }
-            return `<div class="muted small">Set ${st.set_number}: ${st.weight_lb ?? 0}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""} (${HG.fmtVolume(st.volume_lb)})${noteSuffix}</div>`;
-          })
-          .join("");
-        const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:6px">Note: ${HG.escapeHtml(ex.notes)}</div>` : "";
-        return `<div class="panel"><h3>${HG.escapeHtml(ex.exercise_name)}</h3>${exNote}${setsHtml}</div>`;
-      })
-      .join("");
 
+    if (!editMode) {
+      const exHtml = (s.exercises || [])
+        .map((ex) => {
+          const setsHtml = ex.sets
+            .map((st) => {
+              const wTag = st.is_warmup ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "";
+              const noteSuffix = st.notes ? ` — <em>${HG.escapeHtml(st.notes)}</em>` : "";
+              if (ex.laterality === "unilateral") {
+                return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${st.left_weight_lb ?? 0}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${st.right_weight_lb ?? 0}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
+              }
+              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${st.weight_lb ?? 0}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
+            })
+            .join("");
+          const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:6px">Note: ${HG.escapeHtml(ex.notes)}</div>` : "";
+          return `<div class="panel"><h3>${HG.escapeHtml(ex.exercise_name)}</h3>${exNote}${setsHtml}</div>`;
+        })
+        .join("");
+
+      HG.openModal(
+        s.title,
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <span class="muted small">${HG.escapeHtml(s.started_at.replace("T", " "))} · ${HG.fmtDuration(s.duration_sec)} · ${HG.fmtVolume(s.total_volume_lb)}</span>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn small-btn" id="editSessBtn">Edit</button>
+            ${s.exercises && s.exercises.length ? '<button type="button" class="btn small-btn" id="histSavePlanBtn">Save as Plan</button>' : ""}
+          </div>
+        </div>
+        <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
+        ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
+        ${exHtml}`
+      );
+      HG.$("editSessBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true));
+      const spBtn = HG.$("histSavePlanBtn");
+      if (spBtn) {
+        spBtn.addEventListener("click", async () => {
+          const name = prompt("Plan name:", s.title || "Saved Workout");
+          if (!name || !name.trim()) return;
+          spBtn.disabled = true;
+          try {
+            await HG.api(`api/sessions/${s.id}/save-as-plan`, { method: "POST", body: { name: name.trim() } });
+            HG.$("histSavePlanOk").textContent = `Saved "${name.trim()}" to My Plans.`;
+            spBtn.textContent = "Saved ✓";
+          } catch (err) {
+            spBtn.disabled = false;
+            alert(err.message);
+          }
+        });
+      }
+      return;
+    }
+
+    // Edit Mode for Past Session
     HG.openModal(
-      s.title,
-      `<p class="muted small">${HG.escapeHtml(s.started_at.replace("T", " "))} · ${HG.fmtDuration(s.duration_sec)} · ${HG.fmtVolume(s.total_volume_lb)}</p>
-      ${s.notes ? `<p>${HG.escapeHtml(s.notes)}</p>` : ""}
-      ${exHtml}`
+      `Edit: ${s.title}`,
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px">
+        <span class="muted small">Total Volume: <strong id="editSessVol">${HG.fmtVolume(s.total_volume_lb)}</strong></span>
+        <button type="button" class="btn primary small-btn" id="doneEditSessBtn">Done</button>
+      </div>
+      <div style="margin-bottom:10px">
+        <label class="field"><span>Title</span><input id="editSessTitle" value="${HG.escapeHtml(s.title)}"></label>
+        <label class="field"><span>Notes</span><textarea id="editSessNotes" rows="2" maxlength="500" placeholder="Optional workout notes...">${HG.escapeHtml(s.notes || "")}</textarea></label>
+      </div>
+      <div id="editSessExWrap"></div>`
     );
+
+    const saveMeta = async () => {
+      await HG.api(`api/sessions/${s.id}`, {
+        method: "PATCH",
+        body: { title: HG.$("editSessTitle").value.trim(), notes: HG.$("editSessNotes").value.trim() },
+      });
+    };
+    HG.$("editSessTitle").addEventListener("change", saveMeta);
+    HG.$("editSessNotes").addEventListener("change", saveMeta);
+    HG.$("doneEditSessBtn").addEventListener("click", async () => {
+      await saveMeta();
+      HG.closeModal();
+      await renderStatsView();
+    });
+
+    const wrap = HG.$("editSessExWrap");
+    for (const ex of s.exercises || []) {
+      const panel = document.createElement("div");
+      panel.className = "panel";
+      panel.innerHTML = `
+        <div class="panel-head">
+          <h3>${HG.escapeHtml(ex.exercise_name)}</h3>
+          <button type="button" class="btn small-btn add-past-set-btn">+ Add Set</button>
+        </div>
+        <div class="past-sets-list" style="display:flex;flex-direction:column;gap:6px"></div>
+      `;
+      panel.querySelector(".add-past-set-btn").addEventListener("click", async () => {
+        await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
+        await openSessionDetailModal(sessionId, true);
+      });
+
+      const list = panel.querySelector(".past-sets-list");
+      for (const st of ex.sets) {
+        const row = document.createElement("div");
+        row.className = "set-row uni-row" + (st.is_warmup ? " warmup-row" : "");
+        if (ex.laterality === "unilateral") {
+          row.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <div style="display:flex;align-items:center;gap:6px">
+                <strong class="small">Set #${st.set_number}</strong>
+                <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}">${st.is_warmup ? "Warm-up" : "W"}</button>
+              </div>
+              <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
+            </div>
+            <div class="uni-side">
+              <span class="pill amber" style="text-align:center">L</span>
+              <input type="number" step="0.5" min="0" class="e-lw" placeholder="lbs" value="${st.left_weight_lb ?? ""}">
+              <input type="number" min="0" class="e-lr" placeholder="Reps" value="${st.left_reps ?? ""}">
+            </div>
+            <div class="uni-side">
+              <span class="pill blue" style="text-align:center">R</span>
+              <input type="number" step="0.5" min="0" class="e-rw" placeholder="lbs" value="${st.right_weight_lb ?? ""}">
+              <input type="number" min="0" class="e-rr" placeholder="Reps" value="${st.right_reps ?? ""}">
+            </div>
+          `;
+          const saveSet = async () => {
+            const res = await HG.api(`api/sessions/${s.id}/sets/${st.id}`, {
+              method: "PATCH",
+              body: {
+                is_warmup: Boolean(st.is_warmup),
+                left_weight_lb: row.querySelector(".e-lw").value === "" ? null : Number(row.querySelector(".e-lw").value),
+                left_reps: row.querySelector(".e-lr").value === "" ? null : parseInt(row.querySelector(".e-lr").value, 10),
+                left_done: true,
+                right_weight_lb: row.querySelector(".e-rw").value === "" ? null : Number(row.querySelector(".e-rw").value),
+                right_reps: row.querySelector(".e-rr").value === "" ? null : parseInt(row.querySelector(".e-rr").value, 10),
+                right_done: true,
+              },
+            });
+            if (res.session_total_volume_lb != null) HG.$("editSessVol").textContent = HG.fmtVolume(res.session_total_volume_lb);
+          };
+          row.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", saveSet));
+          const wb = row.querySelector(".warmup-btn");
+          wb.addEventListener("click", () => {
+            st.is_warmup = !st.is_warmup;
+            wb.classList.toggle("active", st.is_warmup);
+            wb.textContent = st.is_warmup ? "Warm-up" : "W";
+            row.classList.toggle("warmup-row", st.is_warmup);
+            saveSet();
+          });
+        } else {
+          row.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <div style="display:flex;align-items:center;gap:6px">
+                <strong class="small">Set #${st.set_number}</strong>
+                <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}">${st.is_warmup ? "Warm-up" : "W"}</button>
+              </div>
+              <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
+            </div>
+            <div class="grid-2">
+              <input type="number" step="0.5" min="0" class="e-w" placeholder="lbs" value="${st.weight_lb ?? ""}">
+              <input type="number" min="0" class="e-r" placeholder="Reps" value="${st.reps ?? ""}">
+            </div>
+          `;
+          const saveSet = async () => {
+            const res = await HG.api(`api/sessions/${s.id}/sets/${st.id}`, {
+              method: "PATCH",
+              body: {
+                is_warmup: Boolean(st.is_warmup),
+                weight_lb: row.querySelector(".e-w").value === "" ? null : Number(row.querySelector(".e-w").value),
+                reps: row.querySelector(".e-r").value === "" ? null : parseInt(row.querySelector(".e-r").value, 10),
+                done: true,
+              },
+            });
+            if (res.session_total_volume_lb != null) HG.$("editSessVol").textContent = HG.fmtVolume(res.session_total_volume_lb);
+          };
+          row.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", saveSet));
+          const wb = row.querySelector(".warmup-btn");
+          wb.addEventListener("click", () => {
+            st.is_warmup = !st.is_warmup;
+            wb.classList.toggle("active", st.is_warmup);
+            wb.textContent = st.is_warmup ? "Warm-up" : "W";
+            row.classList.toggle("warmup-row", st.is_warmup);
+            saveSet();
+          });
+        }
+        row.querySelector(".rm-past-set").addEventListener("click", async () => {
+          await HG.api(`api/sessions/${s.id}/sets/${st.id}`, { method: "DELETE" });
+          await openSessionDetailModal(sessionId, true);
+        });
+        list.appendChild(row);
+      }
+      wrap.appendChild(panel);
+    }
   }
 
   HG.renderStatsView = renderStatsView;

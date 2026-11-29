@@ -107,13 +107,13 @@ TOOLS = [
     {
         "name": "create_workout_plan",
         "admin_only": False,
-        "description": "Create a workout plan (personal plan by default; set is_template=true to publish to Gym Workout Plans [Admin only]). Supports supersets and match-all sets/reps/rest.",
+        "description": "Create a single-day or multi-day workout plan (personal plan by default; set is_template=true to publish to Gym Plans [Admin only]). Pass `days: [{name, exercises}]` for multi-day programs (e.g. Push/Pull/Legs) or flat `exercises` for a single-day plan.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string"},
                 "description": {"type": "string"},
-                "is_template": {"type": "boolean", "description": "Admin only: publish to shared Gym Workout Plans."},
+                "is_template": {"type": "boolean", "description": "Admin only: publish to shared Gym Plans."},
                 "client_username": {"type": "string", "description": "Optional assigned client username (for trainers creating a personal plan for a client)."},
                 "default_sets": {"type": "integer"},
                 "default_rep_min": {"type": "integer"},
@@ -122,8 +122,36 @@ TOOLS = [
                 "match_sets": {"type": "boolean"},
                 "match_reps": {"type": "boolean"},
                 "match_rest": {"type": "boolean"},
+                "days": {
+                    "type": "array",
+                    "description": "Multi-day workout split: each day has a name (e.g. 'Push', 'Pull', 'Legs') and its exercises list.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "exercises": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "exercise_id": {"type": "integer"},
+                                        "exercise_name": {"type": "string"},
+                                        "superset_group": {"type": "string"},
+                                        "sets": {"type": "integer"},
+                                        "rep_min": {"type": "integer"},
+                                        "rep_max": {"type": "integer"},
+                                        "rest_sec": {"type": "integer"},
+                                        "notes": {"type": "string"},
+                                    },
+                                },
+                            },
+                        },
+                        "required": ["name", "exercises"],
+                    },
+                },
                 "exercises": {
                     "type": "array",
+                    "description": "Single-day shorthand (omit if using `days`).",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -139,13 +167,13 @@ TOOLS = [
                     },
                 },
             },
-            "required": ["name", "exercises"],
+            "required": ["name"],
         },
     },
     {
         "name": "update_workout_plan",
         "admin_only": False,
-        "description": "Update an existing workout plan (personal plan, or a Gym Plan if Admin). Omit exercises to keep current exercises while updating name/defaults.",
+        "description": "Update an existing workout plan (personal plan, or a Gym Plan if Admin). Supports updating `days` or flat `exercises`; omit both to keep existing days/exercises while updating name/description/defaults.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -160,6 +188,16 @@ TOOLS = [
                 "match_sets": {"type": "boolean"},
                 "match_reps": {"type": "boolean"},
                 "match_rest": {"type": "boolean"},
+                "days": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "exercises": {"type": "array", "items": {"type": "object"}},
+                        },
+                    },
+                },
                 "exercises": {
                     "type": "array",
                     "items": {
@@ -535,13 +573,9 @@ def _call_tool(adb, gdb, actor, name, args):
             "library": [hydrate_plan(gdb, r) for r in lib_rows],
         }
 
-    if name == "create_workout_plan":
-        is_template = bool(args.get("is_template"))
-        if is_template and not actor["is_admin"]:
-            raise PermissionError("Only an admin can publish plans to Gym Workout Plans.")
-        tid = int(actor["id"]) if is_template else _resolve_mcp_target(adb, actor, args)
-        resolved_exs = []
-        for item in args.get("exercises") or []:
+    def _resolve_ex_list(raw_list):
+        resolved = []
+        for item in raw_list or []:
             it = dict(item)
             if not it.get("exercise_id") and it.get("exercise_name"):
                 ex = gdb.execute(
@@ -550,26 +584,34 @@ def _call_tool(adb, gdb, actor, name, args):
                 if not ex:
                     raise ValueError(f"Exercise not found: {it['exercise_name']}")
                 it["exercise_id"] = ex["id"]
-            resolved_exs.append(it)
-        payload = dict(args, exercises=resolved_exs)
+            resolved.append(it)
+        return resolved
+
+    if name == "create_workout_plan":
+        is_template = bool(args.get("is_template"))
+        if is_template and not actor["is_admin"]:
+            raise PermissionError("Only an admin can publish plans to Gym Plans.")
+        tid = int(actor["id"]) if is_template else _resolve_mcp_target(adb, actor, args)
+        payload = dict(args)
+        if args.get("days") is not None:
+            payload["days"] = [
+                {"name": d.get("name"), "exercises": _resolve_ex_list(d.get("exercises"))}
+                for d in (args.get("days") or [])
+            ]
+        else:
+            payload["exercises"] = _resolve_ex_list(args.get("exercises"))
         return create_plan_record(gdb, payload, owner_user_id=tid, is_template=is_template)
 
     if name == "update_workout_plan":
         tid = _resolve_mcp_target(adb, actor, args)
         payload = dict(args)
-        if "exercises" in args and args["exercises"] is not None:
-            resolved_exs = []
-            for item in args["exercises"]:
-                it = dict(item)
-                if not it.get("exercise_id") and it.get("exercise_name"):
-                    ex = gdb.execute(
-                        "SELECT id FROM exercises WHERE name=? COLLATE NOCASE", (it["exercise_name"],)
-                    ).fetchone()
-                    if not ex:
-                        raise ValueError(f"Exercise not found: {it['exercise_name']}")
-                    it["exercise_id"] = ex["id"]
-                resolved_exs.append(it)
-            payload["exercises"] = resolved_exs
+        if "days" in args and args["days"] is not None:
+            payload["days"] = [
+                {"name": d.get("name"), "exercises": _resolve_ex_list(d.get("exercises"))}
+                for d in args["days"]
+            ]
+        elif "exercises" in args and args["exercises"] is not None:
+            payload["exercises"] = _resolve_ex_list(args["exercises"])
         return update_plan_record(
             gdb,
             int(args["plan_id"]),

@@ -5,7 +5,135 @@
   let elapsedTimer = null;
   let restRemaining = 0;
   let restTimer = null;
+  let gymEquipCache = null;
   const startCollapsed = { my: true, lib: true };
+
+  function playRestChime() {
+    try {
+      if (navigator.vibrate) navigator.vibrate([160, 80, 160]);
+    } catch (_) {}
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      [880, 1174.66].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.16);
+        gain.gain.setValueAtTime(0.001, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.16 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.24);
+      });
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
+    } catch (_) {}
+  }
+
+  async function ensureGymEquipment() {
+    if (gymEquipCache) return gymEquipCache;
+    try {
+      const d = await HG.api("api/equipment");
+      gymEquipCache = d.equipment || [];
+    } catch (_) {
+      gymEquipCache = [];
+    }
+    return gymEquipCache;
+  }
+
+  function computePlateBreakdown(targetWeight, barWeight, platePairs, twoSides) {
+    const target = Number(targetWeight) || 0;
+    const bar = twoSides ? (Number(barWeight) || 0) : 0;
+    const loadNeeded = target - bar;
+    if (loadNeeded <= 0) {
+      return { perSide: [], remainder: 0, bar, loaded: bar };
+    }
+    let rem = twoSides ? loadNeeded / 2 : loadNeeded;
+    // Available plates sorted heaviest first
+    const available = Object.entries(platePairs || {})
+      .map(([w, pairs]) => ({ w: parseFloat(w), count: twoSides ? parseInt(pairs, 10) : parseInt(pairs, 10) * 2 }))
+      .filter((p) => !Number.isNaN(p.w) && p.w > 0 && !Number.isNaN(p.count) && p.count > 0)
+      .sort((a, b) => b.w - a.w);
+    const used = [];
+    for (const p of available) {
+      let left = p.count;
+      while (left > 0 && rem + 1e-6 >= p.w) {
+        used.push(p.w);
+        rem = Math.round((rem - p.w) * 100) / 100;
+        left -= 1;
+      }
+    }
+    const perSideSum = used.reduce((a, b) => a + b, 0);
+    const loaded = bar + (twoSides ? perSideSum * 2 : perSideSum);
+    return { perSide: used, remainder: Math.max(0, Math.round(rem * (twoSides ? 2 : 1) * 100) / 100), bar, loaded };
+  }
+
+  async function openPlateCalcModal(ex) {
+    const equip = await ensureGymEquipment();
+    const barbells = equip.filter((e) => e.category === "barbell");
+    const plateEntries = equip.filter((e) => e.category === "plates");
+    // Merge all plate pairs across plate items
+    const mergedPairs = {};
+    for (const pe of plateEntries) {
+      for (const [w, cnt] of Object.entries(pe.config?.pairs || {})) {
+        mergedPairs[w] = (mergedPairs[w] || 0) + (parseInt(cnt, 10) || 0);
+      }
+    }
+    const hasInventory = Object.keys(mergedPairs).length > 0;
+    const defaultPairs = hasInventory ? mergedPairs : { "45": 4, "25": 2, "10": 4, "5": 2, "2.5": 2 };
+    const defaultBar = barbells.length ? (Number(barbells[0].config?.bar_weight) || 45) : 45;
+    const isPulley = ex.equipment_category === "pulley";
+    const activeSet = ex.sets.find((st) => !isSetComplete(ex, st)) || ex.sets[ex.sets.length - 1];
+    const startW = activeSet ? (activeSet.weight_lb ?? activeSet.left_weight_lb ?? (isPulley ? 50 : 135)) : (isPulley ? 50 : 135);
+
+    HG.openModal(
+      "Plate Calculator",
+      `<div class="grid-2">
+        <label class="field">
+          <span>Target Weight (lb)</span>
+          <input id="pcTarget" type="number" step="2.5" min="0" value="${startW}">
+        </label>
+        <label class="field">
+          <span>Setup</span>
+          <select id="pcMode">
+            <option value="barbell" ${!isPulley ? "selected" : ""}>Barbell (${defaultBar} lb bar, per side)</option>
+            <option value="pin" ${isPulley ? "selected" : ""}>Pulley Pin (total plates)</option>
+          </select>
+        </label>
+      </div>
+      <div id="pcResult" style="margin-top:10px"></div>
+      ${!hasInventory ? '<div class="muted small" style="margin-top:10px">Tip: Add your Plates in the Gym tab to calculate with your exact inventory.</div>' : ""}`
+    );
+
+    const update = () => {
+      const target = parseFloat(HG.$("pcTarget").value) || 0;
+      const twoSides = HG.$("pcMode").value === "barbell";
+      const res = computePlateBreakdown(target, defaultBar, defaultPairs, twoSides);
+      const box = HG.$("pcResult");
+      if (twoSides && target < res.bar) {
+        box.innerHTML = `<div class="muted small">Target is less than the ${res.bar} lb bar.</div>`;
+        return;
+      }
+      if (!res.perSide.length) {
+        box.innerHTML = `<div class="panel" style="margin:0"><strong>${twoSides ? `Empty ${res.bar} lb bar` : "No plates"}</strong></div>`;
+        return;
+      }
+      const pills = res.perSide.map((w) => `<span class="plate-chip">${w}</span>`).join("");
+      box.innerHTML = `
+        <div class="panel" style="margin:0">
+          <div class="muted small" style="margin-bottom:8px">${twoSides ? `Load per side (${res.bar} lb bar → ${res.loaded} lb total)` : `Load on pin (${res.loaded} lb total)`}</div>
+          <div class="plate-chips">${pills}</div>
+          ${res.remainder > 0 ? `<div class="err" style="margin-top:8px">Short by ${res.remainder} lb with your current plate inventory.</div>` : ""}
+        </div>`;
+    };
+    HG.$("pcTarget").addEventListener("input", update);
+    HG.$("pcMode").addEventListener("change", update);
+    update();
+  }
 
   function isSetComplete(ex, st) {
     return ex.laterality === "unilateral" ? Boolean(st.left_done && st.right_done) : Boolean(st.done);
@@ -38,6 +166,7 @@
       restRemaining -= 1;
       if (restRemaining <= 0) {
         stopRestTimer();
+        playRestChime();
       } else {
         HG.$("restClock").textContent = HG.fmtClock(restRemaining);
       }
@@ -148,48 +277,125 @@
     });
 
     const myEl = HG.$("startMyPlansList");
-    if (!myPlans.length) {
-      myEl.innerHTML = '<div class="muted small">No personal plans yet. Download one from the Gym Library or create one in the Plans tab.</div>';
-    } else {
-      for (const p of myPlans) {
-        const row = document.createElement("div");
-        row.className = "list-item start-row";
-        row.innerHTML = `<div class="info">
-          <strong>${HG.escapeHtml(p.name)}</strong>
-          <span class="muted small">${p.exercises.length} exercise(s) · Default ${p.default_sets}×${p.default_rep_min}-${p.default_rep_max} · Rest ${p.default_rest_sec}s</span>
-        </div>`;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn primary start-btn";
-        btn.textContent = "Start";
-        btn.addEventListener("click", async () => {
-          await HG.api("api/sessions/start", { method: "POST", body: { plan_id: p.id } });
+    const renderExRowsHtml = (exList) =>
+      (exList || [])
+        .map((e) => {
+          const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
+          const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
+          return `<div class="plan-ex-row">
+            <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
+            <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
+          </div>`;
+        })
+        .join("");
+
+    const buildStartPlanCard = (p) => {
+      const card = document.createElement("div");
+      card.className = "plan-card";
+      const planDays = (p.days && p.days.length) ? p.days : [{ id: null, name: "Day 1", exercises: p.exercises || [] }];
+
+      if (planDays.length === 1) {
+        const exList = planDays[0].exercises || [];
+        const exRowsHtml = renderExRowsHtml(exList);
+        card.innerHTML = `
+          <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
+            <div style="min-width:0;flex:1">
+              <div class="plan-card-title">
+                <strong>${HG.escapeHtml(p.name)}</strong>
+              </div>
+              ${p.description ? `<p class="plan-card-desc">${HG.escapeHtml(p.description)}</p>` : ""}
+              ${exList.length ? `<button type="button" class="section-toggle collapsed plan-ex-toggle" aria-expanded="false" style="font-size:0.82rem;font-weight:600;color:var(--muted);margin-top:4px;padding:2px 0"><span class="caret">▾</span><span>Show exercises (${exList.length})</span></button>` : ""}
+            </div>
+            <button type="button" class="btn primary start-btn">Start</button>
+          </div>
+          ${exRowsHtml ? `<div class="plan-ex-list" hidden>${exRowsHtml}</div>` : ""}
+        `;
+        const tog = card.querySelector(".plan-ex-toggle");
+        const listEl = card.querySelector(".plan-ex-list");
+        if (tog && listEl) {
+          tog.addEventListener("click", () => {
+            const open = listEl.hidden;
+            listEl.hidden = !open;
+            tog.classList.toggle("collapsed", !open);
+            tog.setAttribute("aria-expanded", String(open));
+            tog.querySelector("span:last-child").textContent = open
+              ? `Hide exercises (${exList.length})`
+              : `Show exercises (${exList.length})`;
+          });
+        }
+        card.querySelector(".start-btn").addEventListener("click", async () => {
+          await HG.api("api/sessions/start", { method: "POST", body: { plan_id: p.id, day_id: planDays[0].id } });
           await renderWorkoutView();
         });
-        row.appendChild(btn);
-        myEl.appendChild(row);
+        return card;
+      }
+
+      // Multi-day plan card: each day has its own right-aligned Start button + Show exercises toggle
+      card.innerHTML = `
+        <div class="plan-card-head" style="margin-bottom:6px">
+          <div style="min-width:0;flex:1">
+            <div class="plan-card-title">
+              <strong>${HG.escapeHtml(p.name)}</strong>
+              <span class="pill muted-pill">${planDays.length} days</span>
+            </div>
+            ${p.description ? `<p class="plan-card-desc">${HG.escapeHtml(p.description)}</p>` : ""}
+          </div>
+        </div>
+        <div class="plan-days-start-list"></div>
+      `;
+      const daysWrap = card.querySelector(".plan-days-start-list");
+      planDays.forEach((d, idx) => {
+        const exList = d.exercises || [];
+        const isUpNext = p.next_day_id != null && p.next_day_id === d.id;
+        const dRow = document.createElement("div");
+        dRow.className = "plan-day-start-row" + (isUpNext ? " up-next" : "");
+        dRow.innerHTML = `
+          <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
+            <div style="min-width:0;flex:1">
+              <div class="plan-card-title">
+                <strong style="font-size:0.94rem">Day ${idx + 1}: ${HG.escapeHtml(d.name)}</strong>
+                ${isUpNext ? '<span class="pill">Up Next</span>' : ""}
+              </div>
+              ${exList.length ? `<button type="button" class="section-toggle collapsed plan-ex-toggle" aria-expanded="false" style="font-size:0.8rem;font-weight:600;color:var(--muted);margin-top:2px;padding:2px 0"><span class="caret">▾</span><span>Show exercises (${exList.length})</span></button>` : ""}
+            </div>
+            <button type="button" class="btn primary start-btn">Start</button>
+          </div>
+          ${exList.length ? `<div class="plan-ex-list" hidden>${renderExRowsHtml(exList)}</div>` : ""}
+        `;
+        const tog = dRow.querySelector(".plan-ex-toggle");
+        const listEl = dRow.querySelector(".plan-ex-list");
+        if (tog && listEl) {
+          tog.addEventListener("click", () => {
+            const open = listEl.hidden;
+            listEl.hidden = !open;
+            tog.classList.toggle("collapsed", !open);
+            tog.setAttribute("aria-expanded", String(open));
+            tog.querySelector("span:last-child").textContent = open
+              ? `Hide exercises (${exList.length})`
+              : `Show exercises (${exList.length})`;
+          });
+        }
+        dRow.querySelector(".start-btn").addEventListener("click", async () => {
+          await HG.api("api/sessions/start", { method: "POST", body: { plan_id: p.id, day_id: d.id } });
+          await renderWorkoutView();
+        });
+        daysWrap.appendChild(dRow);
+      });
+      return card;
+    };
+
+    if (!myPlans.length) {
+      myEl.innerHTML = '<div class="muted small">No personal plans yet. Copy one from Gym Plans or create one in the Plans tab.</div>';
+    } else {
+      for (const p of myPlans) {
+        myEl.appendChild(buildStartPlanCard(p));
       }
     }
 
     const libEl = HG.$("startLibPlansList");
     if (libEl) {
       for (const p of library) {
-        const row = document.createElement("div");
-        row.className = "list-item start-row";
-        row.innerHTML = `<div class="info">
-          <strong>${HG.escapeHtml(p.name)}</strong>
-          <span class="muted small">${p.exercises.length} exercise(s)${p.description ? " · " + HG.escapeHtml(p.description) : ""}</span>
-        </div>`;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn primary start-btn";
-        btn.textContent = "Start";
-        btn.addEventListener("click", async () => {
-          await HG.api("api/sessions/start", { method: "POST", body: { plan_id: p.id } });
-          await renderWorkoutView();
-        });
-        row.appendChild(btn);
-        libEl.appendChild(row);
+        libEl.appendChild(buildStartPlanCard(p));
       }
     }
   }
@@ -319,6 +525,7 @@
     card.className = "ex-card" + (ex.superset_group ? " superset" : "");
 
     const lastText = formatLastHint(ex);
+    const showPlates = ex.equipment_category === "barbell" || ex.equipment_category === "pulley";
     card.innerHTML = `
       <div class="card-head" style="margin-bottom:4px;flex-wrap:nowrap;align-items:flex-start">
         <div style="min-width:0">
@@ -326,7 +533,10 @@
           <strong>${HG.escapeHtml(ex.exercise_name)}</strong>
           ${ex.exercise_url ? ` <a class="pill blue" href="${HG.escapeHtml(ex.exercise_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Link ↗</a>` : ""}
         </div>
-        <button type="button" class="btn small-btn add-set-btn" style="flex-shrink:0">+ Add Set</button>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          ${showPlates ? '<button type="button" class="btn small-btn plate-calc-btn" title="Plate calculator">Plates</button>' : ""}
+          <button type="button" class="btn small-btn add-set-btn">+ Add Set</button>
+        </div>
       </div>
       <div class="muted small" style="margin-bottom:${lastText ? "2px" : "8px"}">
         Target: ${ex.target_sets} sets × ${ex.target_rep_min}-${ex.target_rep_max} reps · Rest ${ex.target_rest_sec}s
@@ -335,6 +545,8 @@
       <div class="set-table"></div>
     `;
 
+    const pcBtn = card.querySelector(".plate-calc-btn");
+    if (pcBtn) pcBtn.addEventListener("click", () => openPlateCalcModal(ex));
     card.querySelector(".add-set-btn").addEventListener("click", async () => {
       activeSession = await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
       renderActiveSession(root);
@@ -418,14 +630,25 @@
   function buildSetRow(sessionId, ex, st, onCompleted) {
     const row = document.createElement("div");
     const label = st.is_extra ? `#${st.set_number}+` : `#${st.set_number}`;
+    const lpSets = ex.last_performance?.sets || [];
+    const prevSet = lpSets[st.set_number - 1] || lpSets[lpSets.length - 1] || null;
+    const prevHint = prevSet
+      ? (ex.laterality === "unilateral"
+          ? (prevSet.left_reps != null ? `Last: ${prevSet.left_weight_lb ?? 0}×${prevSet.left_reps}` : "")
+          : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ?? 0}×${prevSet.reps}` : ""))
+      : "";
 
     if (ex.laterality === "unilateral") {
       const bothDone = Boolean(st.left_done && st.right_done);
       const tab = bothDone ? ' tabindex="-1"' : "";
-      row.className = "set-row uni-row" + (bothDone ? " done-row" : "");
+      row.className = "set-row uni-row" + (bothDone ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
       row.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px">
-          <strong class="small">Set ${label}</strong>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <strong class="small">Set ${label}</strong>
+            <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
+            ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
+          </div>
           <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
         </div>
         <form class="uni-form" style="display:flex;flex-direction:column;gap:6px">
@@ -462,6 +685,7 @@
         const res = await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, {
           method: "PATCH",
           body: {
+            is_warmup: Boolean(st.is_warmup),
             left_weight_lb: st.left_weight_lb,
             left_reps: st.left_reps,
             left_done: st.left_done,
@@ -514,6 +738,14 @@
         rBtn.classList.toggle("checked", st.right_done);
         save(st.right_done);
       });
+      const wBtn = row.querySelector(".warmup-btn");
+      wBtn.addEventListener("click", () => {
+        st.is_warmup = !st.is_warmup;
+        wBtn.classList.toggle("active", st.is_warmup);
+        wBtn.textContent = st.is_warmup ? "Warm-up" : "W";
+        row.classList.toggle("warmup-row", st.is_warmup);
+        save(false);
+      });
       row.querySelector(".del-set-btn").addEventListener("click", async () => {
         await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, { method: "DELETE" });
         await renderWorkoutView();
@@ -523,11 +755,15 @@
 
     // Bilateral row
     const biTab = st.done ? ' tabindex="-1"' : "";
-    row.className = "set-row uni-row" + (st.done ? " done-row" : "");
+    row.className = "set-row uni-row" + (st.done ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
     const wPlaceholder = ex.load_type === "per_hand" ? "1 DB lbs" : ex.load_type === "bodyweight" ? "+lbs" : "lbs";
     row.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px">
-        <strong class="small">Set ${label}</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
+        <div style="display:flex;align-items:center;gap:6px">
+          <strong class="small">Set ${label}</strong>
+          <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
+          ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
+        </div>
         <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
       </div>
       <form class="bi-main">
@@ -549,6 +785,7 @@
       const res = await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, {
         method: "PATCH",
         body: {
+          is_warmup: Boolean(st.is_warmup),
           weight_lb: st.weight_lb,
           reps: st.reps,
           done: st.done,
@@ -583,6 +820,14 @@
       st.done = !st.done;
       dBtn.classList.toggle("checked", st.done);
       save(st.done);
+    });
+    const biWBtn = row.querySelector(".warmup-btn");
+    biWBtn.addEventListener("click", () => {
+      st.is_warmup = !st.is_warmup;
+      biWBtn.classList.toggle("active", st.is_warmup);
+      biWBtn.textContent = st.is_warmup ? "Warm-up" : "W";
+      row.classList.toggle("warmup-row", st.is_warmup);
+      save(false);
     });
     row.querySelector(".del-set-btn").addEventListener("click", async () => {
       await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, { method: "DELETE" });
@@ -664,8 +909,28 @@
         <div class="kpi"><div class="kpi-label">Total Volume</div><div class="kpi-val">${HG.fmtVolume(fin.total_volume_lb)}</div></div>
       </div>
       ${prHtml}
-      <button type="button" class="btn primary full" id="doneSummaryBtn">Done</button>`
+      <div class="ok" id="savePlanOk" style="margin-bottom:8px"></div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        ${fin.exercises && fin.exercises.length ? '<button type="button" class="btn full" id="saveAsPlanBtn">Save as Plan</button>' : ""}
+        <button type="button" class="btn primary full" id="doneSummaryBtn">Done</button>
+      </div>`
     );
+    const savePlanBtn = HG.$("saveAsPlanBtn");
+    if (savePlanBtn) {
+      savePlanBtn.addEventListener("click", async () => {
+        const name = prompt("Plan name:", fin.title || "My Workout");
+        if (!name || !name.trim()) return;
+        savePlanBtn.disabled = true;
+        try {
+          await HG.api(`api/sessions/${fin.id}/save-as-plan`, { method: "POST", body: { name: name.trim() } });
+          HG.$("savePlanOk").textContent = `Saved "${name.trim()}" to My Plans.`;
+          savePlanBtn.textContent = "Saved to My Plans ✓";
+        } catch (err) {
+          savePlanBtn.disabled = false;
+          alert(err.message);
+        }
+      });
+    }
     HG.$("doneSummaryBtn").addEventListener("click", () => {
       HG.closeModal();
       renderWorkoutView();

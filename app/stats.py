@@ -1,21 +1,34 @@
-"""Workout volume math, Personal Records (PRs), muscle group usage, and session analytics."""
+"""Workout volume math, Personal Records (PRs), muscle group usage, calendar, CSV export, and analytics."""
+import calendar as _cal
+import csv
+import io
 import json
 from datetime import date, datetime, timedelta
 
-from flask import jsonify, request
+from flask import Response, jsonify, request
 
 from app.database import get_adb, get_gdb
 from app.gym_equipment import MUSCLE_GROUPS
 from core.accounts import resolve_target_user
 
 
-def compute_set_volume(load_type, laterality, s):
-    """Compute total weight lifted (lbs) for a single set row (dict or sqlite3.Row).
+def set_is_warmup(s):
+    try:
+        return bool(s["is_warmup"])
+    except (KeyError, IndexError, TypeError):
+        return False
 
+
+def compute_set_volume(load_type, laterality, s):
+    """Compute total weight lifted (lbs) for a single working set row (dict or sqlite3.Row).
+
+    Warm-up sets return 0.0 so they never skew working-set stats.
     - unilateral: sums completed Left (left_weight * left_reps) + completed Right (right_weight * right_reps).
     - bilateral + per_hand (simultaneous dumbbells): weight * 2 * reps when done.
     - bilateral + total/bodyweight: weight * reps when done.
     """
+    if set_is_warmup(s):
+        return 0.0
     if laterality == "unilateral":
         vol = 0.0
         if s["left_done"]:
@@ -144,7 +157,7 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
 
     prs = {}
     for r in rows:
-        if not set_is_completed(r["laterality"], r):
+        if set_is_warmup(r) or not set_is_completed(r["laterality"], r):
             continue
         eid = r["exercise_id"]
         best_w, est_1rm = set_peak_weight_and_1rm(r["laterality"], r)
@@ -203,7 +216,7 @@ def compute_muscle_usage(gdb, user_id, days=30):
 
     usage = {m: {"muscle": m, "sets": 0.0, "volume_lb": 0.0} for m in MUSCLE_GROUPS}
     for r in rows:
-        if not set_is_completed(r["laterality"], r):
+        if set_is_warmup(r) or not set_is_completed(r["laterality"], r):
             continue
         vol = compute_set_volume(r["load_type"], r["laterality"], r)
         prim = json.loads(r["primary_muscles_json"] or "[]")
@@ -243,7 +256,7 @@ def compute_exercise_history(gdb, user_id, exercise_id, days=0):
     by_sess = {}
     order = []
     for r in rows:
-        if not set_is_completed(ex["laterality"], r):
+        if set_is_warmup(r) or not set_is_completed(ex["laterality"], r):
             continue
         sid = r["session_id"]
         if sid not in by_sess:
@@ -298,7 +311,7 @@ def compute_muscle_history(gdb, user_id, muscle, days=30):
     by_sess = {}
     order = []
     for r in rows:
-        if not set_is_completed(r["laterality"], r):
+        if set_is_warmup(r) or not set_is_completed(r["laterality"], r):
             continue
         prim = json.loads(r["primary_muscles_json"] or "[]")
         sec = json.loads(r["secondary_muscles_json"] or "[]")
@@ -324,6 +337,128 @@ def compute_muscle_history(gdb, user_id, muscle, days=30):
         "days": days,
         "points": [by_sess[sid] for sid in order],
     }
+
+
+def compute_workout_calendar(gdb, user_id, year, month):
+    """Return completed sessions for (year, month) grouped by day, plus active weekly streak."""
+    month_prefix = f"{year:04d}-{month:02d}"
+    rows = gdb.execute(
+        "SELECT id, title, started_at, duration_sec, total_volume_lb "
+        "FROM workout_sessions "
+        "WHERE user_id = ? AND ended_at IS NOT NULL AND substr(started_at, 1, 7) = ? "
+        "ORDER BY started_at ASC",
+        (user_id, month_prefix),
+    ).fetchall()
+
+    days_map = {}
+    for r in rows:
+        d = r["started_at"][:10]
+        days_map.setdefault(d, []).append({
+            "id": r["id"],
+            "title": r["title"],
+            "duration_sec": int(r["duration_sec"] or 0),
+            "total_volume_lb": round(float(r["total_volume_lb"] or 0), 1),
+        })
+
+    # Compute active weekly streak (consecutive ISO weeks with >= 1 workout)
+    all_dates = gdb.execute(
+        "SELECT DISTINCT substr(started_at, 1, 10) AS d FROM workout_sessions "
+        "WHERE user_id = ? AND ended_at IS NOT NULL ORDER BY d DESC",
+        (user_id,),
+    ).fetchall()
+    trained_weeks = set()
+    for r in all_dates:
+        try:
+            dt = date.fromisoformat(r["d"])
+            # Start of ISO week (Monday)
+            trained_weeks.add(dt - timedelta(days=dt.weekday()))
+        except ValueError:
+            continue
+
+    today = date.today()
+    cur_week = today - timedelta(days=today.weekday())
+    weekly_streak = 0
+    check_w = cur_week if cur_week in trained_weeks else (cur_week - timedelta(days=7))
+    while check_w in trained_weeks:
+        weekly_streak += 1
+        check_w -= timedelta(days=7)
+
+    first_weekday, num_days = _cal.monthrange(year, month)
+    # Convert Monday=0..Sunday=6 to Sunday=0..Saturday=6 for standard calendar grid
+    start_dow = (first_weekday + 1) % 7
+
+    return {
+        "year": year,
+        "month": month,
+        "num_days": num_days,
+        "start_dow": start_dow,
+        "days": days_map,
+        "trained_days_in_month": len(days_map),
+        "sessions_in_month": len(rows),
+        "weekly_streak": weekly_streak,
+    }
+
+
+def build_workouts_csv(gdb, user_id):
+    """Build CSV export of all completed workouts and sets for `user_id`."""
+    rows = gdb.execute(
+        "SELECT ws.id AS session_id, ws.title, ws.started_at, ws.duration_sec, "
+        "e.name AS exercise_name, e.laterality, e.load_type, ss.* "
+        "FROM workout_sessions ws "
+        "JOIN session_exercises se ON se.session_id = ws.id "
+        "JOIN exercises e ON e.id = se.exercise_id "
+        "JOIN session_sets ss ON ss.session_exercise_id = se.id "
+        "WHERE ws.user_id = ? AND ws.ended_at IS NOT NULL "
+        "ORDER BY ws.started_at DESC, se.sort_order ASC, ss.set_number ASC",
+        (user_id,),
+    ).fetchall()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "date",
+        "session_id",
+        "session_title",
+        "duration_min",
+        "exercise",
+        "set_number",
+        "warmup",
+        "laterality",
+        "load_type",
+        "weight_lb",
+        "reps",
+        "left_weight_lb",
+        "left_reps",
+        "right_weight_lb",
+        "right_reps",
+        "volume_lb",
+        "notes",
+    ])
+    for r in rows:
+        if not set_is_completed(r["laterality"], r):
+            continue
+        vol = compute_set_volume(r["load_type"], r["laterality"], r)
+        dur_min = round(int(r["duration_sec"] or 0) / 60.0, 1)
+        writer.writerow([
+            r["started_at"][:10],
+            r["session_id"],
+            r["title"],
+            dur_min,
+            r["exercise_name"],
+            r["set_number"],
+            "yes" if set_is_warmup(r) else "no",
+            r["laterality"],
+            r["load_type"],
+            "" if r["weight_lb"] is None else r["weight_lb"],
+            "" if r["reps"] is None else r["reps"],
+            "" if r["left_weight_lb"] is None else r["left_weight_lb"],
+            "" if r["left_reps"] is None else r["left_reps"],
+            "" if r["right_weight_lb"] is None else r["right_weight_lb"],
+            "" if r["right_reps"] is None else r["right_reps"],
+            vol,
+            r["notes"] if "notes" in r.keys() else "",
+        ])
+    return buf.getvalue()
 
 
 def register_stats_routes(app):
@@ -385,3 +520,30 @@ def register_stats_routes(app):
         if data is None:
             return jsonify(error="Unknown muscle group."), 404
         return jsonify(data)
+
+    @app.get("/api/stats/calendar")
+    def api_stats_calendar():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        today = date.today()
+        try:
+            year = int(request.args.get("year", today.year))
+            month = int(request.args.get("month", today.month))
+            if not (2000 <= year <= 2100 and 1 <= month <= 12):
+                raise ValueError
+        except ValueError:
+            year, month = today.year, today.month
+        return jsonify(compute_workout_calendar(get_gdb(), target_id, year, month))
+
+    @app.get("/api/export/workouts.csv")
+    def api_export_workouts_csv():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        csv_text = build_workouts_csv(get_gdb(), target_id)
+        return Response(
+            csv_text,
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="home-gym-workouts.csv"'},
+        )

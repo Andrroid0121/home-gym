@@ -233,6 +233,98 @@ body.modal-open { overflow: hidden; }
   margin-bottom: 0;
 }
 
+/* Warm-up toggle, Plate Calculator & Workout Calendar */
+.warmup-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.3;
+}
+.warmup-btn.active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fcd34d;
+}
+.set-row.warmup-row {
+  border-style: dashed;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.plate-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plate-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.cal-dow {
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding-bottom: 2px;
+}
+.cal-cell {
+  aspect-ratio: 1 / 1;
+  max-height: 44px;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.cal-cell.empty {
+  background: transparent;
+}
+.cal-cell.today {
+  border-color: var(--border);
+  color: var(--text);
+}
+.cal-cell.trained {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.55);
+  color: var(--accent);
+  cursor: pointer;
+}
+.cal-cell.trained:hover {
+  background: rgba(34, 197, 94, 0.32);
+}
+
 .stats-sticky-top .kpi {
   padding: 10px 12px;
 }
@@ -287,6 +379,13 @@ textarea {
 input:focus, select:focus, textarea:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+textarea {
+  min-height: 84px;
+  line-height: 1.45;
+  resize: vertical;
+  font-family: inherit;
 }
 
 .check-row {
@@ -821,6 +920,43 @@ code {
   margin: 4px 0 0;
   font-size: 0.84rem;
   color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.day-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.plan-day-block {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(48, 54, 61, 0.7);
+}
+.plan-day-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.88rem;
+  margin-bottom: 4px;
+}
+.plan-days-start-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.plan-day-start-row {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.plan-day-start-row.up-next {
+  border-color: rgba(34, 197, 94, 0.55);
 }
 
 .plan-ex-list {

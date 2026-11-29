@@ -74,6 +74,33 @@
     }
   });
 
+  HG.$("exportCsvBtn").addEventListener("click", async () => {
+    const btn = HG.$("exportCsvBtn");
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Exporting...";
+    try {
+      const headers = {};
+      if (HG.actAsUserId) headers["X-Act-As-User"] = String(HG.actAsUserId);
+      const res = await fetch("api/export/workouts.csv", { credentials: "same-origin", headers });
+      if (!res.ok) throw new Error("Export failed.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "home-gym-workouts.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
   HG.$("logoutBtn").addEventListener("click", async () => {
     await HG.api("api/logout", { method: "POST" });
     closeSettings();

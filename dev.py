@@ -133,58 +133,62 @@ def seed_dev_gym_data():
         def ex_id(name):
             return gdb.execute("SELECT id FROM exercises WHERE name=?", (name,)).fetchone()["id"]
 
-        # 2. Sample Admin Gym Library Plans (with supersets)
-        push_plan = create_plan_record(gdb, {
-            "name": "Push Day A",
-            "description": "Chest, shoulders & triceps with a finishing superset.",
+        # 2. Sample Admin Gym Plans (multi-day PPL + single-day Express)
+        ppl_plan = create_plan_record(gdb, {
+            "name": "Push / Pull / Legs",
+            "description": "3-day split with supersets and unilateral core work.",
             "default_sets": 3,
             "default_rep_min": 8,
             "default_rep_max": 12,
             "default_rest_sec": 90,
-            "exercises": [
-                {"exercise_id": ex_id("Dumbbell Bench Press"), "sets": 4, "rep_min": 8, "rep_max": 10, "rest_sec": 90},
-                {"exercise_id": ex_id("Incline Dumbbell Press"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 90},
-                {"exercise_id": ex_id("Dumbbell Lateral Raise"), "superset_group": "A", "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 60},
-                {"exercise_id": ex_id("Cable Tricep Pushdown"), "superset_group": "A", "sets": 3, "rep_min": 10, "rep_max": 14, "rest_sec": 60},
+            "days": [
+                {
+                    "name": "Push",
+                    "exercises": [
+                        {"exercise_id": ex_id("Dumbbell Bench Press"), "sets": 4, "rep_min": 8, "rep_max": 10, "rest_sec": 90},
+                        {"exercise_id": ex_id("Incline Dumbbell Press"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 90},
+                        {"exercise_id": ex_id("Dumbbell Lateral Raise"), "superset_group": "A", "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 60},
+                        {"exercise_id": ex_id("Cable Tricep Pushdown"), "superset_group": "A", "sets": 3, "rep_min": 10, "rep_max": 14, "rest_sec": 60},
+                    ],
+                },
+                {
+                    "name": "Pull",
+                    "exercises": [
+                        {"exercise_id": ex_id("Single-Arm Dumbbell Row"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 75},
+                        {"exercise_id": ex_id("Lat Pulldown"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 90},
+                        {"exercise_id": ex_id("Alternating Dumbbell Curl"), "superset_group": "A", "sets": 3, "rep_min": 10, "rep_max": 12, "rest_sec": 60},
+                        {"exercise_id": ex_id("Cable Woodchop"), "superset_group": "A", "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 60},
+                    ],
+                },
+                {
+                    "name": "Legs",
+                    "exercises": [
+                        {"exercise_id": ex_id("Barbell Back Squat"), "sets": 4, "rep_min": 6, "rep_max": 8, "rest_sec": 120},
+                        {"exercise_id": ex_id("Barbell Romanian Deadlift"), "sets": 3, "rep_min": 8, "rep_max": 10, "rest_sec": 90},
+                        {"exercise_id": ex_id("Bulgarian Split Squat"), "sets": 3, "rep_min": 8, "rep_max": 10, "rest_sec": 75},
+                        {"exercise_id": ex_id("Standing Calf Raise"), "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 60},
+                    ],
+                },
             ],
         }, owner_user_id=admin_id, is_template=True)
 
-        pull_plan = create_plan_record(gdb, {
-            "name": "Pull & Core",
-            "description": "Back, biceps & unilateral cable core work.",
-            "default_sets": 3,
-            "default_rep_min": 10,
-            "default_rep_max": 12,
-            "default_rest_sec": 75,
-            "match_sets": True,
-            "exercises": [
-                {"exercise_id": ex_id("Single-Arm Dumbbell Row"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 75},
-                {"exercise_id": ex_id("Lat Pulldown"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 90},
-                {"exercise_id": ex_id("Alternating Dumbbell Curl"), "superset_group": "A", "sets": 3, "rep_min": 10, "rep_max": 12, "rest_sec": 60},
-                {"exercise_id": ex_id("Cable Woodchop"), "superset_group": "A", "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 60},
-            ],
-        }, owner_user_id=admin_id, is_template=True)
-
-        leg_plan = create_plan_record(gdb, {
-            "name": "Leg Day",
-            "description": "Barbell squats, RDLs, split squats & calves.",
+        express_plan = create_plan_record(gdb, {
+            "name": "Full Body Express",
+            "description": "Quick 30-minute full-body session.",
             "default_sets": 3,
             "default_rep_min": 8,
-            "default_rep_max": 10,
-            "default_rest_sec": 120,
+            "default_rep_max": 12,
+            "default_rest_sec": 75,
             "exercises": [
-                {"exercise_id": ex_id("Barbell Back Squat"), "sets": 4, "rep_min": 6, "rep_max": 8, "rest_sec": 120},
-                {"exercise_id": ex_id("Barbell Romanian Deadlift"), "sets": 3, "rep_min": 8, "rep_max": 10, "rest_sec": 90},
-                {"exercise_id": ex_id("Bulgarian Split Squat"), "sets": 3, "rep_min": 8, "rep_max": 10, "rest_sec": 75},
-                {"exercise_id": ex_id("Standing Calf Raise"), "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 60},
+                {"exercise_id": ex_id("Dumbbell Bench Press"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 75},
+                {"exercise_id": ex_id("Single-Arm Dumbbell Row"), "sets": 3, "rep_min": 8, "rep_max": 12, "rest_sec": 75},
+                {"exercise_id": ex_id("Barbell Back Squat"), "sets": 3, "rep_min": 8, "rep_max": 10, "rest_sec": 90},
             ],
         }, owner_user_id=admin_id, is_template=True)
 
-        download_plan_for_user(gdb, push_plan["id"], admin_id)
-        download_plan_for_user(gdb, pull_plan["id"], admin_id)
-        download_plan_for_user(gdb, leg_plan["id"], admin_id)
-        download_plan_for_user(gdb, push_plan["id"], member_id)
-        download_plan_for_user(gdb, pull_plan["id"], member_id)
+        download_plan_for_user(gdb, ppl_plan["id"], admin_id)
+        download_plan_for_user(gdb, express_plan["id"], admin_id)
+        download_plan_for_user(gdb, ppl_plan["id"], member_id)
 
         # 3. Sample Past Completed Sessions (~6 weeks of progressive overload for charts, PRs & muscle usage)
         def seed_session(uid, actor_id, title, days_ago, dur_min, ex_sets):
