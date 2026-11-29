@@ -365,6 +365,58 @@ def delete_plan_record(gdb, plan_id, *, actor_is_admin, target_user_id):
     return {"deleted": True, "plan_id": plan_id}
 
 
+def _suggest_next_workout(gdb, user_id, my_plans, library):
+    """Pick the best next workout session for `user_id` based on their recent plan rotation."""
+    all_plans = list(my_plans) + list(library)
+    if not all_plans:
+        return None
+    by_id = {p["id"]: p for p in all_plans}
+
+    last = gdb.execute(
+        "SELECT plan_id, plan_day_id, title, started_at FROM workout_sessions "
+        "WHERE user_id = ? AND ended_at IS NOT NULL AND plan_id IS NOT NULL "
+        "ORDER BY started_at DESC, id DESC LIMIT 1",
+        (user_id,),
+    ).fetchone()
+
+    chosen_plan = None
+    reason = ""
+    if last and last["plan_id"] in by_id:
+        p = by_id[last["plan_id"]]
+        if len(p["days"]) > 1:
+            chosen_plan = p
+            last_day = next((d for d in p["days"] if d["id"] == last["plan_day_id"]), None)
+            reason = f"Next after {last_day['name']}" if last_day else "Next in rotation"
+        elif my_plans and p["id"] in [mp["id"] for mp in my_plans] and len(my_plans) > 1:
+            ids = [mp["id"] for mp in my_plans]
+            chosen_plan = my_plans[(ids.index(p["id"]) + 1) % len(my_plans)]
+            reason = f"Next after {p['name']}"
+        else:
+            chosen_plan = p
+            reason = "Ready to run again"
+
+    if not chosen_plan:
+        chosen_plan = my_plans[0] if my_plans else library[0]
+        reason = "Start your plan"
+
+    days = chosen_plan["days"] or []
+    target_day = None
+    if len(days) > 1:
+        nid = chosen_plan.get("next_day_id")
+        target_day = next((d for d in days if d["id"] == nid), days[0])
+    elif days:
+        target_day = days[0]
+
+    return {
+        "plan_id": chosen_plan["id"],
+        "plan_name": chosen_plan["name"],
+        "day_id": target_day["id"] if target_day else None,
+        "day_name": target_day["name"] if (target_day and len(days) > 1) else None,
+        "reason": reason,
+        "exercises": target_day["exercises"] if target_day else chosen_plan["exercises"],
+    }
+
+
 def register_plan_routes(app):
     @app.get("/api/plans")
     def list_plans():
@@ -379,9 +431,12 @@ def register_plan_routes(app):
         lib_rows = gdb.execute(
             "SELECT * FROM workout_plans WHERE is_template=1 ORDER BY name COLLATE NOCASE ASC"
         ).fetchall()
+        my_plans = [hydrate_plan(gdb, r, user_id=target_id) for r in my_rows]
+        library = [hydrate_plan(gdb, r, user_id=target_id) for r in lib_rows]
         return jsonify(
-            my_plans=[hydrate_plan(gdb, r, user_id=target_id) for r in my_rows],
-            library=[hydrate_plan(gdb, r, user_id=target_id) for r in lib_rows],
+            my_plans=my_plans,
+            library=library,
+            suggested=_suggest_next_workout(gdb, target_id, my_plans, library),
         )
 
     @app.post("/api/plans")

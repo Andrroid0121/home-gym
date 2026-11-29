@@ -213,17 +213,41 @@
     const plansData = await HG.api("api/plans");
     const myPlans = plansData.my_plans || [];
     const library = plansData.library || [];
+    const suggested = plansData.suggested || null;
+
+    const renderExRowsHtml = (exList) =>
+      (exList || [])
+        .map((e) => {
+          const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
+          const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
+          return `<div class="plan-ex-row">
+            <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
+            <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
+          </div>`;
+        })
+        .join("");
+
+    const suggestedHtml = suggested
+      ? `<div class="card" style="border-color:rgba(34,197,94,0.45)">
+          <div class="muted small" style="margin-bottom:6px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Suggested Next Session</div>
+          <div class="plan-card" style="margin:0;border-color:rgba(34,197,94,0.35)">
+            <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
+              <div style="min-width:0;flex:1">
+                <button type="button" class="section-toggle collapsed" id="suggestedExToggle" aria-expanded="false" style="font-size:0.98rem;padding:2px 0">
+                  <span class="caret">▾</span>
+                  <span style="min-width:0">${HG.escapeHtml(suggested.day_name ? `${suggested.plan_name} — ${suggested.day_name}` : suggested.plan_name)}</span>
+                </button>
+                <div class="muted small" style="margin-top:2px">${HG.escapeHtml(suggested.reason)} · ${(suggested.exercises || []).length} exercise${(suggested.exercises || []).length === 1 ? "" : "s"}</div>
+              </div>
+              <button type="button" class="btn primary start-btn" id="startSuggestedBtn">Start</button>
+            </div>
+            <div class="plan-ex-list" id="suggestedExList" hidden>${renderExRowsHtml(suggested.exercises)}</div>
+          </div>
+        </div>`
+      : "";
 
     root.innerHTML = `
-      <div class="card">
-        <div class="list-item start-row">
-          <div class="info">
-            <strong>Custom Session</strong>
-            <span class="muted small">Build as you go by adding exercises during your session</span>
-          </div>
-          <button type="button" class="btn primary start-btn" id="startCustomBtn">Start</button>
-        </div>
-      </div>
+      ${suggestedHtml}
 
       <div class="card">
         <div class="card-head" style="margin-bottom:${startCollapsed.my ? "0" : "12px"}">
@@ -251,7 +275,35 @@
           <div class="list" id="startLibPlansList" style="margin-top:0"></div>
         </div>
       </div>` : ""}
+
+      <div class="card">
+        <div class="list-item start-row">
+          <div class="info">
+            <strong>Custom Session</strong>
+            <span class="muted small">Build as you go by adding exercises during your session</span>
+          </div>
+          <button type="button" class="btn primary start-btn" id="startCustomBtn">Start</button>
+        </div>
+      </div>
     `;
+
+    if (suggested) {
+      const sTog = HG.$("suggestedExToggle");
+      const sList = HG.$("suggestedExList");
+      sTog.addEventListener("click", () => {
+        const open = sList.hidden;
+        sList.hidden = !open;
+        sTog.classList.toggle("collapsed", !open);
+        sTog.setAttribute("aria-expanded", String(open));
+      });
+      HG.$("startSuggestedBtn").addEventListener("click", async () => {
+        await HG.api("api/sessions/start", {
+          method: "POST",
+          body: { plan_id: suggested.plan_id, day_id: suggested.day_id },
+        });
+        await renderWorkoutView();
+      });
+    }
 
     HG.$("toggleStartMy").addEventListener("click", () => {
       startCollapsed.my = !startCollapsed.my;
@@ -277,17 +329,6 @@
     });
 
     const myEl = HG.$("startMyPlansList");
-    const renderExRowsHtml = (exList) =>
-      (exList || [])
-        .map((e) => {
-          const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
-          const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
-          return `<div class="plan-ex-row">
-            <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
-            <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
-          </div>`;
-        })
-        .join("");
 
     const buildStartPlanCard = (p) => {
       const card = document.createElement("div");

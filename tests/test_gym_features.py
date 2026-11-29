@@ -816,9 +816,13 @@ def test_multi_day_plans_rotation_copy_and_mcp(app_ctx):
     assert len(sw_sess["exercises"][0]["sets"]) == 3
 
     member.post(f"/api/sessions/{sess['id']}/end", json={})
-    plans = member.get("/api/plans").get_json()["my_plans"]
+    plans_resp = member.get("/api/plans").get_json()
+    plans = plans_resp["my_plans"]
     my_ppl = next(p for p in plans if p["id"] == copied["id"])
     assert my_ppl["next_day_id"] == d2["id"]
+    assert plans_resp["suggested"]["plan_id"] == copied["id"]
+    assert plans_resp["suggested"]["day_id"] == d2["id"]
+    assert plans_resp["suggested"]["day_name"] == "Pull"
 
     # Create a multi-day plan via MCP using exercise_name
     admin_tok = admin.post("/api/account/mcp/tokens", json={"label": "Claude"}).get_json()["secret"]
