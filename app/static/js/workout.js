@@ -550,6 +550,7 @@
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
           ${showPlates ? '<button type="button" class="btn small-btn plate-calc-btn" title="Plate calculator">Plates</button>' : ""}
+          <button type="button" class="btn small-btn swap-ex-btn" title="Swap exercise">Swap</button>
           <button type="button" class="btn small-btn add-set-btn">+ Add Set</button>
         </div>
       </div>
@@ -562,6 +563,7 @@
 
     const pcBtn = card.querySelector(".plate-calc-btn");
     if (pcBtn) pcBtn.addEventListener("click", () => openPlateCalcModal(ex));
+    card.querySelector(".swap-ex-btn").addEventListener("click", () => openSwapExerciseModal(ex));
     card.querySelector(".add-set-btn").addEventListener("click", async () => {
       activeSession = await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
       renderActiveSession(root);
@@ -849,6 +851,45 @@
       await renderWorkoutView();
     });
     return row;
+  }
+
+  async function openSwapExerciseModal(ex) {
+    const exs = await HG.ensureExercises();
+    HG.openModal(
+      `Swap: ${ex.exercise_name}`,
+      `<form id="swapSessExForm">
+        <div class="filter-bar" id="swapExFilterBar"></div>
+        <label class="field">
+          <span>Replacement Exercise</span>
+          <select id="pickSwapEx" required></select>
+        </label>
+        <div class="err" id="swapExErr"></div>
+        <button class="btn primary full" type="submit">Swap Exercise</button>
+      </form>`
+    );
+    HG.wireExercisePicker("swapExFilterBar", "pickSwapEx", exs);
+    // Pre-filter by the current exercise's primary muscle so similar swaps show up immediately
+    const mSel = HG.$("swapExFilterBar")?.querySelector("select");
+    if (mSel && ex.primary_muscles && ex.primary_muscles.length) {
+      mSel.value = ex.primary_muscles[0];
+      mSel.dispatchEvent(new Event("change"));
+    }
+    HG.$("swapSessExForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      HG.$("swapExErr").textContent = "";
+      const newExId = parseInt(HG.$("pickSwapEx").value, 10);
+      if (!newExId) return;
+      try {
+        activeSession = await HG.api(`api/sessions/${activeSession.id}/exercises/${ex.id}/swap`, {
+          method: "POST",
+          body: { exercise_id: newExId },
+        });
+        HG.closeModal();
+        renderActiveSession(HG.$("view-workout"));
+      } catch (err) {
+        HG.$("swapExErr").textContent = err.message;
+      }
+    });
   }
 
   async function openAddExerciseModal() {

@@ -803,6 +803,18 @@ def test_multi_day_plans_rotation_copy_and_mcp(app_ctx):
     assert sess["exercises"][0]["exercise_id"] == bench_id
 
     # End Day 1 -> next_day_id advances to Day 2 (Pull)
+    # Also verify mid-workout exercise swap keeps slot & resets sets for new exercise
+    swapped = member.post(
+        f"/api/sessions/{sess['id']}/exercises/{sess['exercises'][0]['id']}/swap",
+        json={"exercise_id": row_id},
+    )
+    assert swapped.status_code == 200
+    sw_sess = swapped.get_json()
+    assert len(sw_sess["exercises"]) == 1
+    assert sw_sess["exercises"][0]["exercise_id"] == row_id
+    assert sw_sess["exercises"][0]["laterality"] == "unilateral"
+    assert len(sw_sess["exercises"][0]["sets"]) == 3
+
     member.post(f"/api/sessions/{sess['id']}/end", json={})
     plans = member.get("/api/plans").get_json()["my_plans"]
     my_ppl = next(p for p in plans if p["id"] == copied["id"])

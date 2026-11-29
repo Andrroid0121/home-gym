@@ -549,6 +549,38 @@ def register_session_routes(app):
         refreshed = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
         return jsonify(hydrate_session(gdb, adb, refreshed, include_last=not is_ended)), 201
 
+    @app.post("/api/sessions/<int:sid>/exercises/<int:se_id>/swap")
+    def swap_session_exercise(sid, se_id):
+        adb = get_adb()
+        target_id, _actor_id, err = resolve_target_user(adb)
+        if err:
+            return err
+        gdb = get_gdb()
+        sess, serr = _check_session_owner(gdb, sid, target_id)
+        if serr:
+            return serr
+        if sess["ended_at"] is not None:
+            return jsonify(error="Session has already ended."), 400
+        se = gdb.execute(
+            "SELECT * FROM session_exercises WHERE id=? AND session_id=?", (se_id, sid)
+        ).fetchone()
+        if not se:
+            return jsonify(error="Exercise not found in this session."), 404
+        body = request.get_json(silent=True) or {}
+        try:
+            new_ex_id = int(body.get("exercise_id"))
+        except (TypeError, ValueError):
+            return jsonify(error="Choose a valid replacement exercise."), 400
+        new_ex = gdb.execute("SELECT * FROM exercises WHERE id=?", (new_ex_id,)).fetchone()
+        if not new_ex:
+            return jsonify(error="Replacement exercise not found."), 404
+        gdb.execute("UPDATE session_exercises SET exercise_id=? WHERE id=?", (new_ex_id, se_id))
+        gdb.execute("DELETE FROM session_sets WHERE session_exercise_id=?", (se_id,))
+        last_perf = _last_exercise_sets(gdb, target_id, new_ex_id, exclude_session_id=sid)
+        _seed_initial_sets(gdb, se_id, max(1, int(se["target_sets"] or 3)), new_ex["laterality"], last_perf)
+        gdb.commit()
+        return jsonify(hydrate_session(gdb, adb, sess, include_last=True))
+
     @app.patch("/api/sessions/<int:sid>/exercises/<int:se_id>")
     def update_session_exercise(sid, se_id):
         adb = get_adb()
