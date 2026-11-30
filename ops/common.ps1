@@ -5,7 +5,6 @@
 
 $ErrorActionPreference = 'Stop'
 $AppsTask = 'Home Gym'
-$HttpsTask = 'Household HTTPS'
 $CodeFolders = @('app', 'core', 'ops')
 $KeepOut = @('data', '.venv', 'backups', 'logs', '.dev-data', '__pycache__')
 
