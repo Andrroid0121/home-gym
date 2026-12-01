@@ -499,22 +499,7 @@
     const s = await HG.api(`api/sessions/${sessionId}`);
 
     if (!editMode) {
-      const exHtml = (s.exercises || [])
-        .map((ex) => {
-          const setsHtml = ex.sets
-            .map((st) => {
-              const wTag = st.is_warmup ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "";
-              const noteSuffix = st.notes ? ` — <em>${HG.escapeHtml(st.notes)}</em>` : "";
-              if (ex.laterality === "unilateral") {
-                return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${st.left_weight_lb ?? 0}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${st.right_weight_lb ?? 0}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
-              }
-              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${st.weight_lb ?? 0}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
-            })
-            .join("");
-          const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:6px">Note: ${HG.escapeHtml(ex.notes)}</div>` : "";
-          return `<div class="panel"><h3>${HG.escapeHtml(ex.exercise_name)}</h3>${exNote}${setsHtml}</div>`;
-        })
-        .join("");
+      const exHtml = HG.renderSessionExercisesHtml(s);
 
       HG.openModal(
         s.title,

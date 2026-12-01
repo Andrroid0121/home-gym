@@ -538,6 +538,11 @@ textarea {
   flex-wrap: wrap;
 }
 
+.session-banner.paused {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(17, 19, 23, 0.9));
+  border-color: rgba(245, 158, 11, 0.5);
+}
+
 .session-stats {
   display: flex;
   gap: 16px;
@@ -755,7 +760,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
   z-index: 50;
   overscroll-behavior: contain;
 }
@@ -763,7 +768,7 @@ textarea {
 .modal {
   width: 100%;
   max-width: 680px;
-  max-height: 92vh;
+  max-height: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -773,6 +778,7 @@ textarea {
 }
 
 .modal-head {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -805,7 +811,7 @@ textarea {
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
 
 #settingsModal .modal {
-  height: min(680px, 86vh);
+  height: min(680px, 100%);
 }
 
 .modal-body { flex: 1; min-height: 0; padding: 16px 18px 22px; overflow-y: auto; overscroll-behavior: contain; }

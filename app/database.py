@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS workout_sessions (
     title TEXT NOT NULL,
     started_at TEXT NOT NULL,
     ended_at TEXT,
+    paused_at TEXT,
+    paused_sec INTEGER NOT NULL DEFAULT 0,
     duration_sec INTEGER NOT NULL DEFAULT 0,
     total_volume_lb REAL NOT NULL DEFAULT 0,
     notes TEXT NOT NULL DEFAULT ''
@@ -241,6 +243,14 @@ def _step_7_plan_days(conn):
         conn.execute("UPDATE plan_exercises SET day_id=? WHERE plan_id=? AND day_id IS NULL", (day_id, p["id"]))
 
 
+def _step_8_session_pause(conn):
+    ws_cols = {r[1] for r in conn.execute("PRAGMA table_info(workout_sessions)").fetchall()}
+    if "paused_at" not in ws_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN paused_at TEXT")
+    if "paused_sec" not in ws_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN paused_sec INTEGER NOT NULL DEFAULT 0")
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -249,6 +259,7 @@ GYM_STEPS = (
     _step_5_pulley_category,
     _step_6_warmup_sets,
     _step_7_plan_days,
+    _step_8_session_pause,
 )
 
 # Curated stock exercise library:

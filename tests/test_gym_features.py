@@ -686,7 +686,7 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     gc2 = sqlite3.connect(data_dir / "gym.db")
     assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
     assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
-    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 8
     gc2.close()
 
 
@@ -850,3 +850,52 @@ def test_multi_day_plans_rotation_copy_and_mcp(app_ctx):
     mcp_plan = json.loads(mcp_res["content"][0]["text"])
     assert len(mcp_plan["days"]) == 2
     assert [d["name"] for d in mcp_plan["days"]] == ["Upper", "Lower"]
+
+
+def test_session_pause_resume_and_extra_set_autopopulate(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+
+    # Start session and add an exercise with 1 set
+    s = member.post("/api/sessions/start", json={"title": "Pause Test"}).get_json()
+    sid = s["id"]
+    assert s["is_paused"] is False
+    assert s["paused_sec"] == 0
+
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bench_id, "sets": 1}).get_json()
+    se_id = s["exercises"][0]["id"]
+    s1 = s["exercises"][0]["sets"][0]
+
+    # Log weight and reps on Set 1, then add an extra set -> weight & reps should autopopulate
+    member.patch(f"/api/sessions/{sid}/sets/{s1['id']}", json={"weight_lb": 185, "reps": 8, "done": True})
+    s_extra = member.post(f"/api/sessions/{sid}/exercises/{se_id}/sets").get_json()
+    sets = s_extra["exercises"][0]["sets"]
+    assert len(sets) == 2
+    assert sets[1]["weight_lb"] == 185.0
+    assert sets[1]["reps"] == 8
+    assert sets[1]["done"] is False
+
+    # Pause session
+    paused = member.post(f"/api/sessions/{sid}/pause")
+    assert paused.status_code == 200
+    p_data = paused.get_json()
+    assert p_data["is_paused"] is True
+    assert p_data["paused_at"] is not None
+
+    # Resume session
+    resumed = member.post(f"/api/sessions/{sid}/resume")
+    assert resumed.status_code == 200
+    r_data = resumed.get_json()
+    assert r_data["is_paused"] is False
+    assert r_data["paused_at"] is None
+    assert r_data["paused_sec"] >= 0
+
+    # End session while paused clears paused_at and still finalizes cleanly
+    member.post(f"/api/sessions/{sid}/pause")
+    ended = member.post(f"/api/sessions/{sid}/end", json={"notes": "Done"}).get_json()
+    assert ended["session"]["ended_at"] is not None
+    assert ended["session"]["is_paused"] is False
+    assert ended["session"]["duration_sec"] >= 1
+    assert member.post(f"/api/sessions/{sid}/pause").status_code == 400
+    assert member.post(f"/api/sessions/{sid}/resume").status_code == 400

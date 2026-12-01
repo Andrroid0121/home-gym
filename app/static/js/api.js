@@ -85,9 +85,30 @@ window.HG = {
 
   openModal(title, html) {
     this.$("appModalTitle").textContent = title;
-    this.$("appModalBody").innerHTML = html;
+    const body = this.$("appModalBody");
+    body.innerHTML = html;
+    body.scrollTop = 0;
     this.$("appModal").hidden = false;
     this.syncBodyScrollLock();
+  },
+
+  renderSessionExercisesHtml(session) {
+    return (session.exercises || [])
+      .map((ex) => {
+        const setsHtml = (ex.sets || [])
+          .map((st) => {
+            const wTag = st.is_warmup ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "";
+            const noteSuffix = st.notes ? ` — <em>${this.escapeHtml(st.notes)}</em>` : "";
+            if (ex.laterality === "unilateral") {
+              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${st.left_weight_lb ?? 0}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${st.right_weight_lb ?? 0}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
+            }
+            return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${st.weight_lb ?? 0}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
+          })
+          .join("");
+        const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:6px">Note: ${this.escapeHtml(ex.notes)}</div>` : "";
+        return `<div class="panel"><h3>${this.escapeHtml(ex.exercise_name)}</h3>${exNote}${setsHtml}</div>`;
+      })
+      .join("");
   },
 
   closeModal() {

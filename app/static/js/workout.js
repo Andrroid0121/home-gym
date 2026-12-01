@@ -4,8 +4,11 @@
   let activeExIndex = 0;
   let elapsedTimer = null;
   let restRemaining = 0;
+  let restEndMs = 0;
+  let restPausedRemaining = 0;
   let restTimer = null;
   let gymEquipCache = null;
+  const setSaveQueues = new Map();
   const startCollapsed = { my: true, lib: true };
 
   function playRestChime() {
@@ -143,6 +146,85 @@
     return ex.sets.length > 0 && ex.sets.every((st) => isSetComplete(ex, st));
   }
 
+  function isSessionComplete(session) {
+    return Boolean(session && session.exercises && session.exercises.length > 0 && session.exercises.every(isExerciseComplete));
+  }
+
+  function queueSetPatch(sessionId, st, buildBody) {
+    const prev = setSaveQueues.get(st.id) || Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(async () => {
+        const res = await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, {
+          method: "PATCH",
+          body: buildBody(),
+        });
+        st.volume_lb = res.volume_lb;
+        return res;
+      });
+    setSaveQueues.set(st.id, next);
+    return next;
+  }
+
+  function autopopulateNextSet(sessionId, ex, completedSet) {
+    const idx = ex.sets.findIndex((x) => x.id === completedSet.id);
+    if (idx < 0 || idx + 1 >= ex.sets.length) return;
+    const nextSet = ex.sets[idx + 1];
+    if (!nextSet || isSetComplete(ex, nextSet)) return;
+
+    let changed = false;
+    if (ex.laterality === "unilateral") {
+      if (nextSet.left_reps != null || nextSet.right_reps != null) return;
+      const copyIf = (field) => {
+        const val = completedSet[field];
+        if (val == null) return;
+        if (!completedSet.is_warmup || nextSet[field] == null) {
+          if (nextSet[field] !== val) {
+            nextSet[field] = val;
+            changed = true;
+          }
+        }
+      };
+      copyIf("left_weight_lb");
+      copyIf("left_reps");
+      copyIf("right_weight_lb");
+      copyIf("right_reps");
+      if (changed) {
+        queueSetPatch(sessionId, nextSet, () => ({
+          is_warmup: Boolean(nextSet.is_warmup),
+          left_weight_lb: nextSet.left_weight_lb,
+          left_reps: nextSet.left_reps,
+          left_done: Boolean(nextSet.left_done),
+          right_weight_lb: nextSet.right_weight_lb,
+          right_reps: nextSet.right_reps,
+          right_done: Boolean(nextSet.right_done),
+        }));
+      }
+    } else {
+      if (nextSet.reps != null) return;
+      const copyIf = (field) => {
+        const val = completedSet[field];
+        if (val == null) return;
+        if (!completedSet.is_warmup || nextSet[field] == null) {
+          if (nextSet[field] !== val) {
+            nextSet[field] = val;
+            changed = true;
+          }
+        }
+      };
+      copyIf("weight_lb");
+      copyIf("reps");
+      if (changed) {
+        queueSetPatch(sessionId, nextSet, () => ({
+          is_warmup: Boolean(nextSet.is_warmup),
+          weight_lb: nextSet.weight_lb,
+          reps: nextSet.reps,
+          done: Boolean(nextSet.done),
+        }));
+      }
+    }
+  }
+
   function firstIncompleteIndex(session) {
     const idx = (session.exercises || []).findIndex((ex) => !isExerciseComplete(ex));
     return idx >= 0 ? idx : 0;
@@ -158,19 +240,41 @@
   function startRestTimer(seconds) {
     const sec = Math.max(0, parseInt(seconds, 10) || 0);
     if (!sec) return;
+    restPausedRemaining = 0;
     restRemaining = sec;
+    restEndMs = Date.now() + sec * 1000;
     HG.$("restBar").hidden = false;
     HG.$("restClock").textContent = HG.fmtClock(restRemaining);
     if (restTimer) clearInterval(restTimer);
     restTimer = setInterval(() => {
-      restRemaining -= 1;
+      restRemaining = Math.max(0, Math.ceil((restEndMs - Date.now()) / 1000));
       if (restRemaining <= 0) {
         stopRestTimer();
         playRestChime();
       } else {
         HG.$("restClock").textContent = HG.fmtClock(restRemaining);
       }
-    }, 1000);
+    }, 500);
+  }
+
+  function pauseRestTimer() {
+    if (!restTimer) return;
+    restPausedRemaining = Math.max(0, Math.ceil((restEndMs - Date.now()) / 1000));
+    clearInterval(restTimer);
+    restTimer = null;
+    if (restPausedRemaining > 0) {
+      HG.$("restClock").textContent = `${HG.fmtClock(restPausedRemaining)} (Paused)`;
+    } else {
+      stopRestTimer();
+    }
+  }
+
+  function resumeRestTimer() {
+    if (restPausedRemaining > 0) {
+      const rem = restPausedRemaining;
+      restPausedRemaining = 0;
+      startRestTimer(rem);
+    }
   }
 
   function stopRestTimer() {
@@ -179,12 +283,20 @@
       restTimer = null;
     }
     restRemaining = 0;
+    restEndMs = 0;
+    restPausedRemaining = 0;
     HG.$("restBar").hidden = true;
   }
 
   HG.$("restAdd15").addEventListener("click", () => {
-    restRemaining += 15;
-    HG.$("restClock").textContent = HG.fmtClock(restRemaining);
+    if (restPausedRemaining > 0) {
+      restPausedRemaining += 15;
+      HG.$("restClock").textContent = `${HG.fmtClock(restPausedRemaining)} (Paused)`;
+    } else if (restEndMs > 0) {
+      restEndMs += 15000;
+      restRemaining = Math.max(0, Math.ceil((restEndMs - Date.now()) / 1000));
+      HG.$("restClock").textContent = HG.fmtClock(restRemaining);
+    }
   });
   HG.$("restSkip").addEventListener("click", stopRestTimer);
 
@@ -457,14 +569,17 @@
   }
 
   function renderActiveSession(root) {
+    stopElapsedClock();
     const s = activeSession;
     const startedMs = Date.parse(s.started_at);
+    const pausedSec = Number(s.paused_sec || 0);
+    const isPaused = Boolean(s.is_paused);
 
     root.innerHTML = `
-      <div class="session-banner">
+      <div class="session-banner${isPaused ? " paused" : ""}">
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span class="pill">LIVE SESSION</span>
+            ${isPaused ? '<span class="pill amber">PAUSED</span>' : '<span class="pill">LIVE SESSION</span>'}
             <strong style="font-size:1.15rem">${HG.escapeHtml(s.title)}</strong>
           </div>
           <div class="session-stats">
@@ -474,6 +589,7 @@
         </div>
         <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn small-btn" id="addSessionExBtn">+ Add Exercise</button>
+          <button type="button" class="btn ${isPaused ? "blue" : ""} small-btn" id="pauseSessionBtn">${isPaused ? "Resume" : "Pause"}</button>
           <button type="button" class="btn primary" id="endSessionBtn">End Session</button>
           <button type="button" class="btn danger small-btn" id="cancelSessionBtn">Discard</button>
         </div>
@@ -484,17 +600,28 @@
     const tick = () => {
       const el = HG.$("liveElapsed");
       if (!el) return stopElapsedClock();
-      const secs = Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
+      const refMs = isPaused && s.paused_at ? Date.parse(s.paused_at) : Date.now();
+      const secs = Math.max(0, Math.floor((refMs - startedMs) / 1000) - pausedSec);
       el.textContent = HG.fmtDuration(secs);
     };
     tick();
-    elapsedTimer = setInterval(tick, 1000);
+    if (!isPaused) {
+      elapsedTimer = setInterval(tick, 1000);
+    }
 
     HG.$("addSessionExBtn").addEventListener("click", openAddExerciseModal);
-    HG.$("endSessionBtn").addEventListener("click", handleEndSession);
+    HG.$("pauseSessionBtn").addEventListener("click", async () => {
+      const action = s.is_paused ? "resume" : "pause";
+      activeSession = await HG.api(`api/sessions/${s.id}/${action}`, { method: "POST" });
+      if (action === "pause") pauseRestTimer();
+      else resumeRestTimer();
+      renderActiveSession(root);
+    });
+    HG.$("endSessionBtn").addEventListener("click", () => handleEndSession());
     HG.$("cancelSessionBtn").addEventListener("click", async () => {
       if (!confirm("Discard this in-progress workout session?")) return;
       await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
+      stopElapsedClock();
       stopRestTimer();
       await renderWorkoutView();
     });
@@ -624,6 +751,15 @@
           }, 450);
           return;
         }
+        if (isSessionComplete(s)) {
+          renderActiveSession(root);
+          setTimeout(() => {
+            if (activeSession && activeSession.id === s.id && isSessionComplete(activeSession)) {
+              openFinishPromptModal();
+            }
+          }, 350);
+          return;
+        }
       }
       renderActiveSession(root);
       if (fromKeyboard) {
@@ -638,9 +774,14 @@
       }
     };
 
-    // Progressive set reveal: show all completed sets up to and including the first incomplete set
+    // Progressive set reveal: show all completed sets up to and including the active set,
+    // without ever hiding already-completed sets if an earlier set is incomplete
     const firstIncSetIdx = ex.sets.findIndex((st) => !isSetComplete(ex, st));
-    const visibleCount = firstIncSetIdx === -1 ? ex.sets.length : firstIncSetIdx + 1;
+    let lastDoneIdx = -1;
+    ex.sets.forEach((st, i) => { if (isSetComplete(ex, st)) lastDoneIdx = i; });
+    const visibleCount = firstIncSetIdx === -1
+      ? ex.sets.length
+      : Math.min(ex.sets.length, Math.max(firstIncSetIdx + 1, lastDoneIdx + 2));
     const visibleSets = ex.sets.slice(0, visibleCount);
     const hiddenCount = ex.sets.length - visibleSets.length;
 
@@ -740,23 +881,26 @@
         st.left_reps = lr.value === "" ? null : parseInt(lr.value, 10);
         st.right_weight_lb = rw.value === "" ? null : Number(rw.value);
         st.right_reps = rr.value === "" ? null : parseInt(rr.value, 10);
-        const res = await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, {
-          method: "PATCH",
-          body: {
-            is_warmup: Boolean(st.is_warmup),
-            left_weight_lb: st.left_weight_lb,
-            left_reps: st.left_reps,
-            left_done: st.left_done,
-            right_weight_lb: st.right_weight_lb,
-            right_reps: st.right_reps,
-            right_done: st.right_done,
-          },
-        });
-        st.volume_lb = res.volume_lb;
+        if (triggerRest && st.left_done && st.right_done) {
+          autopopulateNextSet(sessionId, ex, st);
+        }
+        await queueSetPatch(sessionId, st, () => ({
+          is_warmup: Boolean(st.is_warmup),
+          left_weight_lb: st.left_weight_lb,
+          left_reps: st.left_reps,
+          left_done: Boolean(st.left_done),
+          right_weight_lb: st.right_weight_lb,
+          right_reps: st.right_reps,
+          right_done: Boolean(st.right_done),
+        }));
         row.classList.toggle("done-row", st.left_done && st.right_done);
         refreshVolumeDisplay();
         if (triggerRest && st.left_done && st.right_done) {
-          if (ex.target_rest_sec > 0) startRestTimer(ex.target_rest_sec);
+          if (isSessionComplete(activeSession)) {
+            stopRestTimer();
+          } else if (ex.target_rest_sec > 0) {
+            startRestTimer(ex.target_rest_sec);
+          }
           if (onCompleted) onCompleted(fromKeyboard);
         }
       };
@@ -840,20 +984,23 @@
     const save = async (triggerRest = false, fromKeyboard = false) => {
       st.weight_lb = wInp.value === "" ? null : Number(wInp.value);
       st.reps = rInp.value === "" ? null : parseInt(rInp.value, 10);
-      const res = await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, {
-        method: "PATCH",
-        body: {
-          is_warmup: Boolean(st.is_warmup),
-          weight_lb: st.weight_lb,
-          reps: st.reps,
-          done: st.done,
-        },
-      });
-      st.volume_lb = res.volume_lb;
+      if (triggerRest && st.done) {
+        autopopulateNextSet(sessionId, ex, st);
+      }
+      await queueSetPatch(sessionId, st, () => ({
+        is_warmup: Boolean(st.is_warmup),
+        weight_lb: st.weight_lb,
+        reps: st.reps,
+        done: Boolean(st.done),
+      }));
       row.classList.toggle("done-row", st.done);
       refreshVolumeDisplay();
       if (triggerRest && st.done) {
-        if (ex.target_rest_sec > 0) startRestTimer(ex.target_rest_sec);
+        if (isSessionComplete(activeSession)) {
+          stopRestTimer();
+        } else if (ex.target_rest_sec > 0) {
+          startRestTimer(ex.target_rest_sec);
+        }
         if (onCompleted) onCompleted(fromKeyboard);
       }
     };
@@ -971,9 +1118,34 @@
     });
   }
 
-  async function handleEndSession() {
+  function openFinishPromptModal() {
     const s = activeSession;
-    const notes = prompt("Optional workout notes (or leave blank):", s.notes || "");
+    if (!s) return;
+    HG.openModal(
+      "All Sets Complete!",
+      `<p class="muted" style="margin-top:0">You've finished every planned set in <strong>${HG.escapeHtml(s.title)}</strong>. Ready to wrap up and view your recap?</p>
+      <label class="field">
+        <span>Workout Notes (optional)</span>
+        <textarea id="finishPromptNotes" rows="2" maxlength="500" placeholder="How did the session feel?">${HG.escapeHtml(s.notes || "")}</textarea>
+      </label>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+        <button type="button" class="btn primary full" id="confirmFinishSessBtn">Finish Session</button>
+        <button type="button" class="btn full" id="keepGoingSessBtn">Keep Going</button>
+      </div>`
+    );
+    HG.$("confirmFinishSessBtn").addEventListener("click", () => {
+      const notes = HG.$("finishPromptNotes").value;
+      handleEndSession(notes);
+    });
+    HG.$("keepGoingSessBtn").addEventListener("click", () => HG.closeModal());
+  }
+
+  async function handleEndSession(prefilledNotes) {
+    const s = activeSession;
+    if (!s) return;
+    const notes = prefilledNotes !== undefined
+      ? prefilledNotes
+      : prompt("Optional workout notes (or leave blank):", s.notes || "");
     if (notes === null) return;
     const res = await HG.api(`api/sessions/${s.id}/end`, {
       method: "POST",
@@ -999,13 +1171,17 @@
         </div>`
       : "";
 
+    const exHtml = HG.renderSessionExercisesHtml(fin);
+
     HG.openModal(
       "Workout Complete!",
       `<div class="kpi-grid">
         <div class="kpi"><div class="kpi-label">Duration</div><div class="kpi-val">${HG.fmtDuration(fin.duration_sec)}</div></div>
         <div class="kpi"><div class="kpi-label">Total Volume</div><div class="kpi-val">${HG.fmtVolume(fin.total_volume_lb)}</div></div>
       </div>
+      ${fin.notes ? `<p class="small">${HG.escapeHtml(fin.notes)}</p>` : ""}
       ${prHtml}
+      ${exHtml}
       <div class="ok" id="savePlanOk" style="margin-bottom:8px"></div>
       <div style="display:flex;flex-direction:column;gap:8px">
         ${fin.exercises && fin.exercises.length ? '<button type="button" class="btn full" id="saveAsPlanBtn">Save as Plan</button>' : ""}

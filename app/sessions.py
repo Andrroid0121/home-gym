@@ -138,6 +138,9 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
             )
         exercises.append(ex_obj)
 
+    paused_at = sess_row["paused_at"] if "paused_at" in sess_row.keys() else None
+    paused_sec = int(sess_row["paused_sec"] or 0) if "paused_sec" in sess_row.keys() else 0
+
     return {
         "id": sess_row["id"],
         "user_id": sess_row["user_id"],
@@ -148,6 +151,9 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
         "title": sess_row["title"],
         "started_at": sess_row["started_at"],
         "ended_at": sess_row["ended_at"],
+        "paused_at": paused_at,
+        "paused_sec": paused_sec,
+        "is_paused": paused_at is not None,
         "duration_sec": sess_row["duration_sec"],
         "total_volume_lb": round(running_volume, 1) if sess_row["ended_at"] is None else sess_row["total_volume_lb"],
         "notes": sess_row["notes"],
@@ -209,10 +215,14 @@ def _recalculate_session_volume(gdb, session_id):
 def finalize_session(gdb, adb, sess_row, notes=None):
     """Mark a session ended, calculate duration & total volume, and return newly achieved PRs."""
     now = now_iso()
+    paused_total = int(sess_row["paused_sec"] or 0) if "paused_sec" in sess_row.keys() else 0
+    paused_at = sess_row["paused_at"] if "paused_at" in sess_row.keys() else None
     try:
         started_dt = datetime.fromisoformat(sess_row["started_at"])
         ended_dt = datetime.fromisoformat(now)
-        duration_sec = max(1, int((ended_dt - started_dt).total_seconds()))
+        if paused_at:
+            paused_total += max(0, int((ended_dt - datetime.fromisoformat(paused_at)).total_seconds()))
+        duration_sec = max(1, int((ended_dt - started_dt).total_seconds()) - paused_total)
     except ValueError:
         duration_sec = 0
 
@@ -265,8 +275,8 @@ def finalize_session(gdb, adb, sess_row, notes=None):
     total_volume = round(total_volume, 1)
     final_notes = _clean_text(notes, 500) if notes is not None else sess_row["notes"]
     gdb.execute(
-        "UPDATE workout_sessions SET ended_at=?, duration_sec=?, total_volume_lb=?, notes=? WHERE id=?",
-        (now, duration_sec, total_volume, final_notes, sess_row["id"]),
+        "UPDATE workout_sessions SET ended_at=?, paused_at=NULL, paused_sec=?, duration_sec=?, total_volume_lb=?, notes=? WHERE id=?",
+        (now, paused_total, duration_sec, total_volume, final_notes, sess_row["id"]),
     )
     gdb.commit()
     updated = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sess_row["id"],)).fetchone()
@@ -520,10 +530,10 @@ def register_session_routes(app):
                     next_num,
                     is_extra,
                     last_set["left_weight_lb"] if last_set else None,
-                    (last_set["left_reps"] if last_set else None) if is_ended else None,
+                    last_set["left_reps"] if last_set else None,
                     1 if is_ended else 0,
                     last_set["right_weight_lb"] if last_set else None,
-                    (last_set["right_reps"] if last_set else None) if is_ended else None,
+                    last_set["right_reps"] if last_set else None,
                     1 if is_ended else 0,
                     1 if is_ended else 0,
                     now_iso() if is_ended else None,
@@ -538,7 +548,7 @@ def register_session_routes(app):
                     next_num,
                     is_extra,
                     last_set["weight_lb"] if last_set else None,
-                    (last_set["reps"] if last_set else None) if is_ended else None,
+                    last_set["reps"] if last_set else None,
                     1 if is_ended else 0,
                     now_iso() if is_ended else None,
                 ),
@@ -688,6 +698,50 @@ def register_session_routes(app):
             _recalculate_session_volume(gdb, sid)
         gdb.commit()
         return "", 204
+
+    @app.post("/api/sessions/<int:sid>/pause")
+    def pause_session(sid):
+        adb = get_adb()
+        target_id, _actor_id, err = resolve_target_user(adb)
+        if err:
+            return err
+        gdb = get_gdb()
+        sess, serr = _check_session_owner(gdb, sid, target_id)
+        if serr:
+            return serr
+        if sess["ended_at"] is not None:
+            return jsonify(error="Session has already ended."), 400
+        if sess["paused_at"] is None:
+            gdb.execute("UPDATE workout_sessions SET paused_at=? WHERE id=?", (now_iso(), sid))
+            gdb.commit()
+        updated = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
+        return jsonify(hydrate_session(gdb, adb, updated, include_last=True))
+
+    @app.post("/api/sessions/<int:sid>/resume")
+    def resume_session(sid):
+        adb = get_adb()
+        target_id, _actor_id, err = resolve_target_user(adb)
+        if err:
+            return err
+        gdb = get_gdb()
+        sess, serr = _check_session_owner(gdb, sid, target_id)
+        if serr:
+            return serr
+        if sess["ended_at"] is not None:
+            return jsonify(error="Session has already ended."), 400
+        if sess["paused_at"] is not None:
+            try:
+                delta = max(0, int((datetime.fromisoformat(now_iso()) - datetime.fromisoformat(sess["paused_at"])).total_seconds()))
+            except ValueError:
+                delta = 0
+            new_paused_sec = int(sess["paused_sec"] or 0) + delta
+            gdb.execute(
+                "UPDATE workout_sessions SET paused_at=NULL, paused_sec=? WHERE id=?",
+                (new_paused_sec, sid),
+            )
+            gdb.commit()
+        updated = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
+        return jsonify(hydrate_session(gdb, adb, updated, include_last=True))
 
     @app.post("/api/sessions/<int:sid>/end")
     def end_session(sid):
