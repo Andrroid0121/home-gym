@@ -286,6 +286,7 @@
         { key: "best_weight_lb", label: "Best Weight (lb)", unit: "lb" },
         { key: "best_est_1rm_lb", label: "Est. 1RM (lb)", unit: "lb" },
         { key: "total_volume_lb", label: "Volume (lb)", unit: "lb" },
+        { key: "best_duration_sec", label: "Longest Hold (sec)", unit: "sec" },
       ],
     };
 
@@ -403,17 +404,24 @@
       }
       list.innerHTML = filtered
         .map(
-          (p) => `
+          (p) => {
+            const isTimed = p.load_type === "timed";
+            const sub = isTimed
+              ? `Longest Hold: ${HG.fmtDuration(p.best_duration_sec)} · ${p.total_sets} sets`
+              : `Est. 1RM: ${p.best_est_1rm_lb} lb · Best Set Vol: ${HG.fmtVolume(p.best_set_volume_lb)} · ${p.total_sets} sets`;
+            const badge = isTimed ? HG.fmtDuration(p.best_duration_sec) : `${p.max_weight_lb} lb`;
+            return `
         <div class="list-item">
           <div class="info">
             <strong>${HG.escapeHtml(p.exercise_name)}</strong>
-            <span class="muted small">Est. 1RM: ${p.best_est_1rm_lb} lb · Best Set Vol: ${HG.fmtVolume(p.best_set_volume_lb)} · ${p.total_sets} sets</span>
+            <span class="muted small">${sub}</span>
           </div>
           <div class="actions">
-            <span class="pill">${p.max_weight_lb} lb</span>
+            <span class="pill">${badge}</span>
             <button type="button" class="btn small-btn ex-chart-btn" data-eid="${p.exercise_id}">Progress</button>
           </div>
-        </div>`
+        </div>`;
+          }
         )
         .join("");
       list.querySelectorAll(".ex-chart-btn").forEach((btn) => {
@@ -469,11 +477,12 @@
   async function openExerciseProgressModal(exerciseId) {
     const data = await HG.api(`api/stats/exercise/${exerciseId}`);
     const pts = data.points || [];
+    const isTimed = data.load_type === "timed";
     HG.openModal(
       `Progress: ${data.exercise_name}`,
       `<div class="panel">
-        <h3>Best Weight (lb) Over Time</h3>
-        ${HG.renderLineChart(pts, "best_weight_lb", "lb")}
+        <h3>${isTimed ? "Longest Hold (sec) Over Time" : "Best Weight (lb) Over Time"}</h3>
+        ${HG.renderLineChart(pts, isTimed ? "best_duration_sec" : "best_weight_lb", isTimed ? "sec" : "lb")}
       </div>
       <div class="panel">
         <h3>Session Log</h3>
@@ -485,8 +494,8 @@
               (p) =>
                 `<div class="list-item">
                   <div class="info"><strong>${HG.escapeHtml(p.date)} — ${HG.escapeHtml(p.title)}</strong>
-                  <span class="muted small">${p.completed_sets} sets · Volume ${HG.fmtVolume(p.total_volume_lb)}</span></div>
-                  <span class="pill">${p.best_weight_lb} lb</span>
+                  <span class="muted small">${p.completed_sets} sets${isTimed ? "" : ` · Volume ${HG.fmtVolume(p.total_volume_lb)}`}</span></div>
+                  <span class="pill">${isTimed ? HG.fmtDuration(p.best_duration_sec) : `${p.best_weight_lb} lb`}</span>
                 </div>`
             )
             .join("")}
@@ -579,6 +588,9 @@
       });
 
       const list = panel.querySelector(".past-sets-list");
+      const isTimed = ex.load_type === "timed";
+      const wPh = isTimed ? "+lbs" : "lbs";
+      const rPh = isTimed ? "Sec" : "Reps";
       for (const st of ex.sets) {
         const row = document.createElement("div");
         row.className = "set-row uni-row" + (st.is_warmup ? " warmup-row" : "");
@@ -593,13 +605,13 @@
             </div>
             <div class="uni-side">
               <span class="pill amber" style="text-align:center">L</span>
-              <input type="number" step="0.5" min="0" class="e-lw" placeholder="lbs" value="${st.left_weight_lb ?? ""}">
-              <input type="number" min="0" class="e-lr" placeholder="Reps" value="${st.left_reps ?? ""}">
+              <input type="number" step="0.5" min="0" class="e-lw" placeholder="${wPh}" value="${st.left_weight_lb ?? ""}">
+              <input type="number" min="0" class="e-lr" placeholder="${rPh}" value="${st.left_reps ?? ""}">
             </div>
             <div class="uni-side">
               <span class="pill blue" style="text-align:center">R</span>
-              <input type="number" step="0.5" min="0" class="e-rw" placeholder="lbs" value="${st.right_weight_lb ?? ""}">
-              <input type="number" min="0" class="e-rr" placeholder="Reps" value="${st.right_reps ?? ""}">
+              <input type="number" step="0.5" min="0" class="e-rw" placeholder="${wPh}" value="${st.right_weight_lb ?? ""}">
+              <input type="number" min="0" class="e-rr" placeholder="${rPh}" value="${st.right_reps ?? ""}">
             </div>
           `;
           const saveSet = async () => {
@@ -636,8 +648,8 @@
               <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
             </div>
             <div class="grid-2">
-              <input type="number" step="0.5" min="0" class="e-w" placeholder="lbs" value="${st.weight_lb ?? ""}">
-              <input type="number" min="0" class="e-r" placeholder="Reps" value="${st.reps ?? ""}">
+              <input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${st.weight_lb ?? ""}">
+              <input type="number" min="0" class="e-r" placeholder="${rPh}" value="${st.reps ?? ""}">
             </div>
           `;
           const saveSet = async () => {

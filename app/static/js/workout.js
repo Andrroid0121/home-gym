@@ -7,6 +7,7 @@
   let restEndMs = 0;
   let restPausedRemaining = 0;
   let restTimer = null;
+  let activeHoldTimer = null;
   let gymEquipCache = null;
   const setSaveQueues = new Map();
   const startCollapsed = { my: true, lib: true };
@@ -230,6 +231,17 @@
     return idx >= 0 ? idx : 0;
   }
 
+  function stopHoldTimer() {
+    if (activeHoldTimer) {
+      clearInterval(activeHoldTimer.intervalId);
+      if (activeHoldTimer.btn) {
+        activeHoldTimer.btn.classList.remove("running");
+        activeHoldTimer.btn.textContent = "⏱";
+      }
+      activeHoldTimer = null;
+    }
+  }
+
   function stopElapsedClock() {
     if (elapsedTimer) {
       clearInterval(elapsedTimer);
@@ -331,10 +343,11 @@
       (exList || [])
         .map((e) => {
           const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
+          const unit = e.load_type === "timed" ? "s" : "";
           const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
           return `<div class="plan-ex-row">
             <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
-            <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
+            <span class="plan-ex-meta">${e.sets} × ${reps}${unit} · ${e.rest_sec}s</span>
           </div>`;
         })
         .join("");
@@ -570,6 +583,7 @@
 
   function renderActiveSession(root) {
     stopElapsedClock();
+    stopHoldTimer();
     const s = activeSession;
     const startedMs = Date.parse(s.started_at);
     const pausedSec = Number(s.paused_sec || 0);
@@ -723,7 +737,7 @@
         </div>
       </div>
       <div class="muted small" style="margin-bottom:${lastText ? "2px" : "8px"}">
-        Target: ${ex.target_sets} sets × ${ex.target_rep_min}-${ex.target_rep_max} reps · Rest ${ex.target_rest_sec}s
+        Target: ${ex.target_sets} sets × ${ex.target_rep_min === ex.target_rep_max ? ex.target_rep_min : `${ex.target_rep_min}-${ex.target_rep_max}`}${ex.load_type === "timed" ? "s hold" : " reps"} · Rest ${ex.target_rest_sec}s
       </div>
       ${lastText ? `<div class="muted small" style="margin-bottom:8px">Last time: ${HG.escapeHtml(lastText)}</div>` : ""}
       <div class="set-table"></div>
@@ -804,6 +818,17 @@
     const lp = ex.last_performance;
     if (!lp || !lp.sets || !lp.sets.length) return "";
     const first = lp.sets[0];
+    if (ex.load_type === "timed") {
+      if (ex.laterality === "unilateral") {
+        if (first.left_reps != null || first.right_reps != null) {
+          return `${lp.date}: L ${HG.fmtDuration(first.left_reps ?? 0)} / R ${HG.fmtDuration(first.right_reps ?? 0)}`;
+        }
+      } else if (first.reps != null) {
+        const w = first.weight_lb ? `+${first.weight_lb}lb · ` : "";
+        return `${lp.date}: ${w}${HG.fmtDuration(first.reps)} (${lp.sets.length} sets)`;
+      }
+      return "";
+    }
     if (ex.laterality === "unilateral") {
       if (first.left_weight_lb != null || first.left_reps != null) {
         return `${lp.date}: L ${first.left_weight_lb ?? 0}lb×${first.left_reps ?? 0} / R ${first.right_weight_lb ?? 0}lb×${first.right_reps ?? 0}`;
@@ -826,21 +851,57 @@
     if (el) el.textContent = HG.fmtVolume(activeSession.total_volume_lb);
   }
 
+  function bindHoldTimerBtn(btn, targetInput, targetMinSec, onFinish) {
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      if (activeHoldTimer && activeHoldTimer.btn === btn) {
+        const secs = Math.max(1, Math.round((Date.now() - activeHoldTimer.startMs) / 1000));
+        stopHoldTimer();
+        targetInput.value = String(secs);
+        onFinish(secs);
+        return;
+      }
+      stopHoldTimer();
+      const startMs = Date.now();
+      let chimed = false;
+      btn.classList.add("running");
+      btn.textContent = "⏹ 00:00";
+      const intervalId = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startMs) / 1000);
+        btn.textContent = `⏹ ${HG.fmtClock(elapsed)}`;
+        if (!chimed && targetMinSec > 0 && elapsed >= targetMinSec) {
+          chimed = true;
+          playRestChime();
+        }
+      }, 250);
+      activeHoldTimer = { btn, startMs, intervalId };
+    });
+  }
+
   function buildSetRow(sessionId, ex, st, onCompleted) {
     const row = document.createElement("div");
+    const isTimed = ex.load_type === "timed";
+    const noWeightReq = ex.load_type === "bodyweight" || isTimed;
     const label = st.is_extra ? `#${st.set_number}+` : `#${st.set_number}`;
     const lpSets = ex.last_performance?.sets || [];
     const prevSet = lpSets[st.set_number - 1] || lpSets[lpSets.length - 1] || null;
     const prevHint = prevSet
-      ? (ex.laterality === "unilateral"
-          ? (prevSet.left_reps != null ? `Last: ${prevSet.left_weight_lb ?? 0}×${prevSet.left_reps}` : "")
-          : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ?? 0}×${prevSet.reps}` : ""))
+      ? (isTimed
+          ? (ex.laterality === "unilateral"
+              ? (prevSet.left_reps != null ? `Last: ${prevSet.left_reps}s` : "")
+              : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ? `+${prevSet.weight_lb}lb · ` : ""}${prevSet.reps}s` : ""))
+          : (ex.laterality === "unilateral"
+              ? (prevSet.left_reps != null ? `Last: ${prevSet.left_weight_lb ?? 0}×${prevSet.left_reps}` : "")
+              : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ?? 0}×${prevSet.reps}` : "")))
       : "";
 
     if (ex.laterality === "unilateral") {
       const bothDone = Boolean(st.left_done && st.right_done);
       const tab = bothDone ? ' tabindex="-1"' : "";
       row.className = "set-row uni-row" + (bothDone ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
+      const sideCls = isTimed ? "uni-side timed-uni-side" : "uni-side";
+      const uwPh = isTimed ? "+lbs" : "lbs";
+      const urPh = isTimed ? "Sec" : "Reps";
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
           <div style="display:flex;align-items:center;gap:6px">
@@ -851,16 +912,18 @@
           <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
         </div>
         <form class="uni-form" style="display:flex;flex-direction:column;gap:6px">
-          <div class="uni-side">
+          <div class="${sideCls}">
             <span class="pill amber" style="text-align:center">L</span>
-            <input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="lbs" value="${st.left_weight_lb ?? ""}"${tab}>
-            <input type="number" min="0" enterkeyhint="next" class="lr" placeholder="Reps" value="${st.left_reps ?? ""}"${tab}>
+            <input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${st.left_weight_lb ?? ""}"${tab}>
+            <input type="number" min="0" enterkeyhint="next" class="lr" placeholder="${urPh}" value="${st.left_reps ?? ""}"${tab}>
+            ${isTimed ? '<button type="button" class="hold-timer-btn l-timer" title="Start / stop left hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn l-done ${st.left_done ? "checked" : ""}" aria-label="Left done">✓</button>
           </div>
-          <div class="uni-side">
+          <div class="${sideCls}">
             <span class="pill blue" style="text-align:center">R</span>
-            <input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="lbs" value="${st.right_weight_lb ?? ""}"${tab}>
-            <input type="number" min="0" enterkeyhint="done" class="rr" placeholder="Reps" value="${st.right_reps ?? ""}"${tab}>
+            <input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${st.right_weight_lb ?? ""}"${tab}>
+            <input type="number" min="0" enterkeyhint="done" class="rr" placeholder="${urPh}" value="${st.right_reps ?? ""}"${tab}>
+            ${isTimed ? '<button type="button" class="hold-timer-btn r-timer" title="Start / stop right hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn r-done ${st.right_done ? "checked" : ""}" aria-label="Right done">✓</button>
           </div>
           <button type="submit" hidden></button>
@@ -905,13 +968,26 @@
         }
       };
 
+      if (isTimed) {
+        bindHoldTimerBtn(row.querySelector(".l-timer"), lr, ex.target_rep_min || 0, () => {
+          st.left_done = true;
+          lBtn.classList.add("checked");
+          save(true);
+        });
+        bindHoldTimerBtn(row.querySelector(".r-timer"), rr, ex.target_rep_min || 0, () => {
+          st.right_done = true;
+          rBtn.classList.add("checked");
+          save(true);
+        });
+      }
+
       let skipChange = false;
       [lw, lr, rw, rr].forEach((inp) => inp.addEventListener("change", () => { if (!skipChange) save(false); }));
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const active = document.activeElement;
         if (active === lw) { lr.focus(); return; }
-        if (active === lr && lr.value !== "" && (lw.value !== "" || ex.load_type === "bodyweight") && !st.left_done) {
+        if (active === lr && lr.value !== "" && (lw.value !== "" || noWeightReq) && !st.left_done) {
           skipChange = true;
           st.left_done = true;
           lBtn.classList.add("checked");
@@ -922,7 +998,7 @@
           return;
         }
         if (active === rw) { rr.focus(); return; }
-        if (rr.value !== "" && (rw.value !== "" || ex.load_type === "bodyweight") && !st.right_done) {
+        if (rr.value !== "" && (rw.value !== "" || noWeightReq) && !st.right_done) {
           skipChange = true;
           st.right_done = true;
           rBtn.classList.add("checked");
@@ -958,7 +1034,8 @@
     // Bilateral row
     const biTab = st.done ? ' tabindex="-1"' : "";
     row.className = "set-row uni-row" + (st.done ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
-    const wPlaceholder = ex.load_type === "per_hand" ? "1 DB lbs" : ex.load_type === "bodyweight" ? "+lbs" : "lbs";
+    const wPlaceholder = ex.load_type === "per_hand" ? "1 DB lbs" : noWeightReq ? "+lbs" : "lbs";
+    const rPlaceholder = isTimed ? "Sec" : "Reps";
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
         <div style="display:flex;align-items:center;gap:6px">
@@ -968,9 +1045,10 @@
         </div>
         <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
       </div>
-      <form class="bi-main">
+      <form class="bi-main${isTimed ? " timed-main" : ""}">
         <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${st.weight_lb ?? ""}"${biTab}>
-        <input type="number" min="0" enterkeyhint="done" class="r-inp" placeholder="Reps" value="${st.reps ?? ""}"${biTab}>
+        <input type="number" min="0" enterkeyhint="done" class="r-inp" placeholder="${rPlaceholder}" value="${st.reps ?? ""}"${biTab}>
+        ${isTimed ? '<button type="button" class="hold-timer-btn b-timer" title="Start / stop hold timer">⏱</button>' : ""}
         <button type="button" class="done-btn b-done ${st.done ? "checked" : ""}" aria-label="Set done">✓</button>
         <button type="submit" hidden></button>
       </form>
@@ -1005,6 +1083,14 @@
       }
     };
 
+    if (isTimed) {
+      bindHoldTimerBtn(row.querySelector(".b-timer"), rInp, ex.target_rep_min || 0, () => {
+        st.done = true;
+        dBtn.classList.add("checked");
+        save(true);
+      });
+    }
+
     let skipChange = false;
     [wInp, rInp].forEach((inp) => inp.addEventListener("change", () => { if (!skipChange) save(false); }));
     form.addEventListener("submit", (e) => {
@@ -1013,7 +1099,7 @@
         rInp.focus();
         return;
       }
-      if (rInp.value !== "" && (wInp.value !== "" || ex.load_type === "bodyweight") && !st.done) {
+      if (rInp.value !== "" && (wInp.value !== "" || noWeightReq) && !st.done) {
         skipChange = true;
         st.done = true;
         dBtn.classList.add("checked");
@@ -1164,7 +1250,11 @@
               .map(
                 (p) =>
                   `<div class="list-item"><strong>${HG.escapeHtml(p.exercise_name)}</strong>
-                   <span class="pill">${p.type === "max_weight" ? "Max Weight" : "Est. 1RM"}: ${p.value_lb} lb</span></div>`
+                   <span class="pill">${
+                     p.type === "longest_hold"
+                       ? `Longest Hold: ${HG.fmtDuration(p.value_sec)}`
+                       : `${p.type === "max_weight" ? "Max Weight" : "Est. 1RM"}: ${p.value_lb} lb`
+                   }</span></div>`
               )
               .join("")}
           </div>

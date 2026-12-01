@@ -686,7 +686,7 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     gc2 = sqlite3.connect(data_dir / "gym.db")
     assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
     assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
-    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 8
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 9
     gc2.close()
 
 
@@ -899,3 +899,41 @@ def test_session_pause_resume_and_extra_set_autopopulate(app_ctx):
     assert ended["session"]["duration_sec"] >= 1
     assert member.post(f"/api/sessions/{sid}/pause").status_code == 400
     assert member.post(f"/api/sessions/{sid}/resume").status_code == 400
+
+
+def test_timed_exercises_hold_prs_and_retroactive_edit(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    wall_sit = next(e for e in exs if e["name"] == "Wall Sit")
+    plank = next(e for e in exs if e["name"] == "Plank")
+    assert wall_sit["load_type"] == "timed"
+    assert plank["load_type"] == "timed"
+
+    # Log a Wall Sit session with 2 timed sets (45s and 60s)
+    s = member.post("/api/sessions/start", json={"title": "Isometrics"}).get_json()
+    sid = s["id"]
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": wall_sit["id"], "sets": 2}).get_json()
+    s1, s2 = s["exercises"][0]["sets"]
+
+    r1 = member.patch(f"/api/sessions/{sid}/sets/{s1['id']}", json={"weight_lb": 25, "reps": 45, "done": True})
+    assert r1.status_code == 200
+    assert r1.get_json()["volume_lb"] == 0.0  # timed holds don't inflate weight volume
+
+    r2 = member.patch(f"/api/sessions/{sid}/sets/{s2['id']}", json={"weight_lb": 25, "reps": 60, "done": True})
+    assert r2.status_code == 200
+    assert r2.get_json()["volume_lb"] == 0.0
+
+    ended = member.post(f"/api/sessions/{sid}/end", json={}).get_json()
+    assert ended["session"]["total_volume_lb"] == 0.0
+    assert any(p["type"] == "longest_hold" and p["value_sec"] == 60 for p in ended["new_prs"])
+
+    # Retroactively edit Set 2 to 75s -> PRs and exercise history reflect 75s
+    member.patch(f"/api/sessions/{sid}/sets/{s2['id']}", json={"weight_lb": 25, "reps": 75, "done": True})
+    prs = member.get("/api/stats/prs").get_json()["prs"]
+    ws_pr = next(p for p in prs if p["exercise_id"] == wall_sit["id"])
+    assert ws_pr["load_type"] == "timed"
+    assert ws_pr["best_duration_sec"] == 75
+
+    hist = member.get(f"/api/stats/exercise/{wall_sit['id']}").get_json()
+    assert hist["load_type"] == "timed"
+    assert hist["points"][0]["best_duration_sec"] == 75

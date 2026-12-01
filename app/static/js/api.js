@@ -95,10 +95,20 @@ window.HG = {
   renderSessionExercisesHtml(session) {
     return (session.exercises || [])
       .map((ex) => {
+        const isTimed = ex.load_type === "timed";
         const setsHtml = (ex.sets || [])
           .map((st) => {
             const wTag = st.is_warmup ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "";
             const noteSuffix = st.notes ? ` — <em>${this.escapeHtml(st.notes)}</em>` : "";
+            if (isTimed) {
+              if (ex.laterality === "unilateral") {
+                const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
+                const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
+                return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${lw}${this.fmtDuration(st.left_reps ?? 0)} ${st.left_done ? "✓" : ""} | R ${rw}${this.fmtDuration(st.right_reps ?? 0)} ${st.right_done ? "✓" : ""}${noteSuffix}</div>`;
+              }
+              const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
+              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${w}${this.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}${noteSuffix}</div>`;
+            }
             if (ex.laterality === "unilateral") {
               return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${st.left_weight_lb ?? 0}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${st.right_weight_lb ?? 0}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
             }

@@ -84,7 +84,7 @@ TOOLS = [
                 },
                 "equipment_category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES), "description": "Single category fallback if required_equipment_ids and required_equipment are omitted."},
                 "laterality": {"type": "string", "enum": list(LATERALITIES), "description": "'bilateral' or 'unilateral' (logs Left & Right separately)."},
-                "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/pulley), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), or 'bodyweight'."},
+                "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/pulley), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), 'bodyweight', or 'timed' (isometric/duration hold in seconds)."},
                 "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
                 "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
                 "url": {"type": "string", "description": "Optional http(s) reference/form video URL."},

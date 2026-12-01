@@ -27,7 +27,7 @@ def compute_set_volume(load_type, laterality, s):
     - bilateral + per_hand (simultaneous dumbbells): weight * 2 * reps when done.
     - bilateral + total/bodyweight: weight * reps when done.
     """
-    if set_is_warmup(s):
+    if set_is_warmup(s) or load_type == "timed":
         return 0.0
     if laterality == "unilateral":
         vol = 0.0
@@ -48,6 +48,19 @@ def set_is_completed(laterality, s):
     if laterality == "unilateral":
         return bool(s["left_done"] or s["right_done"])
     return bool(s["done"])
+
+
+def set_peak_duration_sec(laterality, s):
+    """Return peak hold duration (in seconds, stored in reps/left_reps/right_reps) for a completed timed set."""
+    best = 0
+    if laterality == "unilateral":
+        if s["left_done"] and s["left_reps"] is not None:
+            best = max(best, int(s["left_reps"] or 0))
+        if s["right_done"] and s["right_reps"] is not None:
+            best = max(best, int(s["right_reps"] or 0))
+    elif s["done"] and s["reps"] is not None:
+        best = max(best, int(s["reps"] or 0))
+    return max(0, best)
 
 
 def set_peak_weight_and_1rm(laterality, s):
@@ -161,6 +174,7 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
             continue
         eid = r["exercise_id"]
         best_w, est_1rm = set_peak_weight_and_1rm(r["laterality"], r)
+        best_dur = set_peak_duration_sec(r["laterality"], r) if r["load_type"] == "timed" else 0
         vol = compute_set_volume(r["load_type"], r["laterality"], r)
         rec = prs.setdefault(
             eid,
@@ -178,6 +192,8 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
                 "best_est_1rm_date": None,
                 "best_set_volume_lb": 0.0,
                 "best_set_volume_date": None,
+                "best_duration_sec": 0,
+                "best_duration_date": None,
                 "total_sets": 0,
             },
         )
@@ -192,6 +208,9 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
         if vol > rec["best_set_volume_lb"]:
             rec["best_set_volume_lb"] = vol
             rec["best_set_volume_date"] = d
+        if best_dur > rec["best_duration_sec"]:
+            rec["best_duration_sec"] = best_dur
+            rec["best_duration_date"] = d
 
     return prs
 
@@ -266,15 +285,18 @@ def compute_exercise_history(gdb, user_id, exercise_id, days=0):
                 "date": r["started_at"][:10],
                 "best_weight_lb": 0.0,
                 "best_est_1rm_lb": 0.0,
+                "best_duration_sec": 0,
                 "total_volume_lb": 0.0,
                 "completed_sets": 0,
             }
             order.append(sid)
         entry = by_sess[sid]
         bw, est = set_peak_weight_and_1rm(ex["laterality"], r)
+        dur = set_peak_duration_sec(ex["laterality"], r) if ex["load_type"] == "timed" else 0
         vol = compute_set_volume(ex["load_type"], ex["laterality"], r)
         entry["best_weight_lb"] = max(entry["best_weight_lb"], bw)
         entry["best_est_1rm_lb"] = max(entry["best_est_1rm_lb"], est)
+        entry["best_duration_sec"] = max(entry["best_duration_sec"], dur)
         entry["total_volume_lb"] = round(entry["total_volume_lb"] + vol, 1)
         entry["completed_sets"] += 1
 

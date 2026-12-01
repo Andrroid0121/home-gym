@@ -600,11 +600,40 @@ textarea {
   align-items: center;
 }
 
+.uni-side.timed-uni-side {
+  grid-template-columns: 32px 0.7fr 0.85fr auto auto;
+}
+
 .bi-main {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
   gap: 8px;
   align-items: center;
+}
+
+.bi-main.timed-main {
+  grid-template-columns: 0.7fr 0.85fr auto auto;
+}
+
+.hold-timer-btn {
+  min-width: 44px;
+  height: 42px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: rgba(96, 165, 250, 0.14);
+  color: #93c5fd;
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hold-timer-btn.running {
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
 }
 
 .ex-note-input,

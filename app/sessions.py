@@ -11,6 +11,7 @@ from app.stats import (
     compute_set_volume,
     set_is_completed,
     set_is_warmup,
+    set_peak_duration_sec,
     set_peak_weight_and_1rm,
 )
 from core.accounts import resolve_target_user
@@ -243,6 +244,7 @@ def finalize_session(gdb, adb, sess_row, notes=None):
         ).fetchall()
         sess_best_w = 0.0
         sess_best_1rm = 0.0
+        sess_best_dur = 0
         for s in s_rows:
             if set_is_warmup(s) or not set_is_completed(se["laterality"], s):
                 continue
@@ -250,9 +252,21 @@ def finalize_session(gdb, adb, sess_row, notes=None):
             bw, est = set_peak_weight_and_1rm(se["laterality"], s)
             sess_best_w = max(sess_best_w, bw)
             sess_best_1rm = max(sess_best_1rm, est)
+            if se["load_type"] == "timed":
+                sess_best_dur = max(sess_best_dur, set_peak_duration_sec(se["laterality"], s))
 
-        if sess_best_w > 0:
-            old = prev_prs.get(se["exercise_id"])
+        old = prev_prs.get(se["exercise_id"])
+        if se["load_type"] == "timed":
+            old_dur = old["best_duration_sec"] if old else 0
+            if sess_best_dur > old_dur:
+                new_prs.append({
+                    "exercise_id": se["exercise_id"],
+                    "exercise_name": se["exercise_name"],
+                    "type": "longest_hold",
+                    "value_sec": sess_best_dur,
+                    "previous_sec": old_dur,
+                })
+        elif sess_best_w > 0:
             old_w = old["max_weight_lb"] if old else 0.0
             old_1rm = old["best_est_1rm_lb"] if old else 0.0
             if sess_best_w > old_w:
@@ -481,8 +495,8 @@ def register_session_routes(app):
             "SELECT COALESCE(MAX(sort_order), -1) FROM session_exercises WHERE session_id=?", (sid,)
         ).fetchone()[0]
         sets_n = max(1, min(20, int(body.get("sets") or 3)))
-        rep_min = max(1, min(300, int(body.get("rep_min") or 8)))
-        rep_max = max(rep_min, min(300, int(body.get("rep_max") or 12)))
+        rep_min = max(1, min(3600, int(body.get("rep_min") or (30 if ex["load_type"] == "timed" else 8))))
+        rep_max = max(rep_min, min(3600, int(body.get("rep_max") or (60 if ex["load_type"] == "timed" else 12))))
         rest_sec = max(0, min(600, int(body.get("rest_sec") or 90)))
         ss = _clean_text(body.get("superset_group"), 4).upper() or None
         se_cur = gdb.execute(

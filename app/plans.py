@@ -135,8 +135,8 @@ def _normalize_day_exercises(gdb, raw_items, d_sets, d_rmin, d_rmax, d_rest, m_s
         if not gdb.execute("SELECT 1 FROM exercises WHERE id=?", (ex_id,)).fetchone():
             raise ValueError(f"Exercise {ex_id} not found.")
         sets = d_sets if m_sets else _clamp_int(item.get("sets"), d_sets, 1, 20)
-        rep_min = d_rmin if m_reps else _clamp_int(item.get("rep_min"), d_rmin, 1, 300)
-        rep_max = d_rmax if m_reps else _clamp_int(item.get("rep_max"), max(rep_min, d_rmax), rep_min, 300)
+        rep_min = d_rmin if m_reps else _clamp_int(item.get("rep_min"), d_rmin, 1, 3600)
+        rep_max = d_rmax if m_reps else _clamp_int(item.get("rep_max"), max(rep_min, d_rmax), rep_min, 3600)
         rest_sec = d_rest if m_rest else _clamp_int(item.get("rest_sec"), d_rest, 0, 600)
         ss = _clean_text(item.get("superset_group"), 4).upper() or None
         notes = _clean_text(item.get("notes"), 240)

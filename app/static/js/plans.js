@@ -82,10 +82,11 @@
         (exs || [])
           .map((e) => {
             const reps = e.rep_min === e.rep_max ? `${e.rep_min}` : `${e.rep_min}-${e.rep_max}`;
+            const unit = e.load_type === "timed" ? "s" : "";
             const ss = e.superset_group ? `<span class="pill blue">${HG.escapeHtml(e.superset_group)}</span>` : "";
             return `<div class="plan-ex-row">
               <span class="plan-ex-name">${ss}<span>${HG.escapeHtml(e.exercise_name)}</span></span>
-              <span class="plan-ex-meta">${e.sets} × ${reps} · ${e.rest_sec}s</span>
+              <span class="plan-ex-meta">${e.sets} × ${reps}${unit} · ${e.rest_sec}s</span>
             </div>`;
           })
           .join("");
@@ -327,8 +328,8 @@
           <div class="grid-3" style="margin-top:6px">
             <label class="field" style="margin:0"><span>Superset</span><input class="it-ss" maxlength="4" placeholder="None / A" value="${HG.escapeHtml(it.superset_group)}"></label>
             <label class="field" style="margin:0"><span>Sets</span><input class="it-sets" type="number" min="1" max="20" value="${mSets ? HG.$("pbDefSets").value : it.sets}" ${mSets ? "disabled" : ""}></label>
-            <label class="field" style="margin:0"><span>Rep Min</span><input class="it-rmin" type="number" min="1" max="300" value="${mReps ? HG.$("pbDefRMin").value : it.rep_min}" ${mReps ? "disabled" : ""}></label>
-            <label class="field" style="margin:0"><span>Rep Max</span><input class="it-rmax" type="number" min="1" max="300" value="${mReps ? HG.$("pbDefRMax").value : it.rep_max}" ${mReps ? "disabled" : ""}></label>
+            <label class="field" style="margin:0"><span>Rep / Sec Min</span><input class="it-rmin" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMin").value : it.rep_min}" ${mReps ? "disabled" : ""}></label>
+            <label class="field" style="margin:0"><span>Rep / Sec Max</span><input class="it-rmax" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMax").value : it.rep_max}" ${mReps ? "disabled" : ""}></label>
             <label class="field" style="margin:0"><span>Rest (s)</span><input class="it-rest" type="number" min="0" max="600" value="${mRest ? HG.$("pbDefRest").value : it.rest_sec}" ${mRest ? "disabled" : ""}></label>
           </div>
         `;

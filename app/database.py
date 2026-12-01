@@ -251,6 +251,27 @@ def _step_8_session_pause(conn):
         conn.execute("ALTER TABLE workout_sessions ADD COLUMN paused_sec INTEGER NOT NULL DEFAULT 0")
 
 
+def _step_9_timed_exercises(conn):
+    # Mark stock Plank as timed and add Wall Sit + Dead Hang on already-seeded DBs
+    # (fresh/v0 DBs get all stock exercises from seed_stock_exercises right after upgrade)
+    existing = conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0]
+    if existing == 0:
+        return
+    conn.execute("UPDATE exercises SET load_type='timed' WHERE name='Plank' COLLATE NOCASE AND is_stock=1")
+    now = now_iso()
+    new_timed = [
+        ("Wall Sit", ["bodyweight"], "bilateral", "timed", ["Quads", "Glutes"], ["Core"], ""),
+        ("Dead Hang", ["bodyweight"], "bilateral", "timed", ["Back"], ["Shoulders", "Core"], ""),
+    ]
+    for name, req_eq, lat, load_type, prim, sec, notes in new_timed:
+        conn.execute(
+            "INSERT OR IGNORE INTO exercises "
+            "(name, equipment_category, required_equipment_json, laterality, load_type, primary_muscles_json, secondary_muscles_json, is_stock, notes, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+            (name, req_eq[0], json.dumps(req_eq), lat, load_type, json.dumps(prim), json.dumps(sec), notes, now),
+        )
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -260,6 +281,7 @@ GYM_STEPS = (
     _step_6_warmup_sets,
     _step_7_plan_days,
     _step_8_session_pause,
+    _step_9_timed_exercises,
 )
 
 # Curated stock exercise library:
@@ -318,7 +340,9 @@ STOCK_EXERCISES = [
     ("Cable Woodchop", ["pulley"], "unilateral", "per_side", ["Core"], ["Shoulders"], ""),
     ("Cable Crunch", ["pulley"], "bilateral", "total", ["Core"], [], ""),
     ("Hanging Leg Raise", ["bodyweight"], "bilateral", "bodyweight", ["Core"], [], ""),
-    ("Plank", ["bodyweight"], "bilateral", "bodyweight", ["Core"], ["Shoulders"], ""),
+    ("Plank", ["bodyweight"], "bilateral", "timed", ["Core"], ["Shoulders"], ""),
+    ("Wall Sit", ["bodyweight"], "bilateral", "timed", ["Quads", "Glutes"], ["Core"], ""),
+    ("Dead Hang", ["bodyweight"], "bilateral", "timed", ["Back"], ["Shoulders", "Core"], ""),
 ]
 
 

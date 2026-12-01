@@ -33,7 +33,7 @@ MUSCLE_GROUPS = (
 )
 
 LATERALITIES = ("bilateral", "unilateral")
-LOAD_TYPES = ("total", "per_hand", "per_side", "bodyweight")
+LOAD_TYPES = ("total", "per_hand", "per_side", "bodyweight", "timed")
 
 
 def _clean_text(v, limit=200):

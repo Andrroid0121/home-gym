@@ -515,6 +515,7 @@
               <option value="per_hand" ${existing?.load_type === "per_hand" ? "selected" : ""}>Per Hand (2 DBs = x2 vol)</option>
               <option value="per_side" ${existing?.load_type === "per_side" ? "selected" : ""}>Per Side (L+R vol)</option>
               <option value="bodyweight" ${existing?.load_type === "bodyweight" ? "selected" : ""}>Bodyweight (+lb)</option>
+              <option value="timed" ${existing?.load_type === "timed" ? "selected" : ""}>Timed / Hold (sec)</option>
             </select>
           </label>
         </div>
