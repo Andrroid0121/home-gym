@@ -1274,10 +1274,12 @@
       ${exHtml}
       <div class="ok" id="savePlanOk" style="margin-bottom:8px"></div>
       <div style="display:flex;flex-direction:column;gap:8px">
+        <button type="button" class="btn blue full" id="recapShareBtn">Share Summary Image</button>
         ${fin.exercises && fin.exercises.length ? '<button type="button" class="btn full" id="saveAsPlanBtn">Save as Plan</button>' : ""}
         <button type="button" class="btn primary full" id="doneSummaryBtn">Done</button>
       </div>`
     );
+    HG.$("recapShareBtn").addEventListener("click", (e) => HG.shareSessionImage(fin, prs, e.currentTarget));
     const savePlanBtn = HG.$("saveAsPlanBtn");
     if (savePlanBtn) {
       savePlanBtn.addEventListener("click", async () => {

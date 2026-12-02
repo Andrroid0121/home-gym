@@ -522,6 +522,7 @@
         `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <span class="muted small">${HG.escapeHtml(s.started_at.replace("T", " "))} · ${HG.fmtDuration(s.duration_sec)} · ${totalSets} set${totalSets === 1 ? "" : "s"} · ${HG.fmtVolume(s.total_volume_lb)}</span>
           <div style="display:flex;gap:6px">
+            <button type="button" class="btn blue small-btn" id="histShareBtn">Share</button>
             <button type="button" class="btn small-btn" id="editSessBtn">Edit</button>
             ${s.exercises && s.exercises.length ? '<button type="button" class="btn small-btn" id="histSavePlanBtn">Save as Plan</button>' : ""}
           </div>
@@ -530,6 +531,7 @@
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
         ${exHtml}`
       );
+      HG.$("histShareBtn").addEventListener("click", (e) => HG.shareSessionImage(s, [], e.currentTarget));
       HG.$("editSessBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true));
       const spBtn = HG.$("histSavePlanBtn");
       if (spBtn) {
