@@ -448,7 +448,7 @@
             : "";
         row.innerHTML = `<div class="info">
           <strong>${HG.escapeHtml(s.title)}</strong>
-          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${HG.fmtVolume(s.total_volume_lb)} · ${s.exercise_count} ex${coachTag}</span>
+          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${s.set_count ?? 0} set${s.set_count === 1 ? "" : "s"} · ${HG.fmtVolume(s.total_volume_lb)} · ${s.exercise_count} ex${coachTag}</span>
         </div>`;
         const acts = document.createElement("div");
         acts.className = "actions";
@@ -509,11 +509,18 @@
 
     if (!editMode) {
       const exHtml = HG.renderSessionExercisesHtml(s);
+      const totalSets = (s.exercises || []).reduce(
+        (acc, ex) =>
+          acc +
+          (ex.sets || []).filter((st) => (ex.laterality === "unilateral" ? st.left_done || st.right_done : st.done))
+            .length,
+        0
+      );
 
       HG.openModal(
         s.title,
         `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <span class="muted small">${HG.escapeHtml(s.started_at.replace("T", " "))} · ${HG.fmtDuration(s.duration_sec)} · ${HG.fmtVolume(s.total_volume_lb)}</span>
+          <span class="muted small">${HG.escapeHtml(s.started_at.replace("T", " "))} · ${HG.fmtDuration(s.duration_sec)} · ${totalSets} set${totalSets === 1 ? "" : "s"} · ${HG.fmtVolume(s.total_volume_lb)}</span>
           <div style="display:flex;gap:6px">
             <button type="button" class="btn small-btn" id="editSessBtn">Edit</button>
             ${s.exercises && s.exercises.length ? '<button type="button" class="btn small-btn" id="histSavePlanBtn">Save as Plan</button>' : ""}

@@ -792,6 +792,12 @@ def register_session_routes(app):
             ex_count = gdb.execute(
                 "SELECT COUNT(*) FROM session_exercises WHERE session_id=?", (r["id"],)
             ).fetchone()[0]
+            set_count = gdb.execute(
+                "SELECT COUNT(*) FROM session_sets ss "
+                "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+                "WHERE se.session_id=? AND (ss.done=1 OR ss.left_done=1 OR ss.right_done=1)",
+                (r["id"],),
+            ).fetchone()[0]
             out.append({
                 "id": r["id"],
                 "title": r["title"],
@@ -800,6 +806,7 @@ def register_session_routes(app):
                 "duration_sec": r["duration_sec"],
                 "total_volume_lb": r["total_volume_lb"],
                 "exercise_count": ex_count,
+                "set_count": set_count,
                 "logged_by_user_id": r["logged_by_user_id"],
                 "logged_by_name": names.get(r["logged_by_user_id"], ""),
                 "notes": r["notes"],
