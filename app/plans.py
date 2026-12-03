@@ -176,21 +176,47 @@ def hydrate_plan(gdb, plan_row, *, user_id=None):
             "exercises": exercises,
         })
 
-    # Compute next_day_id for multi-day rotation if user_id is known
+    # Compute next_day_id for multi-day rotation if user_id is known.
+    # Matches direct sessions of this plan, sessions of its source template / copies,
+    # and sessions of deleted copies via "<Plan Name> — <Day Name>" title matching.
     next_day_id = None
     if user_id is not None and len(days) > 1 and days[0]["id"] is not None:
-        last_sess = gdb.execute(
-            "SELECT plan_day_id FROM workout_sessions "
-            "WHERE user_id = ? AND plan_id = ? AND ended_at IS NOT NULL AND plan_day_id IS NOT NULL "
-            "ORDER BY started_at DESC, id DESC LIMIT 1",
-            (user_id, plan_row["id"]),
-        ).fetchone()
         day_ids = [d["id"] for d in days]
-        if last_sess and last_sess["plan_day_id"] in day_ids:
-            idx = day_ids.index(last_sess["plan_day_id"])
-            next_day_id = day_ids[(idx + 1) % len(day_ids)]
-        else:
-            next_day_id = day_ids[0]
+        related_plan_ids = {plan_row["id"]}
+        if plan_row["source_plan_id"]:
+            related_plan_ids.add(plan_row["source_plan_id"])
+        for c in gdb.execute(
+            "SELECT id FROM workout_plans WHERE source_plan_id = ?", (plan_row["id"],)
+        ).fetchall():
+            related_plan_ids.add(c["id"])
+
+        title_to_idx = {f"{plan_row['name']} — {d['name']}".lower(): i for i, d in enumerate(days)}
+        name_to_idx = {d["name"].lower(): i for i, d in enumerate(days)}
+
+        id_ph = ",".join("?" for _ in related_plan_ids)
+        title_ph = ",".join("?" for _ in title_to_idx)
+        last_sess = gdb.execute(
+            f"SELECT ws.plan_id, ws.plan_day_id, ws.title, pd.name AS day_name, pd.sort_order AS day_order "
+            f"FROM workout_sessions ws "
+            f"LEFT JOIN plan_days pd ON pd.id = ws.plan_day_id "
+            f"WHERE ws.user_id = ? AND ws.ended_at IS NOT NULL "
+            f"AND (ws.plan_id IN ({id_ph}) OR LOWER(ws.title) IN ({title_ph})) "
+            f"ORDER BY ws.started_at DESC, ws.id DESC LIMIT 1",
+            [user_id, *related_plan_ids, *title_to_idx.keys()],
+        ).fetchone()
+
+        matched_idx = None
+        if last_sess:
+            if last_sess["plan_day_id"] in day_ids:
+                matched_idx = day_ids.index(last_sess["plan_day_id"])
+            elif last_sess["title"] and last_sess["title"].lower() in title_to_idx:
+                matched_idx = title_to_idx[last_sess["title"].lower()]
+            elif last_sess["day_name"] and last_sess["day_name"].lower() in name_to_idx:
+                matched_idx = name_to_idx[last_sess["day_name"].lower()]
+            elif last_sess["day_order"] is not None and 0 <= int(last_sess["day_order"]) < len(days):
+                matched_idx = int(last_sess["day_order"])
+
+        next_day_id = day_ids[(matched_idx + 1) % len(days)] if matched_idx is not None else day_ids[0]
 
     return {
         "id": plan_row["id"],

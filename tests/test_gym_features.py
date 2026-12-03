@@ -981,3 +981,31 @@ def test_active_plan_selection_override_and_clear(app_ctx):
     resp2 = member.get("/api/plans").get_json()
     assert resp2["active_plan_id"] is None
     assert resp2["suggested"] is not None
+
+    # Copying a multi-day Gym Plan, completing Day 1, deleting the copy, and reactivating
+    # the Gym Plan preserves rotation and suggests Day 2 instead of resetting to Day 1.
+    gym_ppl = admin.post(
+        "/api/plans",
+        json={
+            "name": "Gym Split",
+            "is_template": True,
+            "days": [
+                {"name": "Push", "exercises": [{"exercise_id": bench_id, "sets": 3}]},
+                {"name": "Legs", "exercises": [{"exercise_id": squat_id, "sets": 3}]},
+            ],
+        },
+    ).get_json()
+    my_copy = member.post(f"/api/plans/{gym_ppl['id']}/download").get_json()
+    member.put("/api/plans/active", json={"plan_id": my_copy["id"]})
+    s_d1 = member.post(
+        "/api/sessions/start", json={"plan_id": my_copy["id"], "day_id": my_copy["days"][0]["id"]}
+    ).get_json()
+    member.post(f"/api/sessions/{s_d1['id']}/end", json={})
+
+    # Delete personal copy and set original Gym Plan as active
+    assert member.delete(f"/api/plans/{my_copy['id']}").status_code == 204
+    member.put("/api/plans/active", json={"plan_id": gym_ppl["id"]})
+    after = member.get("/api/plans").get_json()
+    assert after["active_plan_id"] == gym_ppl["id"]
+    assert after["suggested"]["plan_id"] == gym_ppl["id"]
+    assert after["suggested"]["day_name"] == "Legs"
