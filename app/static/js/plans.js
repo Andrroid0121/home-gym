@@ -95,9 +95,9 @@
         ? planDays
             .map(
               (d, idx) => `<div class="plan-day-block">
-                <div class="plan-day-label">
+                <div class="plan-day-label" style="flex-wrap:wrap;gap:6px">
                   <strong>Day ${idx + 1}: ${HG.escapeHtml(d.name)}</strong>
-                  <span class="muted small">${(d.exercises || []).length} ex</span>
+                  <span class="muted small">${HG.fmtPlanMeta((d.exercises || []).length, d.total_sets ?? 0, d.est_minutes ?? 0)}</span>
                 </div>
                 <div class="plan-ex-list">${renderExRows(d.exercises)}</div>
               </div>`
@@ -107,7 +107,10 @@
 
       const countPill = isMultiDay
         ? `${planDays.length} days`
-        : `${(p.exercises || []).length} exercise${(p.exercises || []).length === 1 ? "" : "s"}`;
+        : (p.est_minutes ? `Est. ${p.est_minutes}m` : `${(p.exercises || []).length} ex`);
+      const subtitleHtml = isMultiDay
+        ? (p.est_minutes ? `<div class="muted small" style="margin-top:2px">${planDays.length} days · Avg Est. ${p.est_minutes}m / session</div>` : "")
+        : `<div class="muted small" style="margin-top:2px">${HG.fmtPlanMeta((p.exercises || []).length, p.total_sets ?? 0, p.est_minutes ?? 0)}</div>`;
 
       card.innerHTML = `
         <button type="button" class="section-toggle collapsed plan-card-toggle" aria-expanded="false" style="width:100%;font-size:0.98rem">
@@ -115,6 +118,7 @@
           <span style="flex:1;min-width:0">${HG.escapeHtml(p.name)}</span>
           <span class="pill muted-pill" style="flex-shrink:0">${countPill}</span>
         </button>
+        ${subtitleHtml}
         <div class="actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
         <div class="plan-card-body" hidden>
           ${p.description ? `<p class="plan-card-desc" style="margin:10px 0 6px">${HG.escapeHtml(p.description)}</p>` : ""}

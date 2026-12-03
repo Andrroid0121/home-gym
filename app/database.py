@@ -135,6 +135,12 @@ CREATE TABLE IF NOT EXISTS session_sets (
     FOREIGN KEY (session_exercise_id) REFERENCES session_exercises(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id INTEGER PRIMARY KEY,
+    active_plan_id INTEGER,
+    FOREIGN KEY (active_plan_id) REFERENCES workout_plans(id) ON DELETE SET NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON workout_sessions(user_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_session_ex_session ON session_exercises(session_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_session_sets_ex ON session_sets(session_exercise_id, set_number);
@@ -272,6 +278,18 @@ def _step_9_timed_exercises(conn):
         )
 
 
+def _step_10_user_preferences(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            user_id INTEGER PRIMARY KEY,
+            active_plan_id INTEGER,
+            FOREIGN KEY (active_plan_id) REFERENCES workout_plans(id) ON DELETE SET NULL
+        )
+        """
+    )
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -282,6 +300,7 @@ GYM_STEPS = (
     _step_7_plan_days,
     _step_8_session_pause,
     _step_9_timed_exercises,
+    _step_10_user_preferences,
 )
 
 # Curated stock exercise library:

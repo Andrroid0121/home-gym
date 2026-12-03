@@ -72,6 +72,15 @@ window.HG = {
     return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} lb`;
   },
 
+  fmtPlanMeta(exCount, totalSets, estMinutes) {
+    const parts = [
+      `${exCount} exercise${exCount === 1 ? "" : "s"}`,
+      `${totalSets} set${totalSets === 1 ? "" : "s"}`,
+    ];
+    if (estMinutes > 0) parts.push(`Est. ${estMinutes}m`);
+    return parts.join(" · ");
+  },
+
   fmtSize(bytes) {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

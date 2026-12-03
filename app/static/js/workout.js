@@ -338,6 +338,13 @@
     const myPlans = plansData.my_plans || [];
     const library = plansData.library || [];
     const suggested = plansData.suggested || null;
+    const activePlanId = plansData.active_plan_id ?? null;
+
+    const toggleActivePlan = async (planId) => {
+      const nextId = activePlanId === planId ? null : planId;
+      await HG.api("api/plans/active", { method: "PUT", body: { plan_id: nextId } });
+      await renderStartView(root);
+    };
 
     const renderExRowsHtml = (exList) =>
       (exList || [])
@@ -352,17 +359,21 @@
         })
         .join("");
 
+    const isSuggestedActive = Boolean(suggested && activePlanId != null && suggested.plan_id === activePlanId);
     const suggestedHtml = suggested
       ? `<div class="card" style="border-color:rgba(34,197,94,0.45)">
-          <div class="muted small" style="margin-bottom:6px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Suggested Next Session</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <span class="muted small" style="font-weight:600;text-transform:uppercase;letter-spacing:0.04em">${isSuggestedActive ? "Active Plan · Up Next" : "Suggested Next Session"}</span>
+            ${suggested.day_name ? `<span class="pill muted-pill">${HG.escapeHtml(suggested.plan_name)}</span>` : ""}
+          </div>
           <div class="plan-card" style="margin:0;border-color:rgba(34,197,94,0.35)">
             <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
               <div style="min-width:0;flex:1">
-                <button type="button" class="section-toggle collapsed" id="suggestedExToggle" aria-expanded="false" style="font-size:0.98rem;padding:2px 0">
+                <button type="button" class="section-toggle collapsed" id="suggestedExToggle" aria-expanded="false" style="font-size:1.12rem;padding:2px 0">
                   <span class="caret">▾</span>
-                  <span style="min-width:0">${HG.escapeHtml(suggested.day_name ? `${suggested.plan_name} — ${suggested.day_name}` : suggested.plan_name)}</span>
+                  <span style="min-width:0">${HG.escapeHtml(suggested.day_name || suggested.plan_name)}</span>
                 </button>
-                <div class="muted small" style="margin-top:2px">${HG.escapeHtml(suggested.reason)} · ${(suggested.exercises || []).length} exercise${(suggested.exercises || []).length === 1 ? "" : "s"}</div>
+                <div class="muted small" style="margin-top:3px">${HG.fmtPlanMeta((suggested.exercises || []).length, suggested.total_sets ?? 0, suggested.est_minutes ?? 0)}</div>
               </div>
               <button type="button" class="btn primary start-btn" id="startSuggestedBtn">Start</button>
             </div>
@@ -457,36 +468,55 @@
 
     const buildStartPlanCard = (p) => {
       const card = document.createElement("div");
+      const isActive = activePlanId != null && p.id === activePlanId;
       card.className = "plan-card";
+      if (isActive) card.style.borderColor = "rgba(34, 197, 94, 0.55)";
       const planDays = (p.days && p.days.length) ? p.days : [{ id: null, name: "Day 1", exercises: p.exercises || [] }];
+      const activeBtnHtml = `<button type="button" class="btn ${isActive ? "blue" : ""} small-btn active-plan-btn" title="${isActive ? "Clear active plan" : "Set as active plan"}">${isActive ? "Active ✓" : "Set Active"}</button>`;
 
       if (planDays.length === 1) {
-        const exList = planDays[0].exercises || [];
+        const d0 = planDays[0];
+        const exList = d0.exercises || [];
         const exRowsHtml = renderExRowsHtml(exList);
-        const hasDetails = Boolean(p.description || exList.length);
+        const metaText = HG.fmtPlanMeta(exList.length, d0.total_sets ?? p.total_sets ?? 0, d0.est_minutes ?? p.est_minutes ?? 0);
         card.innerHTML = `
           <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
-            ${hasDetails
-              ? `<button type="button" class="section-toggle collapsed plan-ex-toggle" aria-expanded="false" style="font-size:0.96rem">
-                  <span class="caret">▾</span>
-                  <span style="min-width:0">${HG.escapeHtml(p.name)}</span>
-                  <span class="pill muted-pill" style="flex-shrink:0">${exList.length} ex</span>
-                </button>`
-              : `<strong style="flex:1;min-width:0">${HG.escapeHtml(p.name)}</strong>`}
-            <button type="button" class="btn primary start-btn">Start</button>
+            <div style="min-width:0;flex:1">
+              <button type="button" class="section-toggle collapsed plan-ex-toggle" aria-expanded="false" style="font-size:0.96rem;padding:2px 0;width:100%">
+                <span class="caret">▾</span>
+                <span style="min-width:0">${HG.escapeHtml(p.name)}</span>
+              </button>
+              <div class="muted small" style="margin-top:2px">${metaText}</div>
+            </div>
+            <div class="plan-card-acts">
+              ${activeBtnHtml}
+            </div>
           </div>
-          ${hasDetails ? `<div class="plan-ex-list" hidden>${p.description ? `<p class="plan-card-desc" style="margin:0 0 8px">${HG.escapeHtml(p.description)}</p>` : ""}${exRowsHtml}</div>` : ""}
+          <div class="plan-card-body" hidden>
+            ${p.description ? `<p class="plan-card-desc" style="margin:8px 0 0">${HG.escapeHtml(p.description)}</p>` : ""}
+            <div class="plan-days-start-list">
+              <div class="plan-day-start-row">
+                <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
+                  <div style="min-width:0;flex:1">
+                    <strong style="font-size:0.94rem">Workout</strong>
+                    <div class="muted small" style="margin-top:2px">${metaText}</div>
+                  </div>
+                  <button type="button" class="btn primary start-btn">Start</button>
+                </div>
+                ${exList.length ? `<div class="plan-ex-list">${exRowsHtml}</div>` : ""}
+              </div>
+            </div>
+          </div>
         `;
         const tog = card.querySelector(".plan-ex-toggle");
-        const listEl = card.querySelector(".plan-ex-list");
-        if (tog && listEl) {
-          tog.addEventListener("click", () => {
-            const open = listEl.hidden;
-            listEl.hidden = !open;
-            tog.classList.toggle("collapsed", !open);
-            tog.setAttribute("aria-expanded", String(open));
-          });
-        }
+        const bodyEl = card.querySelector(".plan-card-body");
+        tog.addEventListener("click", () => {
+          const open = bodyEl.hidden;
+          bodyEl.hidden = !open;
+          tog.classList.toggle("collapsed", !open);
+          tog.setAttribute("aria-expanded", String(open));
+        });
+        card.querySelector(".active-plan-btn").addEventListener("click", () => toggleActivePlan(p.id));
         card.querySelector(".start-btn").addEventListener("click", async () => {
           await HG.api("api/sessions/start", { method: "POST", body: { plan_id: p.id, day_id: planDays[0].id } });
           await renderWorkoutView();
@@ -495,17 +525,28 @@
       }
 
       // Multi-day plan card: collapsed by default (tap title row to expand days & description)
+      const multiMeta = p.est_minutes
+        ? `${planDays.length} days · Avg Est. ${p.est_minutes}m`
+        : `${planDays.length} days`;
       card.innerHTML = `
-        <button type="button" class="section-toggle collapsed plan-card-toggle" aria-expanded="false" style="width:100%;font-size:0.96rem">
-          <span class="caret">▾</span>
-          <span style="flex:1;min-width:0">${HG.escapeHtml(p.name)}</span>
-          <span class="pill muted-pill" style="flex-shrink:0">${planDays.length} days</span>
-        </button>
+        <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
+          <div style="min-width:0;flex:1">
+            <button type="button" class="section-toggle collapsed plan-card-toggle" aria-expanded="false" style="font-size:0.96rem;padding:2px 0;width:100%">
+              <span class="caret">▾</span>
+              <span style="min-width:0">${HG.escapeHtml(p.name)}</span>
+            </button>
+            <div class="muted small" style="margin-top:2px">${multiMeta}</div>
+          </div>
+          <div class="plan-card-acts">
+            ${activeBtnHtml}
+          </div>
+        </div>
         <div class="plan-card-body" hidden>
-          ${p.description ? `<button type="button" class="section-toggle collapsed plan-desc-toggle" aria-expanded="false" style="font-size:0.8rem;font-weight:600;color:var(--muted);margin-top:6px;padding:2px 0"><span class="caret">▾</span><span>Description</span></button><p class="plan-card-desc plan-desc-body" hidden>${HG.escapeHtml(p.description)}</p>` : ""}
+          ${p.description ? `<p class="plan-card-desc" style="margin:8px 0 0">${HG.escapeHtml(p.description)}</p>` : ""}
           <div class="plan-days-start-list"></div>
         </div>
       `;
+      card.querySelector(".active-plan-btn").addEventListener("click", () => toggleActivePlan(p.id));
       const planTog = card.querySelector(".plan-card-toggle");
       const planBody = card.querySelector(".plan-card-body");
       planTog.addEventListener("click", () => {
@@ -514,30 +555,27 @@
         planTog.classList.toggle("collapsed", !open);
         planTog.setAttribute("aria-expanded", String(open));
       });
-      const descTog = card.querySelector(".plan-desc-toggle");
-      const descBody = card.querySelector(".plan-desc-body");
-      if (descTog && descBody) {
-        descTog.addEventListener("click", () => {
-          const open = descBody.hidden;
-          descBody.hidden = !open;
-          descTog.classList.toggle("collapsed", !open);
-          descTog.setAttribute("aria-expanded", String(open));
-        });
-      }
       const daysWrap = card.querySelector(".plan-days-start-list");
       planDays.forEach((d, idx) => {
         const exList = d.exercises || [];
         const isUpNext = p.next_day_id != null && p.next_day_id === d.id;
         const dRow = document.createElement("div");
         dRow.className = "plan-day-start-row" + (isUpNext ? " up-next" : "");
+        const dayMeta = HG.fmtPlanMeta(exList.length, d.total_sets ?? 0, d.est_minutes ?? 0);
         dRow.innerHTML = `
           <div class="plan-card-head" style="flex-wrap:nowrap;align-items:center">
             <div style="min-width:0;flex:1">
-              <div class="plan-card-title">
-                <strong style="font-size:0.94rem">Day ${idx + 1}: ${HG.escapeHtml(d.name)}</strong>
-                ${isUpNext ? '<span class="pill">Up Next</span>' : ""}
-              </div>
-              ${exList.length ? `<button type="button" class="section-toggle collapsed plan-ex-toggle" aria-expanded="false" style="font-size:0.8rem;font-weight:600;color:var(--muted);margin-top:2px;padding:2px 0"><span class="caret">▾</span><span>Show exercises (${exList.length})</span></button>` : ""}
+              ${exList.length
+                ? `<button type="button" class="section-toggle collapsed plan-ex-toggle" aria-expanded="false" style="font-size:0.94rem;padding:2px 0;width:100%">
+                    <span class="caret">▾</span>
+                    <span style="min-width:0">Day ${idx + 1}: ${HG.escapeHtml(d.name)}</span>
+                    ${isUpNext ? '<span class="pill" style="flex-shrink:0">Up Next</span>' : ""}
+                  </button>`
+                : `<div class="plan-card-title">
+                    <strong style="font-size:0.94rem">Day ${idx + 1}: ${HG.escapeHtml(d.name)}</strong>
+                    ${isUpNext ? '<span class="pill">Up Next</span>' : ""}
+                  </div>`}
+              <div class="muted small" style="margin-top:2px">${dayMeta}</div>
             </div>
             <button type="button" class="btn primary start-btn">Start</button>
           </div>
@@ -551,9 +589,6 @@
             listEl.hidden = !open;
             tog.classList.toggle("collapsed", !open);
             tog.setAttribute("aria-expanded", String(open));
-            tog.querySelector("span:last-child").textContent = open
-              ? `Hide exercises (${exList.length})`
-              : `Show exercises (${exList.length})`;
           });
         }
         dRow.querySelector(".start-btn").addEventListener("click", async () => {

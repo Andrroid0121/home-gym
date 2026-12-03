@@ -443,7 +443,9 @@ textarea {
 .btn.danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
 .btn.full { width: 100%; }
 .btn.small-btn { padding: 6px 10px; font-size: 0.8rem; }
-.btn.start-btn { min-width: 72px; height: 34px; padding: 0 12px; font-size: 0.84rem; flex-shrink: 0; }
+.btn.start-btn { min-width: 86px; height: 34px; padding: 0 12px; font-size: 0.84rem; flex-shrink: 0; }
+.btn.active-plan-btn { min-width: 86px; height: 30px; padding: 0 10px; font-size: 0.78rem; flex-shrink: 0; }
+.plan-card-acts { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; align-items: stretch; }
 .btn.gym-add-btn { min-width: 138px; height: 34px; padding: 0 12px; font-size: 0.82rem; white-space: nowrap; flex-shrink: 0; }
 .list-item.start-row { flex-wrap: nowrap; }
 .list-item.start-row input { flex: 1; min-width: 0; }
@@ -981,17 +983,22 @@ code {
 .plan-days-start-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 0;
+  margin-top: 10px;
 }
 .plan-day-start-row {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 10px 0;
+}
+.plan-day-start-row:last-child {
+  padding-bottom: 2px;
 }
 .plan-day-start-row.up-next {
-  border-color: rgba(34, 197, 94, 0.55);
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
 }
 
 .plan-ex-list {

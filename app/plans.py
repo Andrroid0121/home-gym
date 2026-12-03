@@ -45,6 +45,88 @@ def _ex_row_dict(r):
     }
 
 
+def _estimate_day_stats(exercises, *, gdb=None, user_id=None, plan_id=None, day_id=None):
+    """Estimate total sets and workout duration (in minutes) for a list of plan exercises.
+
+    Uses a superset-, unilateral-, and timed-aware formula, calibrated with the user's
+    actual past session durations for that plan/day when available.
+    """
+    total_sets = sum(max(0, int(e.get("sets") or 0)) for e in exercises)
+    if not exercises:
+        return {"total_sets": 0, "est_minutes": 0}
+
+    # Group exercises by superset_group while preserving standalone exercises individually
+    groups = []
+    ss_map = {}
+    for e in exercises:
+        ss = (e.get("superset_group") or "").strip().upper()
+        if ss:
+            if ss not in ss_map:
+                grp = []
+                ss_map[ss] = grp
+                groups.append((True, grp))
+            ss_map[ss].append(e)
+        else:
+            groups.append((False, [e]))
+
+    formula_sec = 0.0
+    for is_ss, grp in groups:
+        work_total = 0.0
+        for e in grp:
+            sets = max(1, int(e.get("sets") or 3))
+            rmin = int(e.get("rep_min") or 8)
+            rmax = int(e.get("rep_max") or rmin)
+            avg_r = (rmin + rmax) / 2.0
+            is_uni = e.get("laterality") == "unilateral"
+            if e.get("load_type") == "timed":
+                set_work = max(10.0, avg_r * (2.0 if is_uni else 1.0) + (10.0 if is_uni else 0.0))
+            else:
+                set_work = max(15.0, avg_r * 3.5 * (1.85 if is_uni else 1.0))
+            work_total += sets * set_work
+
+        if is_ss and len(grp) > 1:
+            rounds = max(max(1, int(e.get("sets") or 3)) for e in grp)
+            rest_sec = max(int(e.get("rest_sec") or 90) for e in grp)
+            rest_total = max(0, rounds - 1) * rest_sec + rounds * (len(grp) - 1) * 15
+            setup_total = sum(75 if e.get("equipment_category") in ("barbell", "pulley") else 45 for e in grp)
+        else:
+            e = grp[0]
+            sets = max(1, int(e.get("sets") or 3))
+            rest_sec = int(e.get("rest_sec") or 90)
+            rest_total = max(0, sets - 1) * rest_sec
+            setup_total = 90 if e.get("equipment_category") in ("barbell", "pulley") else 60
+
+        formula_sec += work_total + rest_total + setup_total
+
+    est_sec = formula_sec
+
+    # Calibrate with user's actual historical durations for this plan/day (ignoring <3m test runs)
+    if gdb is not None and user_id is not None and plan_id is not None:
+        if day_id is not None:
+            hist = gdb.execute(
+                "SELECT duration_sec FROM workout_sessions "
+                "WHERE user_id=? AND plan_id=? AND plan_day_id=? AND ended_at IS NOT NULL AND duration_sec >= 180 "
+                "ORDER BY started_at DESC LIMIT 5",
+                (user_id, plan_id, day_id),
+            ).fetchall()
+        else:
+            hist = gdb.execute(
+                "SELECT duration_sec FROM workout_sessions "
+                "WHERE user_id=? AND plan_id=? AND ended_at IS NOT NULL AND duration_sec >= 180 "
+                "ORDER BY started_at DESC LIMIT 5",
+                (user_id, plan_id),
+            ).fetchall()
+        if hist:
+            avg_hist = sum(int(r["duration_sec"]) for r in hist) / len(hist)
+            est_sec = avg_hist if len(hist) >= 2 else (avg_hist * 0.7 + formula_sec * 0.3)
+
+    if est_sec < 900:
+        est_min = max(1, int(round(est_sec / 60.0)))
+    else:
+        est_min = max(5, int(round(est_sec / 300.0) * 5))
+    return {"total_sets": total_sets, "est_minutes": est_min}
+
+
 def hydrate_plan(gdb, plan_row, *, user_id=None):
     day_rows = gdb.execute(
         "SELECT * FROM plan_days WHERE plan_id = ? ORDER BY sort_order ASC, id ASC",
@@ -70,17 +152,27 @@ def hydrate_plan(gdb, plan_row, *, user_id=None):
             # Attach any legacy NULL day_id exercises to the first day
             if not days and None in by_day:
                 d_exs = d_exs + by_day[None]
+            stats = _estimate_day_stats(
+                d_exs, gdb=gdb, user_id=user_id, plan_id=plan_row["id"], day_id=d["id"]
+            )
             days.append({
                 "id": d["id"],
                 "name": d["name"],
                 "sort_order": d["sort_order"],
+                "total_sets": stats["total_sets"],
+                "est_minutes": stats["est_minutes"],
                 "exercises": d_exs,
             })
     else:
+        stats = _estimate_day_stats(
+            exercises, gdb=gdb, user_id=user_id, plan_id=plan_row["id"], day_id=None
+        )
         days.append({
             "id": None,
             "name": "Day 1",
             "sort_order": 0,
+            "total_sets": stats["total_sets"],
+            "est_minutes": stats["est_minutes"],
             "exercises": exercises,
         })
 
@@ -116,6 +208,10 @@ def hydrate_plan(gdb, plan_row, *, user_id=None):
         "match_rest": bool(plan_row["match_rest"]),
         "created_at": plan_row["created_at"],
         "updated_at": plan_row["updated_at"],
+        "total_sets": sum(d["total_sets"] for d in days),
+        "est_minutes": days[0]["est_minutes"] if len(days) == 1 else (
+            round(sum(d["est_minutes"] for d in days) / len(days)) if days else 0
+        ),
         "days": days,
         "next_day_id": next_day_id,
         "exercises": exercises,
@@ -365,39 +461,77 @@ def delete_plan_record(gdb, plan_id, *, actor_is_admin, target_user_id):
     return {"deleted": True, "plan_id": plan_id}
 
 
-def _suggest_next_workout(gdb, user_id, my_plans, library):
-    """Pick the best next workout session for `user_id` based on their recent plan rotation."""
+def _get_active_plan_id(gdb, user_id):
+    row = gdb.execute(
+        "SELECT active_plan_id FROM user_preferences WHERE user_id=?", (user_id,)
+    ).fetchone()
+    return row["active_plan_id"] if (row and row["active_plan_id"] is not None) else None
+
+
+def _set_active_plan_id(gdb, user_id, plan_id):
+    if plan_id is None:
+        gdb.execute(
+            "INSERT INTO user_preferences (user_id, active_plan_id) VALUES (?, NULL) "
+            "ON CONFLICT(user_id) DO UPDATE SET active_plan_id=NULL",
+            (user_id,),
+        )
+        gdb.commit()
+        return None
+    try:
+        pid = int(plan_id)
+    except (TypeError, ValueError):
+        raise ValueError("Invalid plan_id.") from None
+    plan = gdb.execute("SELECT id, owner_user_id, is_template FROM workout_plans WHERE id=?", (pid,)).fetchone()
+    if not plan:
+        raise LookupError("Plan not found.")
+    if not plan["is_template"] and plan["owner_user_id"] != user_id:
+        raise PermissionError("Not allowed to activate this plan.")
+    gdb.execute(
+        "INSERT INTO user_preferences (user_id, active_plan_id) VALUES (?, ?) "
+        "ON CONFLICT(user_id) DO UPDATE SET active_plan_id=excluded.active_plan_id",
+        (user_id, pid),
+    )
+    gdb.commit()
+    return pid
+
+
+def _suggest_next_workout(gdb, user_id, my_plans, library, *, active_plan_id=None):
+    """Pick the best next workout session for `user_id` based on their active plan or recent rotation."""
     all_plans = list(my_plans) + list(library)
     if not all_plans:
         return None
     by_id = {p["id"]: p for p in all_plans}
 
-    last = gdb.execute(
-        "SELECT plan_id, plan_day_id, title, started_at FROM workout_sessions "
-        "WHERE user_id = ? AND ended_at IS NOT NULL AND plan_id IS NOT NULL "
-        "ORDER BY started_at DESC, id DESC LIMIT 1",
-        (user_id,),
-    ).fetchone()
-
     chosen_plan = None
     reason = ""
-    if last and last["plan_id"] in by_id:
-        p = by_id[last["plan_id"]]
-        if len(p["days"]) > 1:
-            chosen_plan = p
-            last_day = next((d for d in p["days"] if d["id"] == last["plan_day_id"]), None)
-            reason = f"Next after {last_day['name']}" if last_day else "Next in rotation"
-        elif my_plans and p["id"] in [mp["id"] for mp in my_plans] and len(my_plans) > 1:
-            ids = [mp["id"] for mp in my_plans]
-            chosen_plan = my_plans[(ids.index(p["id"]) + 1) % len(my_plans)]
-            reason = f"Next after {p['name']}"
-        else:
-            chosen_plan = p
-            reason = "Ready to run again"
+    if active_plan_id is not None and active_plan_id in by_id:
+        chosen_plan = by_id[active_plan_id]
+        reason = "Active plan"
+    else:
+        last = gdb.execute(
+            "SELECT plan_id, plan_day_id, title, started_at FROM workout_sessions "
+            "WHERE user_id = ? AND ended_at IS NOT NULL AND plan_id IS NOT NULL "
+            "ORDER BY started_at DESC, id DESC LIMIT 1",
+            (user_id,),
+        ).fetchone()
 
-    if not chosen_plan:
-        chosen_plan = my_plans[0] if my_plans else library[0]
-        reason = "Start your plan"
+        if last and last["plan_id"] in by_id:
+            p = by_id[last["plan_id"]]
+            if len(p["days"]) > 1:
+                chosen_plan = p
+                last_day = next((d for d in p["days"] if d["id"] == last["plan_day_id"]), None)
+                reason = f"Next after {last_day['name']}" if last_day else "Next in rotation"
+            elif my_plans and p["id"] in [mp["id"] for mp in my_plans] and len(my_plans) > 1:
+                ids = [mp["id"] for mp in my_plans]
+                chosen_plan = my_plans[(ids.index(p["id"]) + 1) % len(my_plans)]
+                reason = f"Next after {p['name']}"
+            else:
+                chosen_plan = p
+                reason = "Ready to run again"
+
+        if not chosen_plan:
+            chosen_plan = my_plans[0] if my_plans else library[0]
+            reason = "Start your plan"
 
     days = chosen_plan["days"] or []
     target_day = None
@@ -413,6 +547,8 @@ def _suggest_next_workout(gdb, user_id, my_plans, library):
         "day_id": target_day["id"] if target_day else None,
         "day_name": target_day["name"] if (target_day and len(days) > 1) else None,
         "reason": reason,
+        "total_sets": target_day["total_sets"] if target_day else chosen_plan["total_sets"],
+        "est_minutes": target_day["est_minutes"] if target_day else chosen_plan["est_minutes"],
         "exercises": target_day["exercises"] if target_day else chosen_plan["exercises"],
     }
 
@@ -433,11 +569,31 @@ def register_plan_routes(app):
         ).fetchall()
         my_plans = [hydrate_plan(gdb, r, user_id=target_id) for r in my_rows]
         library = [hydrate_plan(gdb, r, user_id=target_id) for r in lib_rows]
+        raw_active_id = _get_active_plan_id(gdb, target_id)
+        valid_ids = {p["id"] for p in my_plans} | {p["id"] for p in library}
+        active_plan_id = raw_active_id if raw_active_id in valid_ids else None
         return jsonify(
             my_plans=my_plans,
             library=library,
-            suggested=_suggest_next_workout(gdb, target_id, my_plans, library),
+            active_plan_id=active_plan_id,
+            suggested=_suggest_next_workout(gdb, target_id, my_plans, library, active_plan_id=active_plan_id),
         )
+
+    @app.put("/api/plans/active")
+    def set_active_plan():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        try:
+            pid = _set_active_plan_id(get_gdb(), target_id, body.get("plan_id"))
+            return jsonify(active_plan_id=pid)
+        except LookupError as e:
+            return jsonify(error=str(e)), 404
+        except PermissionError as e:
+            return jsonify(error=str(e)), 403
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
 
     @app.post("/api/plans")
     def create_plan():

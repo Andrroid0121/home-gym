@@ -686,7 +686,7 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     gc2 = sqlite3.connect(data_dir / "gym.db")
     assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
     assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
-    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 10
     gc2.close()
 
 
@@ -823,6 +823,10 @@ def test_multi_day_plans_rotation_copy_and_mcp(app_ctx):
     assert plans_resp["suggested"]["plan_id"] == copied["id"]
     assert plans_resp["suggested"]["day_id"] == d2["id"]
     assert plans_resp["suggested"]["day_name"] == "Pull"
+    assert plans_resp["suggested"]["total_sets"] == 3
+    assert plans_resp["suggested"]["est_minutes"] >= 1
+    assert my_ppl["total_sets"] == 10
+    assert all(d["est_minutes"] >= 1 and d["total_sets"] >= 3 for d in my_ppl["days"])
 
     # Create a multi-day plan via MCP using exercise_name
     admin_tok = admin.post("/api/account/mcp/tokens", json={"label": "Claude"}).get_json()["secret"]
@@ -937,3 +941,43 @@ def test_timed_exercises_hold_prs_and_retroactive_edit(app_ctx):
     hist = member.get(f"/api/stats/exercise/{wall_sit['id']}").get_json()
     assert hist["load_type"] == "timed"
     assert hist["points"][0]["best_duration_sec"] == 75
+
+
+def test_active_plan_selection_override_and_clear(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+    squat_id = next(e for e in exs if e["name"] == "Barbell Back Squat")["id"]
+
+    p1 = member.post(
+        "/api/plans",
+        json={"name": "Bench Plan", "exercises": [{"exercise_id": bench_id, "sets": 3}]},
+    ).get_json()
+    p2 = member.post(
+        "/api/plans",
+        json={"name": "Squat Plan", "exercises": [{"exercise_id": squat_id, "sets": 3}]},
+    ).get_json()
+
+    # Initially no active plan
+    resp0 = member.get("/api/plans").get_json()
+    assert resp0["active_plan_id"] is None
+
+    # Set p1 as active -> suggested locks to p1 even after completing a session of p2
+    set_res = member.put("/api/plans/active", json={"plan_id": p1["id"]})
+    assert set_res.status_code == 200
+    assert set_res.get_json()["active_plan_id"] == p1["id"]
+
+    sess = member.post("/api/sessions/start", json={"plan_id": p2["id"]}).get_json()
+    member.post(f"/api/sessions/{sess['id']}/end", json={})
+
+    resp1 = member.get("/api/plans").get_json()
+    assert resp1["active_plan_id"] == p1["id"]
+    assert resp1["suggested"]["plan_id"] == p1["id"]
+
+    # Clearing active plan falls back to existing rotation logic
+    clr_res = member.put("/api/plans/active", json={"plan_id": None})
+    assert clr_res.status_code == 200
+    assert clr_res.get_json()["active_plan_id"] is None
+    resp2 = member.get("/api/plans").get_json()
+    assert resp2["active_plan_id"] is None
+    assert resp2["suggested"] is not None
