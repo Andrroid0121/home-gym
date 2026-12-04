@@ -463,7 +463,7 @@
         delBtn.className = "btn danger small-btn";
         delBtn.textContent = "Delete";
         delBtn.addEventListener("click", async () => {
-          if (!confirm(`Delete session "${s.title}"?`)) return;
+          if (!(await HG.confirmDialog(`Delete session "${s.title}"?`, { title: "Delete Session", confirmLabel: "Delete", danger: true }))) return;
           await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
           await renderStatsView();
         });
@@ -536,7 +536,7 @@
       const spBtn = HG.$("histSavePlanBtn");
       if (spBtn) {
         spBtn.addEventListener("click", async () => {
-          const name = prompt("Plan name:", s.title || "Saved Workout");
+          const name = await HG.promptDialog("Plan name", { title: "Save as Plan", defaultValue: s.title || "Saved Workout", confirmLabel: "Save Plan", maxLength: 100 });
           if (!name || !name.trim()) return;
           spBtn.disabled = true;
           try {

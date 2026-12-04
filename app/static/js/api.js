@@ -89,7 +89,10 @@ window.HG = {
   },
 
   syncBodyScrollLock() {
-    const anyOpen = !this.$("appModal").hidden || !this.$("settingsModal").hidden;
+    const anyOpen =
+      !this.$("appModal").hidden ||
+      !this.$("settingsModal").hidden ||
+      Boolean(document.querySelector(".dialog-backdrop"));
     document.body.classList.toggle("modal-open", anyOpen);
   },
 
@@ -102,356 +105,95 @@ window.HG = {
     this.syncBodyScrollLock();
   },
 
-  renderSessionExercisesHtml(session) {
-    return (session.exercises || [])
-      .map((ex) => {
-        const isTimed = ex.load_type === "timed";
-        const barW = ex.bar_weight_lb || 0;
-        const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
-        const setsHtml = (ex.sets || [])
-          .map((st) => {
-            const wTag = st.is_warmup ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "";
-            const noteSuffix = st.notes ? ` — <em>${this.escapeHtml(st.notes)}</em>` : "";
-            if (isTimed) {
-              if (ex.laterality === "unilateral") {
-                const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
-                const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
-                return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${lw}${this.fmtDuration(st.left_reps ?? 0)} ${st.left_done ? "✓" : ""} | R ${rw}${this.fmtDuration(st.right_reps ?? 0)} ${st.right_done ? "✓" : ""}${noteSuffix}</div>`;
-              }
-              const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
-              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${w}${this.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}${noteSuffix}</div>`;
-            }
-            if (ex.laterality === "unilateral") {
-              const lw = effW(st.left_weight_lb, st.left_done);
-              const rw = effW(st.right_weight_lb, st.right_done);
-              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
-            }
-            const w = effW(st.weight_lb, st.done);
-            return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
-          })
-          .join("");
-        const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:6px">Note: ${this.escapeHtml(ex.notes)}</div>` : "";
-        return `<div class="panel"><h3>${this.escapeHtml(ex.exercise_name)}</h3>${exNote}${setsHtml}</div>`;
-      })
-      .join("");
-  },
-
-  async shareSessionImage(session, prs = [], btn = null) {
-    const prevLabel = btn ? btn.textContent : "";
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Generating...";
-    }
-    try {
-      const W = 760;
-      const PAD = 32;
-      const INNER = W - PAD * 2;
-      const SCALE = 2;
-      const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-
-      const measureCanvas = document.createElement("canvas");
-      const mctx = measureCanvas.getContext("2d");
-
-      const wrapText = (ctx, text, maxW, font) => {
-        ctx.font = font;
-        const words = String(text || "").split(/\s+/).filter(Boolean);
-        if (!words.length) return [];
-        const lines = [];
-        let cur = words[0];
-        for (let i = 1; i < words.length; i++) {
-          const test = cur + " " + words[i];
-          if (ctx.measureText(test).width <= maxW) {
-            cur = test;
-          } else {
-            lines.push(cur);
-            cur = words[i];
-          }
-        }
-        lines.push(cur);
-        return lines;
-      };
-
-      const roundRect = (ctx, x, y, w, h, r) => {
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.arcTo(x + w, y, x + w, y + h, r);
-        ctx.arcTo(x + w, y + h, x, y + h, r);
-        ctx.arcTo(x, y + h, x, y, r);
-        ctx.arcTo(x, y, x + w, y, r);
-        ctx.closePath();
-      };
-
-      const totalSets = (session.exercises || []).reduce(
-        (acc, ex) =>
-          acc +
-          (ex.sets || []).filter((st) => (ex.laterality === "unilateral" ? st.left_done || st.right_done : st.done))
-            .length,
-        0
-      );
-
-      const titleLines = wrapText(mctx, session.title || "Workout", INNER, `700 28px ${FONT}`);
-      const notesLines = session.notes ? wrapText(mctx, session.notes, INNER - 28, `400 15px ${FONT}`) : [];
-
-      const prRows = (prs || []).map((p) => {
-        const val =
-          p.type === "longest_hold"
-            ? `Longest Hold: ${this.fmtDuration(p.value_sec)}`
-            : `${p.type === "max_weight" ? "Max Weight" : "Est. 1RM"}: ${p.value_lb} lb`;
-        return { name: p.exercise_name, val };
-      });
-
-      const exCards = (session.exercises || []).map((ex) => {
-        const isTimed = ex.load_type === "timed";
-        const barW = ex.bar_weight_lb || 0;
-        const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
-        const nameLines = wrapText(mctx, ex.exercise_name, INNER - 32, `700 18px ${FONT}`);
-        const exNoteLines = ex.notes ? wrapText(mctx, `Note: ${ex.notes}`, INNER - 32, `400 14px ${FONT}`) : [];
-        const setLines = (ex.sets || []).flatMap((st) => {
-          const wPrefix = st.is_warmup ? "[Warm-up] " : "";
-          const noteSuffix = st.notes ? ` — ${st.notes}` : "";
-          let txt = "";
-          if (isTimed) {
-            if (ex.laterality === "unilateral") {
-              const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
-              const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
-              txt = `${wPrefix}Set ${st.set_number}: L ${lw}${this.fmtDuration(st.left_reps ?? 0)} ${st.left_done ? "✓" : ""} | R ${rw}${this.fmtDuration(st.right_reps ?? 0)} ${st.right_done ? "✓" : ""}${noteSuffix}`;
-            } else {
-              const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
-              txt = `${wPrefix}Set ${st.set_number}: ${w}${this.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}${noteSuffix}`;
-            }
-          } else if (ex.laterality === "unilateral") {
-            const volStr = st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`;
-            const lw = effW(st.left_weight_lb, st.left_done);
-            const rw = effW(st.right_weight_lb, st.right_done);
-            txt = `${wPrefix}Set ${st.set_number}: L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${volStr}${noteSuffix}`;
-          } else {
-            const volStr = st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`;
-            const w = effW(st.weight_lb, st.done);
-            txt = `${wPrefix}Set ${st.set_number}: ${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${volStr}${noteSuffix}`;
-          }
-          return wrapText(mctx, txt, INNER - 32, `400 15px ${FONT}`);
-        });
-        const cardH =
-          16 +
-          nameLines.length * 24 +
-          (exNoteLines.length ? 4 + exNoteLines.length * 20 : 0) +
-          (setLines.length ? 8 + setLines.length * 22 : 0) +
-          16;
-        return { nameLines, exNoteLines, setLines, cardH };
-      });
-
-      // Compute total height
-      let totalH = PAD + 26 + 10 + titleLines.length * 34 + 18 + 76 + 18;
-      if (notesLines.length) totalH += 24 + notesLines.length * 21 + 14;
-      if (prRows.length) totalH += 44 + prRows.length * 28 + 14;
-      for (const c of exCards) totalH += c.cardH + 12;
-      totalH += 34 + PAD;
-
-      const canvas = document.createElement("canvas");
-      canvas.width = W * SCALE;
-      canvas.height = Math.ceil(totalH * SCALE);
-      const ctx = canvas.getContext("2d");
-      ctx.scale(SCALE, SCALE);
-
-      // Background
-      ctx.fillStyle = "#111317";
-      ctx.fillRect(0, 0, W, totalH);
-
-      // Top green accent bar
-      ctx.fillStyle = "#22c55e";
-      ctx.fillRect(0, 0, W, 6);
-
-      let y = PAD + 6;
-
-      // Brand & date header
-      ctx.font = `700 14px ${FONT}`;
-      ctx.fillStyle = "#22c55e";
-      ctx.fillText("HOME GYM", PAD, y + 14);
-      const dateStr = String(session.started_at || "").replace("T", " ").slice(0, 16);
-      ctx.font = `500 14px ${FONT}`;
-      ctx.fillStyle = "#98a4b8";
-      ctx.textAlign = "right";
-      ctx.fillText(dateStr, W - PAD, y + 14);
-      ctx.textAlign = "left";
-      y += 30;
-
-      // Title
-      ctx.font = `700 28px ${FONT}`;
-      ctx.fillStyle = "#eef2f7";
-      for (const line of titleLines) {
-        ctx.fillText(line, PAD, y + 26);
-        y += 34;
-      }
-      y += 14;
-
-      // KPI cards (Duration, Sets, Total Volume)
-      const kpis = [
-        { label: "DURATION", val: this.fmtDuration(session.duration_sec) },
-        { label: "SETS", val: `${totalSets}` },
-        { label: "VOLUME", val: this.fmtVolume(session.total_volume_lb) },
-      ];
-      const gap = 12;
-      const kpiW = (INNER - gap * 2) / 3;
-      kpis.forEach((k, idx) => {
-        const kx = PAD + idx * (kpiW + gap);
-        roundRect(ctx, kx, y, kpiW, 74, 10);
-        ctx.fillStyle = "#191d24";
-        ctx.fill();
-        ctx.strokeStyle = "#2e3644";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        ctx.font = `700 11px ${FONT}`;
-        ctx.fillStyle = "#98a4b8";
-        ctx.fillText(k.label, kx + 14, y + 24);
-        ctx.font = `700 22px ${FONT}`;
-        ctx.fillStyle = "#eef2f7";
-        ctx.fillText(k.val, kx + 14, y + 54);
-      });
-      y += 90;
-
-      // Session notes
-      if (notesLines.length) {
-        const nh = 24 + notesLines.length * 21;
-        roundRect(ctx, PAD, y, INNER, nh, 10);
-        ctx.fillStyle = "#191d24";
-        ctx.fill();
-        ctx.strokeStyle = "#2e3644";
-        ctx.stroke();
-        ctx.font = `400 15px ${FONT}`;
-        ctx.fillStyle = "#cbd5e1";
-        let ny = y + 24;
-        for (const line of notesLines) {
-          ctx.fillText(line, PAD + 14, ny);
-          ny += 21;
-        }
-        y += nh + 14;
-      }
-
-      // PRs box
-      if (prRows.length) {
-        const prH = 42 + prRows.length * 28;
-        roundRect(ctx, PAD, y, INNER, prH, 10);
-        ctx.fillStyle = "rgba(34, 197, 94, 0.1)";
-        ctx.fill();
-        ctx.strokeStyle = "#22c55e";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.font = `700 16px ${FONT}`;
-        ctx.fillStyle = "#4ade80";
-        ctx.fillText("New Personal Records", PAD + 16, y + 26);
-
-        let py = y + 52;
-        for (const pr of prRows) {
-          ctx.font = `600 15px ${FONT}`;
-          ctx.fillStyle = "#eef2f7";
-          ctx.fillText(pr.name, PAD + 16, py);
-          ctx.font = `700 14px ${FONT}`;
-          ctx.fillStyle = "#4ade80";
-          ctx.textAlign = "right";
-          ctx.fillText(pr.val, W - PAD - 16, py);
-          ctx.textAlign = "left";
-          py += 28;
-        }
-        y += prH + 14;
-      }
-
-      // Exercise cards
-      for (const c of exCards) {
-        roundRect(ctx, PAD, y, INNER, c.cardH, 10);
-        ctx.fillStyle = "#191d24";
-        ctx.fill();
-        ctx.strokeStyle = "#2e3644";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        let cy = y + 28;
-        ctx.font = `700 18px ${FONT}`;
-        ctx.fillStyle = "#eef2f7";
-        for (const line of c.nameLines) {
-          ctx.fillText(line, PAD + 16, cy);
-          cy += 24;
-        }
-        if (c.exNoteLines.length) {
-          cy += 2;
-          ctx.font = `400 14px ${FONT}`;
-          ctx.fillStyle = "#98a4b8";
-          for (const line of c.exNoteLines) {
-            ctx.fillText(line, PAD + 16, cy);
-            cy += 20;
-          }
-        }
-        if (c.setLines.length) {
-          cy += 6;
-          ctx.font = `400 15px ${FONT}`;
-          ctx.fillStyle = "#cbd5e1";
-          for (const line of c.setLines) {
-            ctx.fillText(line, PAD + 16, cy);
-            cy += 22;
-          }
-        }
-        y += c.cardH + 12;
-      }
-
-      // Footer
-      ctx.font = `500 13px ${FONT}`;
-      ctx.fillStyle = "#64748b";
-      ctx.textAlign = "center";
-      ctx.fillText("Logged with Home Gym", W / 2, totalH - PAD + 6);
-      ctx.textAlign = "left";
-
-      // Build PNG File synchronously so navigator.share() preserves mobile user-gesture activation
-      const dataUrl = canvas.toDataURL("image/png");
-      const b64 = dataUrl.split(",")[1];
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const blob = new Blob([bytes], { type: "image/png" });
-
-      const safeTitle = String(session.title || "workout")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 40) || "workout";
-      const fileDate = String(session.started_at || "").slice(0, 10) || "summary";
-      const fileName = `${safeTitle}-${fileDate}.png`;
-      const file = new File([blob], fileName, { type: "image/png" });
-
-      if (typeof navigator.share === "function" && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-        try {
-          await navigator.share({ files: [file], title: session.title || "Workout Summary" });
-          return;
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-        }
-      }
-
-      // Fallback: download PNG directly
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      if (btn) {
-        btn.textContent = "Saved PNG ✓";
-        setTimeout(() => { btn.textContent = prevLabel; }, 1800);
-      }
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        if (btn.textContent === "Generating...") btn.textContent = prevLabel;
-      }
-    }
-  },
-
   closeModal() {
     this.$("appModal").hidden = true;
     this.$("appModalBody").innerHTML = "";
     this.syncBodyScrollLock();
+  },
+
+  /** Styled dark-theme confirmation dialog (stacks cleanly over any open modal). */
+  confirmDialog(message, { title = "Confirm", confirmLabel = "Confirm", cancelLabel = "Cancel", danger = false } = {}) {
+    return new Promise((resolve) => {
+      const backdrop = document.createElement("div");
+      backdrop.className = "modal-backdrop dialog-backdrop";
+      backdrop.style.zIndex = "70";
+      backdrop.innerHTML = `
+        <div class="modal" role="alertdialog" aria-modal="true" style="max-width:420px">
+          <div class="modal-head">
+            <h2>${this.escapeHtml(title)}</h2>
+            <button type="button" class="icon-btn dlg-close" aria-label="Close">✕</button>
+          </div>
+          <div class="modal-body">
+            <p style="margin:0 0 16px">${this.escapeHtml(message)}</p>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn dlg-cancel">${this.escapeHtml(cancelLabel)}</button>
+              <button type="button" class="btn ${danger ? "danger" : "primary"} dlg-ok">${this.escapeHtml(confirmLabel)}</button>
+            </div>
+          </div>
+        </div>
+      `;
+      const finish = (val) => {
+        backdrop.remove();
+        this.syncBodyScrollLock();
+        resolve(val);
+      };
+      backdrop.querySelector(".dlg-close").addEventListener("click", () => finish(false));
+      backdrop.querySelector(".dlg-cancel").addEventListener("click", () => finish(false));
+      backdrop.querySelector(".dlg-ok").addEventListener("click", () => finish(true));
+      backdrop.addEventListener("click", (e) => { if (e.target === backdrop) finish(false); });
+      document.body.appendChild(backdrop);
+      this.syncBodyScrollLock();
+      backdrop.querySelector(".dlg-ok").focus();
+    });
+  },
+
+  /** Styled dark-theme input dialog (stacks cleanly over any open modal). */
+  promptDialog(message, { title = "Enter Value", defaultValue = "", placeholder = "", confirmLabel = "Save", cancelLabel = "Cancel", multiline = false, maxLength = 200 } = {}) {
+    return new Promise((resolve) => {
+      const backdrop = document.createElement("div");
+      backdrop.className = "modal-backdrop dialog-backdrop";
+      backdrop.style.zIndex = "70";
+      const fieldHtml = multiline
+        ? `<textarea class="dlg-inp" rows="3" maxlength="${maxLength}" placeholder="${this.escapeHtml(placeholder)}">${this.escapeHtml(defaultValue)}</textarea>`
+        : `<input class="dlg-inp" maxlength="${maxLength}" placeholder="${this.escapeHtml(placeholder)}" value="${this.escapeHtml(defaultValue)}">`;
+      backdrop.innerHTML = `
+        <div class="modal" role="dialog" aria-modal="true" style="max-width:440px">
+          <div class="modal-head">
+            <h2>${this.escapeHtml(title)}</h2>
+            <button type="button" class="icon-btn dlg-close" aria-label="Close">✕</button>
+          </div>
+          <div class="modal-body">
+            <form class="dlg-form">
+              <label class="field">
+                <span>${this.escapeHtml(message)}</span>
+                ${fieldHtml}
+              </label>
+              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+                <button type="button" class="btn dlg-cancel">${this.escapeHtml(cancelLabel)}</button>
+                <button type="submit" class="btn primary dlg-ok">${this.escapeHtml(confirmLabel)}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+      const inp = backdrop.querySelector(".dlg-inp");
+      const finish = (val) => {
+        backdrop.remove();
+        this.syncBodyScrollLock();
+        resolve(val);
+      };
+      backdrop.querySelector(".dlg-close").addEventListener("click", () => finish(null));
+      backdrop.querySelector(".dlg-cancel").addEventListener("click", () => finish(null));
+      backdrop.addEventListener("click", (e) => { if (e.target === backdrop) finish(null); });
+      backdrop.querySelector(".dlg-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        finish(inp.value);
+      });
+      document.body.appendChild(backdrop);
+      this.syncBodyScrollLock();
+      inp.focus();
+      if (!multiline && inp.select) inp.select();
+    });
   },
 
   async ensureExercises(force = false) {
@@ -471,236 +213,6 @@ window.HG = {
       this.equipmentCache = [];
     }
     return this.equipmentCache;
-  },
-
-  getAvailableBarbells() {
-    return (this.equipmentCache || [])
-      .filter((e) => e.category === "barbell" && e.available !== false)
-      .map((e) => ({
-        id: e.id,
-        name: e.name,
-        weight: Math.max(0, Number(e.config?.bar_weight) || 45),
-      }));
-  },
-
-  getPlateInventoryList() {
-    const mergedPairs = {};
-    for (const pe of (this.equipmentCache || []).filter((e) => e.category === "plates")) {
-      for (const [w, cnt] of Object.entries(pe.config?.pairs || {})) {
-        const n = parseInt(cnt, 10) || 0;
-        if (n > 0) mergedPairs[w] = (mergedPairs[w] || 0) + n;
-      }
-    }
-    const pairs = Object.keys(mergedPairs).length
-      ? mergedPairs
-      : { "45": 4, "25": 2, "10": 4, "5": 2, "2.5": 2 };
-    return Object.entries(pairs)
-      .map(([w, max]) => ({ w: parseFloat(w), max: Math.max(1, parseInt(max, 10) || 1) }))
-      .filter((p) => !Number.isNaN(p.w) && p.w > 0)
-      .sort((a, b) => b.w - a.w);
-  },
-
-  computePlateBreakdown(targetWeight, barWeight, platePairs, twoSides) {
-    const target = Number(targetWeight) || 0;
-    const bar = twoSides ? (Number(barWeight) || 0) : 0;
-    const loadNeeded = target - bar;
-    if (loadNeeded <= 0) {
-      return { perSide: [], remainder: 0, bar, loaded: bar };
-    }
-    let rem = twoSides ? loadNeeded / 2 : loadNeeded;
-    const available = Object.entries(platePairs || {})
-      .map(([w, pairs]) => ({ w: parseFloat(w), count: twoSides ? parseInt(pairs, 10) : parseInt(pairs, 10) * 2 }))
-      .filter((p) => !Number.isNaN(p.w) && p.w > 0 && !Number.isNaN(p.count) && p.count > 0)
-      .sort((a, b) => b.w - a.w);
-    const used = [];
-    for (const p of available) {
-      let left = p.count;
-      while (left > 0 && rem + 1e-6 >= p.w) {
-        used.push(p.w);
-        rem = Math.round((rem - p.w) * 100) / 100;
-        left -= 1;
-      }
-    }
-    const perSideSum = used.reduce((a, b) => a + b, 0);
-    const loaded = bar + (twoSides ? perSideSum * 2 : perSideSum);
-    return { perSide: used, remainder: Math.max(0, Math.round(rem * (twoSides ? 2 : 1) * 100) / 100), bar, loaded };
-  },
-
-  /**
-   * Attach interactive bottom-aligned plate picker (+ multi-barbell selector when 2+ barbells exist)
-   * to a set row container. 1 tap = 1 physical plate.
-   */
-  attachPlatePicker({
-    container,
-    input,
-    barChipEl,
-    totalTagEl,
-    isBarbell,
-    getBarWeight,
-    onBarWeightChange,
-    onChange,
-  }) {
-    const baseInv = this.getPlateInventoryList();
-    const inv = baseInv.map((p) => ({ w: p.w, max: p.max * 2 }));
-    const pairMap = Object.fromEntries(baseInv.map((p) => [String(p.w), p.max]));
-    const counts = Object.fromEntries(inv.map((p) => [p.w, 0]));
-    const barbells = isBarbell ? this.getAvailableBarbells() : [];
-    const hasMultiBar = isBarbell && barbells.length > 1;
-
-    const getCurBar = () => (isBarbell ? Number(getBarWeight() || 0) : 0);
-    const fromPlates = (raw) => {
-      const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
-      return Math.round((getCurBar() + p) * 10) / 10;
-    };
-
-    const syncTotalLabel = () => {
-      const bw = getCurBar();
-      if (barChipEl && isBarbell) {
-        barChipEl.textContent = `${bw}+`;
-        barChipEl.title = `${bw} lb barbell`;
-      }
-      if (totalTagEl && isBarbell) {
-        totalTagEl.textContent = `Total: ${fromPlates(input.value)} lb`;
-      }
-      const barSpan = picker.querySelector(".bar-icon-val");
-      if (barSpan && isBarbell) barSpan.textContent = hasMultiBar ? `${bw} ▾` : `${bw}`;
-    };
-
-    const syncCountsFromTotal = (totalW) => {
-      const bw = getCurBar();
-      for (const p of inv) counts[p.w] = 0;
-      const platesOnly = Math.max(0, Math.round((totalW - bw) * 10) / 10);
-      if (platesOnly <= 0) return;
-      if (isBarbell) {
-        const sym = this.computePlateBreakdown(totalW, bw, pairMap, true);
-        if (sym.remainder === 0) {
-          for (const w of sym.perSide) {
-            if (counts[w] !== undefined) counts[w] += 2;
-          }
-          return;
-        }
-      }
-      const single = this.computePlateBreakdown(platesOnly, 0, pairMap, false);
-      for (const w of single.perSide) {
-        if (counts[w] !== undefined) counts[w] += 1;
-      }
-    };
-
-    const picker = document.createElement("div");
-    picker.className = "plate-picker";
-    const barSvg = `<svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true" style="display:block"><rect x="1" y="5.5" width="24" height="3" rx="1" fill="currentColor" opacity="0.85"/><rect x="4" y="2" width="2.5" height="10" rx="1" fill="currentColor"/><rect x="19.5" y="2" width="2.5" height="10" rx="1" fill="currentColor"/></svg>`;
-    const pinSvg = `<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" style="display:block"><circle cx="7" cy="3" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="5" width="2" height="8" rx="1" fill="currentColor"/><rect x="2" y="13" width="10" height="2" rx="1" fill="currentColor"/></svg>`;
-    const plateSizePx = (w) => (w >= 45 ? 36 : w >= 35 ? 34 : w >= 25 ? 32 : w >= 10 ? 30 : 28);
-    const initBar = getCurBar();
-
-    picker.innerHTML = `
-      <div class="bar-btn-wrap" style="position:relative">
-        <button type="button" class="bar-icon-btn" ${!hasMultiBar ? 'tabindex="-1" style="cursor:default"' : ""} title="${isBarbell ? (hasMultiBar ? "Select barbell" : `Barbell (${initBar} lb)`) : "Pulley pin"}">
-          ${isBarbell ? `${barSvg}<span class="bar-icon-val">${hasMultiBar ? `${initBar} ▾` : `${initBar}`}</span>` : `${pinSvg}<span>Pin</span>`}
-        </button>
-        ${hasMultiBar ? `<div class="bar-menu" hidden>
-          ${barbells.map((b) => `<button type="button" class="bar-menu-item" data-bw="${b.weight}">${this.escapeHtml(b.name)} <span class="muted">(${b.weight} lb)</span></button>`).join("")}
-        </div>` : ""}
-      </div>
-      <div class="plate-strip">
-      ${inv
-        .map(
-          (p) => `<div class="plate-pick-item" data-w="${p.w}" style="--p-size:${plateSizePx(p.w)}px">
-            <button type="button" class="plate-pick-btn" data-w="${p.w}" title="Add one ${p.w} lb plate">
-              <span>${p.w}</span>
-              <span class="plate-cnt" hidden></span>
-            </button>
-            <button type="button" class="plate-sub-btn" data-w="${p.w}" title="Remove one ${p.w} lb plate" hidden>−</button>
-          </div>`
-        )
-        .join("")}
-      </div>
-    `;
-
-    const renderPickerState = () => {
-      picker.querySelectorAll(".plate-pick-item").forEach((item) => {
-        const w = parseFloat(item.dataset.w);
-        const c = counts[w] || 0;
-        const btn = item.querySelector(".plate-pick-btn");
-        const badge = item.querySelector(".plate-cnt");
-        const sub = item.querySelector(".plate-sub-btn");
-        btn.classList.toggle("active", c > 0);
-        if (c > 0) {
-          badge.textContent = `×${c}`;
-          badge.hidden = false;
-          sub.hidden = false;
-        } else {
-          badge.hidden = true;
-          sub.hidden = true;
-        }
-      });
-    };
-
-    const applyCountsToInput = () => {
-      let totalPlates = 0;
-      for (const p of inv) totalPlates += p.w * (counts[p.w] || 0);
-      totalPlates = Math.round(totalPlates * 10) / 10;
-      input.value = totalPlates > 0 ? String(totalPlates) : "";
-      syncTotalLabel();
-      renderPickerState();
-      if (onChange) onChange();
-    };
-
-    const barBtn = picker.querySelector(".bar-icon-btn");
-    const barMenu = picker.querySelector(".bar-menu");
-    if (hasMultiBar && barMenu) {
-      barBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        barMenu.hidden = !barMenu.hidden;
-      });
-      barMenu.querySelectorAll(".bar-menu-item[data-bw]").forEach((opt) => {
-        opt.addEventListener("click", () => {
-          const newW = parseFloat(opt.dataset.bw);
-          barMenu.hidden = true;
-          if (!Number.isNaN(newW) && onBarWeightChange) {
-            onBarWeightChange(newW);
-          }
-          syncTotalLabel();
-          if (onChange) onChange();
-        });
-      });
-      document.addEventListener("click", (ev) => {
-        if (!picker.contains(ev.target)) barMenu.hidden = true;
-      });
-    }
-
-    picker.querySelectorAll(".plate-pick-btn").forEach((btn) => {
-      const w = parseFloat(btn.dataset.w);
-      const max = inv.find((p) => p.w === w)?.max || 8;
-      btn.addEventListener("click", () => {
-        if ((counts[w] || 0) < max) {
-          counts[w] = (counts[w] || 0) + 1;
-          applyCountsToInput();
-        }
-      });
-    });
-
-    picker.querySelectorAll(".plate-sub-btn").forEach((sub) => {
-      const w = parseFloat(sub.dataset.w);
-      sub.addEventListener("click", () => {
-        if ((counts[w] || 0) > 0) {
-          counts[w] -= 1;
-          applyCountsToInput();
-        }
-      });
-    });
-
-    input.addEventListener("input", () => {
-      syncTotalLabel();
-      syncCountsFromTotal(isBarbell ? fromPlates(input.value) : (Number(input.value) || 0));
-      renderPickerState();
-    });
-
-    syncCountsFromTotal(isBarbell ? fromPlates(input.value) : (Number(input.value) || 0));
-    syncTotalLabel();
-    renderPickerState();
-    container.appendChild(picker);
-    return { syncTotalLabel };
   },
 
   fmtEquipCat(c) {

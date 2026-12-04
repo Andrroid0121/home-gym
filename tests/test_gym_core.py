@@ -1,0 +1,172 @@
+import re
+from tests.conftest import setup_admin_and_member
+
+
+def test_equipment_and_exercise_library_filtering(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+
+    # Stock exercises are seeded automatically (include_unavailable=1 shows all)
+    all_ex = member.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    assert len(all_ex) >= 40
+    db_bench = next(e for e in all_ex if e["name"] == "Dumbbell Bench Press")
+    assert db_bench["laterality"] == "bilateral"
+    assert db_bench["load_type"] == "per_hand"
+
+    chop = next(e for e in all_ex if e["name"] == "Cable Woodchop")
+    assert chop["laterality"] == "unilateral"
+    assert chop["load_type"] == "per_side"
+
+    # Member cannot add equipment
+    assert member.post("/api/admin/equipment", json={"name": "DBs", "category": "dumbbells"}).status_code == 403
+
+    # By default, /api/exercises only shows exercises matching available gym equipment (bodyweight initially)
+    avail_before = member.get("/api/exercises").get_json()["exercises"]
+    assert all(e["equipment_category"] == "bodyweight" for e in avail_before)
+
+    # Member cannot create an exercise for equipment not in the gym
+    r_bad_ex = member.post(
+        "/api/exercises",
+        json={
+            "name": "Kettlebell Snatch",
+            "equipment_category": "kettlebells",
+            "laterality": "unilateral",
+            "load_type": "per_side",
+            "primary_muscles": ["Shoulders"],
+        },
+    )
+    assert r_bad_ex.status_code == 400
+
+    # Admin adds dumbbells & cable machine
+    r1 = admin.post(
+        "/api/admin/equipment",
+        json={
+            "name": "Hex Dumbbells",
+            "category": "dumbbells",
+            "config": {"weights": [5, 10, 15, 20, 25, 30, 40, 50], "pair": True},
+        },
+    )
+    assert r1.status_code == 201
+    assert "5-50 lb" in r1.get_json()["summary"]
+
+    r2 = admin.post(
+        "/api/admin/equipment",
+        json={
+            "name": "Cable Pulley",
+            "category": "pulley",
+            "config": {"plate_loaded": True, "ratio": "1:1"},
+        },
+    )
+    assert r2.status_code == 201
+
+    avail_after = member.get("/api/exercises").get_json()["exercises"]
+    cats = {e["equipment_category"] for e in avail_after}
+    assert {"bodyweight", "dumbbells", "pulley"}.issubset(cats)
+    assert "barbell" not in cats
+
+    # Multi-equipment check: adding barbell + plates unlocks Barbell Deadlift, but NOT Barbell Bench Press (needs bench + rack)
+    admin.post("/api/admin/equipment", json={"name": "Olympic Bar", "category": "barbell", "config": {"bar_weight": 45}})
+    admin.post("/api/admin/equipment", json={"name": "Bumper Plates", "category": "plates", "config": {"pairs": {"45": 2}}})
+    names_bp = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
+    assert "Barbell Deadlift" in names_bp
+    assert "Barbell Bench Press" not in names_bp
+    assert "Barbell Back Squat" not in names_bp
+
+    admin.post("/api/admin/equipment", json={"name": "Power Rack", "category": "rack"})
+    names_bpr = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
+    assert "Barbell Back Squat" in names_bpr
+    assert "Barbell Bench Press" not in names_bpr
+
+    admin.post("/api/admin/equipment", json={"name": "Adjustable Bench", "category": "bench"})
+    names_all = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
+    assert "Barbell Bench Press" in names_all
+
+    # Member CAN create an exercise using specific named equipment IDs
+    cable_id = r2.get_json()["id"]
+    r_ok_ex = member.post(
+        "/api/exercises",
+        json={
+            "name": "High-to-Low Cable Chop",
+            "required_equipment_ids": [cable_id],
+            "laterality": "unilateral",
+            "load_type": "per_side",
+            "primary_muscles": ["Core"],
+            "url": "https://example.com/cable-chop",
+            "notes": "Keep arms straight",
+        },
+    )
+    assert r_ok_ex.status_code == 201
+    assert r_ok_ex.get_json()["url"] == "https://example.com/cable-chop"
+    assert r_ok_ex.get_json()["required_equipment_ids"] == [cable_id]
+    assert r_ok_ex.get_json()["equipment_names"] == ["Cable Pulley"]
+
+    # Invalid URL scheme rejected
+    assert member.post(
+        "/api/exercises",
+        json={
+            "name": "Bad URL Exercise",
+            "equipment_category": "pulley",
+            "laterality": "bilateral",
+            "load_type": "total",
+            "primary_muscles": ["Core"],
+            "url": "javascript:alert(1)",
+        },
+    ).status_code == 400
+
+
+
+def test_trainer_assignment_and_coaching_mode(app_ctx):
+    admin, member, alex_id = setup_admin_and_member(app_ctx)
+
+    # Create a second user who is NOT assigned to Alex
+    admin.post("/api/admin/users", json={"username": "Sam", "password": "password123"})
+    sam = app_ctx.test_client()
+    sam.post("/api/login", json={"username": "Sam", "password": "password123"})
+
+    # Sam cannot act as Alex
+    assert sam.get("/api/sessions/history", headers={"X-Act-As-User": str(alex_id)}).status_code == 403
+
+    # Admin assigns themselves (id=1) as trainer for Alex
+    users = admin.get("/api/admin/users").get_json()
+    lucas_id = next(u["id"] for u in users if u["username"] == "Lucas")
+    assert admin.put(f"/api/admin/trainers/{lucas_id}/clients", json={"client_ids": [alex_id]}).status_code == 200
+
+    # Session info for Lucas now lists Alex as a client
+    sess_info = admin.get("/api/session").get_json()
+    assert any(c["id"] == alex_id for c in sess_info["clients"])
+
+    # Lucas starts and ends a custom workout FOR Alex using X-Act-As-User
+    ex_id = admin.get("/api/exercises").get_json()["exercises"][0]["id"]
+    started = admin.post(
+        "/api/sessions/start",
+        json={"title": "Coached Leg Day"},
+        headers={"X-Act-As-User": str(alex_id)},
+    ).get_json()
+    sid = started["id"]
+    admin.post(
+        f"/api/sessions/{sid}/exercises",
+        json={"exercise_id": ex_id, "sets": 1},
+        headers={"X-Act-As-User": str(alex_id)},
+    )
+    end = admin.post(f"/api/sessions/{sid}/end", headers={"X-Act-As-User": str(alex_id)}).get_json()
+    assert end["session"]["user_id"] == alex_id
+    assert end["session"]["logged_by_user_id"] == lucas_id
+
+    # Alex sees the coached session in their own history!
+    alex_hist = member.get("/api/sessions/history").get_json()["sessions"]
+    assert len(alex_hist) == 1
+    assert alex_hist[0]["title"] == "Coached Leg Day"
+    assert alex_hist[0]["logged_by_name"] == "Lucas"
+
+
+
+
+def test_index_cache_busting_static_assets(app_ctx):
+    client = app_ctx.test_client()
+    res = client.get("/")
+    assert res.status_code == 200
+    assert res.headers.get("Cache-Control") == "no-cache"
+    html = res.data.decode("utf-8")
+    assert re.search(r'href="static/app\.css\?v=\d+"', html)
+    assert re.search(r'src="static/js/plates\.js\?v=\d+"', html)
+    assert re.search(r'src="static/js/share\.js\?v=\d+"', html)
+    assert re.search(r'src="static/js/workout_start\.js\?v=\d+"', html)

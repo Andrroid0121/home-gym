@@ -131,7 +131,7 @@
       revBtn.className = "btn danger small-btn";
       revBtn.textContent = "Revoke";
       revBtn.addEventListener("click", async () => {
-        if (!confirm(`Revoke MCP token "${t.label}"?`)) return;
+        if (!(await HG.confirmDialog(`Revoke MCP token "${t.label}"?`, { title: "Revoke Token", confirmLabel: "Revoke", danger: true }))) return;
         await HG.api(`api/account/mcp/tokens/${t.id}`, { method: "DELETE" });
         await loadMcpInfo();
       });
@@ -219,7 +219,7 @@
         resetBtn.className = "btn small-btn";
         resetBtn.textContent = "Reset Password";
         resetBtn.addEventListener("click", async () => {
-          if (!confirm(`Reset password for ${u.display_name}?`)) return;
+          if (!(await HG.confirmDialog(`Reset password for ${u.display_name}?`, { title: "Reset Password", confirmLabel: "Reset" }))) return;
           const res = await HG.api(`api/admin/users/${u.id}/reset-password`, { method: "POST" });
           showTempSecret(`New temporary password for ${u.display_name}`, res.password);
         });
@@ -229,7 +229,7 @@
         delBtn.className = "btn danger small-btn";
         delBtn.textContent = "Remove";
         delBtn.addEventListener("click", async () => {
-          if (!confirm(`Remove account "${u.display_name}"?`)) return;
+          if (!(await HG.confirmDialog(`Remove account "${u.display_name}"?`, { title: "Remove Account", confirmLabel: "Remove", danger: true }))) return;
           await HG.api(`api/admin/users/${u.id}`, { method: "DELETE" });
           await loadUsersAndInvites();
         });
@@ -371,7 +371,7 @@
         restoreBtn.className = "btn small-btn";
         restoreBtn.textContent = "Restore";
         restoreBtn.addEventListener("click", async () => {
-          if (!confirm(`Restore gym data from ${b.name}? (A safety backup will be taken first; accounts are preserved.)`)) return;
+          if (!(await HG.confirmDialog(`Restore gym data from ${b.name}? A safety backup will be taken first; accounts are preserved.`, { title: "Restore Backup", confirmLabel: "Restore", danger: true }))) return;
           HG.$("backupErr").textContent = "";
           HG.$("backupOk").textContent = "";
           try {
@@ -389,7 +389,7 @@
       delBtn.className = "btn danger small-btn";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
-        if (!confirm(`Delete backup ${b.name}?`)) return;
+        if (!(await HG.confirmDialog(`Delete backup ${b.name}?`, { title: "Delete Backup", confirmLabel: "Delete", danger: true }))) return;
         await HG.api(`api/admin/backups/${encodeURIComponent(b.name)}`, { method: "DELETE" });
         await loadBackups();
       });

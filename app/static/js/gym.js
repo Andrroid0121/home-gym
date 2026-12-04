@@ -147,7 +147,7 @@
       delBtn.className = "btn danger small-btn";
       delBtn.textContent = "Remove";
       delBtn.addEventListener("click", async () => {
-        if (!confirm(`Remove "${eq.name}"?`)) return;
+        if (!(await HG.confirmDialog(`Remove "${eq.name}" from your gym?`, { title: "Remove Equipment", confirmLabel: "Remove", danger: true }))) return;
         await HG.api(`api/admin/equipment/${eq.id}`, { method: "DELETE" });
         await HG.ensureExercises(true);
         await renderGymView();
@@ -541,7 +541,7 @@
     const delExBtn = HG.$("delExBtn");
     if (delExBtn && existing) {
       delExBtn.addEventListener("click", async () => {
-        if (!confirm(`Delete "${existing.name}"?`)) return;
+        if (!(await HG.confirmDialog(`Delete "${existing.name}" from the exercise library?`, { title: "Delete Exercise", confirmLabel: "Delete", danger: true }))) return;
         try {
           await HG.api(`api/admin/exercises/${existing.id}`, { method: "DELETE" });
           await HG.ensureExercises(true);

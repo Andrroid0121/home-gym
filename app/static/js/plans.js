@@ -173,7 +173,7 @@
         delBtn.className = "btn danger small-btn";
         delBtn.textContent = "Delete";
         delBtn.addEventListener("click", async () => {
-          if (!confirm(`Delete plan "${p.name}"?`)) return;
+          if (!(await HG.confirmDialog(`Delete plan "${p.name}"?`, { title: "Delete Plan", confirmLabel: "Delete", danger: true }))) return;
           await HG.api(`api/plans/${p.id}`, { method: "DELETE" });
           await renderPlansView();
         });
