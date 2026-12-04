@@ -1218,6 +1218,95 @@ code {
   white-space: nowrap;
 }
 
+/* Compact Plan Builder Exercise Rows */
+.pb-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pb-ex-row {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pb-ex-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pb-ex-head strong {
+  font-size: 0.9rem;
+  min-width: 0;
+}
+
+.pb-ex-acts {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pb-ex-acts .btn.small-btn {
+  padding: 4px 7px;
+  font-size: 0.76rem;
+}
+
+.pb-ex-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 520px) {
+  .pb-ex-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.pb-ex-grid .field {
+  margin: 0;
+  gap: 3px;
+}
+
+.pb-ex-grid .field > span {
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.pb-ex-grid input {
+  min-height: 34px;
+  padding: 5px 8px;
+  font-size: 0.88rem;
+}
+
+.pb-swap-box {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pb-swap-box .filter-bar {
+  margin-bottom: 0;
+  gap: 6px;
+}
+
+.pb-swap-box input,
+.pb-swap-box select {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.88rem;
+}
+
 /* Grouped Exercise Library */
 .ex-group {
   border: 1px solid var(--border);

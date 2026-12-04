@@ -228,24 +228,24 @@
           </div>
         </div>
 
-        <div class="panel is-collapsed">
+        <div class="panel">
           <div class="panel-head">
-            <button type="button" class="section-toggle pb-toggle collapsed" aria-expanded="false">
+            <button type="button" class="section-toggle pb-toggle" aria-expanded="true">
               <span class="caret">▾</span><span>Days &amp; Exercises</span>
             </button>
           </div>
-          <div class="panel-body" hidden>
+          <div class="panel-body">
             <div class="day-tabs" id="pbDayTabs"></div>
-            <div class="inline-form" id="pbDayNameRow" style="margin-bottom:10px">
+            <div class="inline-form" id="pbDayNameRow" style="margin-bottom:8px">
               <input id="pbDayNameInp" placeholder="Day name (e.g. Push, Pull, Legs)" maxlength="60">
               <button type="button" class="btn danger small-btn" id="pbRmDayBtn" hidden>Remove Day</button>
             </div>
-            <div class="filter-bar" id="pbExFilterBar"></div>
-            <div class="inline-form" style="margin-bottom:10px">
+            <div class="filter-bar" id="pbExFilterBar" style="margin-bottom:8px"></div>
+            <div class="inline-form" style="margin-bottom:8px">
               <select id="pbAddExSelect"></select>
               <button type="button" class="btn small-btn" id="pbAddExBtn">+ Add</button>
             </div>
-            <div id="pbItemsList" class="list"></div>
+            <div id="pbItemsList" class="pb-items-list"></div>
           </div>
         </div>
 
@@ -317,24 +317,33 @@
       items.forEach((it, idx) => {
         const ex = allEx.find((e) => e.id === it.exercise_id);
         const row = document.createElement("div");
-        row.className = "list-item";
-        row.style.flexDirection = "column";
-        row.style.alignItems = "stretch";
+        row.className = "pb-ex-row";
+        const swapFilterId = `pbSwapFilter-${idx}`;
+        const swapSelId = `pbSwapSel-${idx}`;
         row.innerHTML = `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div class="pb-ex-head">
             <strong>${idx + 1}. ${HG.escapeHtml(ex?.name || `Exercise #${it.exercise_id}`)}</strong>
-            <div style="display:flex;gap:4px">
-              <button type="button" class="btn small-btn up-btn">↑</button>
-              <button type="button" class="btn small-btn dn-btn">↓</button>
-              <button type="button" class="btn danger small-btn rm-btn">✕</button>
+            <div class="pb-ex-acts">
+              <button type="button" class="btn small-btn swap-btn" title="Swap exercise">Swap</button>
+              <button type="button" class="btn small-btn up-btn" title="Move up" ${idx === 0 ? "disabled" : ""}>↑</button>
+              <button type="button" class="btn small-btn dn-btn" title="Move down" ${idx === items.length - 1 ? "disabled" : ""}>↓</button>
+              <button type="button" class="btn danger small-btn rm-btn" title="Remove">✕</button>
             </div>
           </div>
-          <div class="grid-3" style="margin-top:6px">
-            <label class="field" style="margin:0"><span>Superset</span><input class="it-ss" maxlength="4" placeholder="None / A" value="${HG.escapeHtml(it.superset_group)}"></label>
-            <label class="field" style="margin:0"><span>Sets</span><input class="it-sets" type="number" min="1" max="20" value="${mSets ? HG.$("pbDefSets").value : it.sets}" ${mSets ? "disabled" : ""}></label>
-            <label class="field" style="margin:0"><span>Rep / Sec Min</span><input class="it-rmin" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMin").value : it.rep_min}" ${mReps ? "disabled" : ""}></label>
-            <label class="field" style="margin:0"><span>Rep / Sec Max</span><input class="it-rmax" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMax").value : it.rep_max}" ${mReps ? "disabled" : ""}></label>
-            <label class="field" style="margin:0"><span>Rest (s)</span><input class="it-rest" type="number" min="0" max="600" value="${mRest ? HG.$("pbDefRest").value : it.rest_sec}" ${mRest ? "disabled" : ""}></label>
+          <div class="pb-ex-grid">
+            <label class="field"><span>Superset</span><input class="it-ss" maxlength="4" placeholder="A" value="${HG.escapeHtml(it.superset_group)}"></label>
+            <label class="field"><span>Sets</span><input class="it-sets" type="number" min="1" max="20" value="${mSets ? HG.$("pbDefSets").value : it.sets}" ${mSets ? "disabled" : ""}></label>
+            <label class="field"><span>${ex?.load_type === "timed" ? "Sec Min" : "Rep Min"}</span><input class="it-rmin" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMin").value : it.rep_min}" ${mReps ? "disabled" : ""}></label>
+            <label class="field"><span>${ex?.load_type === "timed" ? "Sec Max" : "Rep Max"}</span><input class="it-rmax" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMax").value : it.rep_max}" ${mReps ? "disabled" : ""}></label>
+            <label class="field"><span>Rest (s)</span><input class="it-rest" type="number" min="0" max="600" value="${mRest ? HG.$("pbDefRest").value : it.rest_sec}" ${mRest ? "disabled" : ""}></label>
+          </div>
+          <div class="pb-swap-box" hidden>
+            <div class="filter-bar" id="${swapFilterId}"></div>
+            <div class="inline-form">
+              <select id="${swapSelId}"></select>
+              <button type="button" class="btn primary small-btn apply-swap-btn">Apply</button>
+              <button type="button" class="btn small-btn cancel-swap-btn">Cancel</button>
+            </div>
           </div>
         `;
         row.querySelector(".it-ss").addEventListener("input", (e) => { it.superset_group = e.target.value.toUpperCase(); });
@@ -351,6 +360,30 @@
         row.querySelector(".rm-btn").addEventListener("click", () => {
           items.splice(idx, 1);
           renderDayTabs();
+          renderItems();
+        });
+        const swapBox = row.querySelector(".pb-swap-box");
+        let swapWired = false;
+        row.querySelector(".swap-btn").addEventListener("click", () => {
+          const open = swapBox.hidden;
+          swapBox.hidden = !open;
+          if (open && !swapWired) {
+            swapWired = true;
+            HG.wireExercisePicker(swapFilterId, swapSelId, allEx);
+            const mSel = swapBox.querySelector(".ep-m");
+            if (mSel && ex?.primary_muscles?.length) {
+              mSel.value = ex.primary_muscles[0];
+              mSel.dispatchEvent(new Event("change"));
+            }
+          }
+        });
+        row.querySelector(".cancel-swap-btn").addEventListener("click", () => {
+          swapBox.hidden = true;
+        });
+        row.querySelector(".apply-swap-btn").addEventListener("click", () => {
+          const newId = parseInt(HG.$(swapSelId).value, 10);
+          if (!newId) return;
+          it.exercise_id = newId;
           renderItems();
         });
         wrap.appendChild(row);
