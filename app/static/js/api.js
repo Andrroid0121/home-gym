@@ -105,6 +105,8 @@ window.HG = {
     return (session.exercises || [])
       .map((ex) => {
         const isTimed = ex.load_type === "timed";
+        const barW = ex.bar_weight_lb || 0;
+        const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
         const setsHtml = (ex.sets || [])
           .map((st) => {
             const wTag = st.is_warmup ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "";
@@ -119,9 +121,12 @@ window.HG = {
               return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${w}${this.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}${noteSuffix}</div>`;
             }
             if (ex.laterality === "unilateral") {
-              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${st.left_weight_lb ?? 0}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${st.right_weight_lb ?? 0}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
+              const lw = effW(st.left_weight_lb, st.left_done);
+              const rw = effW(st.right_weight_lb, st.right_done);
+              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
             }
-            return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${st.weight_lb ?? 0}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
+            const w = effW(st.weight_lb, st.done);
+            return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
           })
           .join("");
         const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:6px">Note: ${this.escapeHtml(ex.notes)}</div>` : "";
@@ -196,6 +201,8 @@ window.HG = {
 
       const exCards = (session.exercises || []).map((ex) => {
         const isTimed = ex.load_type === "timed";
+        const barW = ex.bar_weight_lb || 0;
+        const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
         const nameLines = wrapText(mctx, ex.exercise_name, INNER - 32, `700 18px ${FONT}`);
         const exNoteLines = ex.notes ? wrapText(mctx, `Note: ${ex.notes}`, INNER - 32, `400 14px ${FONT}`) : [];
         const setLines = (ex.sets || []).flatMap((st) => {
@@ -213,10 +220,13 @@ window.HG = {
             }
           } else if (ex.laterality === "unilateral") {
             const volStr = st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`;
-            txt = `${wPrefix}Set ${st.set_number}: L ${st.left_weight_lb ?? 0}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${st.right_weight_lb ?? 0}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${volStr}${noteSuffix}`;
+            const lw = effW(st.left_weight_lb, st.left_done);
+            const rw = effW(st.right_weight_lb, st.right_done);
+            txt = `${wPrefix}Set ${st.set_number}: L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${volStr}${noteSuffix}`;
           } else {
             const volStr = st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`;
-            txt = `${wPrefix}Set ${st.set_number}: ${st.weight_lb ?? 0}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${volStr}${noteSuffix}`;
+            const w = effW(st.weight_lb, st.done);
+            txt = `${wPrefix}Set ${st.set_number}: ${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${volStr}${noteSuffix}`;
           }
           return wrapText(mctx, txt, INNER - 32, `400 15px ${FONT}`);
         });

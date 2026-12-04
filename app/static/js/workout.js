@@ -161,6 +161,9 @@
           body: buildBody(),
         });
         st.volume_lb = res.volume_lb;
+        if (res.weight_lb !== undefined) st.weight_lb = res.weight_lb;
+        if (res.left_weight_lb !== undefined) st.left_weight_lb = res.left_weight_lb;
+        if (res.right_weight_lb !== undefined) st.right_weight_lb = res.right_weight_lb;
         return res;
       });
     setSaveQueues.set(st.id, next);
@@ -916,7 +919,7 @@
   function buildSetRow(sessionId, ex, st, onCompleted) {
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
-    const noWeightReq = ex.load_type === "bodyweight" || isTimed;
+    const noWeightReq = ex.load_type === "bodyweight" || isTimed || Boolean(ex.bar_weight_lb);
     const label = st.is_extra ? `#${st.set_number}+` : `#${st.set_number}`;
     const lpSets = ex.last_performance?.sets || [];
     const prevSet = lpSets[st.set_number - 1] || lpSets[lpSets.length - 1] || null;
@@ -1069,7 +1072,13 @@
     // Bilateral row
     const biTab = st.done ? ' tabindex="-1"' : "";
     row.className = "set-row uni-row" + (st.done ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
-    const wPlaceholder = ex.load_type === "per_hand" ? "1 DB lbs" : noWeightReq ? "+lbs" : "lbs";
+    const wPlaceholder = ex.load_type === "per_hand"
+      ? "1 DB lbs"
+      : (ex.load_type === "bodyweight" || isTimed)
+        ? "+lbs"
+        : ex.bar_weight_lb
+          ? `${ex.bar_weight_lb} bar`
+          : "lbs";
     const rPlaceholder = isTimed ? "Sec" : "Reps";
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">

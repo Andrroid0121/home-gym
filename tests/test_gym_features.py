@@ -686,7 +686,7 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     gc2 = sqlite3.connect(data_dir / "gym.db")
     assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
     assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
-    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 11
     gc2.close()
 
 
@@ -1009,3 +1009,59 @@ def test_active_plan_selection_override_and_clear(app_ctx):
     assert after["active_plan_id"] == gym_ppl["id"]
     assert after["suggested"]["plan_id"] == gym_ppl["id"]
     assert after["suggested"]["day_name"] == "Legs"
+
+
+def test_barbell_only_weight_and_past_session_swap(app_ctx):
+    admin, member, _ = _setup_admin_and_member(app_ctx)
+    # Add a 35 lb barbell to the gym
+    assert admin.post(
+        "/api/admin/equipment",
+        json={"name": "Training Barbell", "category": "barbell", "config": {"bar_weight": 35}},
+    ).status_code == 201
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+    incline_id = next(e for e in exs if e["name"] == "Incline Barbell Bench Press")["id"]
+    row_id = next(e for e in exs if e["name"] == "Single-Arm Dumbbell Row")["id"]
+
+    # Start session and add Barbell Bench Press -> initial sets seed with 35 lb bar weight
+    s = member.post("/api/sessions/start", json={"title": "Bar Only"}).get_json()
+    sid = s["id"]
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bench_id, "sets": 2}).get_json()
+    se_id = s["exercises"][0]["id"]
+    assert s["exercises"][0]["bar_weight_lb"] == 35.0
+    s1, s2 = s["exercises"][0]["sets"]
+    assert s1["weight_lb"] == 35.0
+
+    # Completing with 0 or None weight on a barbell exercise defaults to bar weight (35 lb)
+    r1 = member.patch(f"/api/sessions/{sid}/sets/{s1['id']}", json={"weight_lb": 0, "reps": 10, "done": True})
+    assert r1.status_code == 200
+    assert r1.get_json()["weight_lb"] == 35.0
+    assert r1.get_json()["volume_lb"] == 350.0
+
+    r2 = member.patch(f"/api/sessions/{sid}/sets/{s2['id']}", json={"weight_lb": None, "reps": 10, "done": True})
+    assert r2.status_code == 200
+    assert r2.get_json()["weight_lb"] == 35.0
+    assert r2.get_json()["volume_lb"] == 350.0
+
+    ended = member.post(f"/api/sessions/{sid}/end", json={}).get_json()["session"]
+    assert ended["total_volume_lb"] == 700.0
+
+    # Swap exercise in the completed (past) session -> preserves logged sets & volume
+    sw1 = member.post(f"/api/sessions/{sid}/exercises/{se_id}/swap", json={"exercise_id": incline_id})
+    assert sw1.status_code == 200
+    sw1_data = sw1.get_json()
+    assert sw1_data["exercises"][0]["exercise_id"] == incline_id
+    assert len(sw1_data["exercises"][0]["sets"]) == 2
+    assert sw1_data["exercises"][0]["sets"][0]["weight_lb"] == 35.0
+    assert sw1_data["exercises"][0]["sets"][0]["reps"] == 10
+    assert sw1_data["total_volume_lb"] == 700.0
+
+    # Swapping bilateral -> unilateral in a past session preserves sets across L/R and recalculates volume
+    sw2 = member.post(f"/api/sessions/{sid}/exercises/{se_id}/swap", json={"exercise_id": row_id})
+    assert sw2.status_code == 200
+    sw2_data = sw2.get_json()
+    assert sw2_data["exercises"][0]["exercise_id"] == row_id
+    assert sw2_data["exercises"][0]["laterality"] == "unilateral"
+    assert sw2_data["exercises"][0]["sets"][0]["left_weight_lb"] == 35.0
+    assert sw2_data["exercises"][0]["sets"][0]["right_reps"] == 10
+    assert sw2_data["total_volume_lb"] == 1400.0

@@ -587,10 +587,14 @@
       panel.innerHTML = `
         <div class="panel-head">
           <h3>${HG.escapeHtml(ex.exercise_name)}</h3>
-          <button type="button" class="btn small-btn add-past-set-btn">+ Add Set</button>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button type="button" class="btn small-btn swap-past-ex-btn" title="Swap exercise">Swap</button>
+            <button type="button" class="btn small-btn add-past-set-btn">+ Add Set</button>
+          </div>
         </div>
         <div class="past-sets-list" style="display:flex;flex-direction:column;gap:6px"></div>
       `;
+      panel.querySelector(".swap-past-ex-btn").addEventListener("click", () => openSwapPastExerciseModal(sessionId, ex));
       panel.querySelector(".add-past-set-btn").addEventListener("click", async () => {
         await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
         await openSessionDetailModal(sessionId, true);
@@ -691,6 +695,48 @@
       }
       wrap.appendChild(panel);
     }
+  }
+
+  async function openSwapPastExerciseModal(sessionId, ex) {
+    const exs = await HG.ensureExercises();
+    HG.openModal(
+      `Swap: ${ex.exercise_name}`,
+      `<p class="muted small" style="margin-top:0">Your logged sets will be preserved under the replacement exercise.</p>
+      <form id="swapPastExForm">
+        <div class="filter-bar" id="swapPastExFilterBar"></div>
+        <label class="field">
+          <span>Replacement Exercise</span>
+          <select id="pickSwapPastEx" required></select>
+        </label>
+        <div class="err" id="swapPastExErr"></div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button class="btn" type="button" id="cancelSwapPastExBtn">Cancel</button>
+          <button class="btn primary" type="submit" style="flex:1">Swap Exercise</button>
+        </div>
+      </form>`
+    );
+    HG.wireExercisePicker("swapPastExFilterBar", "pickSwapPastEx", exs);
+    const mSel = HG.$("swapPastExFilterBar")?.querySelector("select");
+    if (mSel && ex.primary_muscles && ex.primary_muscles.length) {
+      mSel.value = ex.primary_muscles[0];
+      mSel.dispatchEvent(new Event("change"));
+    }
+    HG.$("cancelSwapPastExBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true));
+    HG.$("swapPastExForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      HG.$("swapPastExErr").textContent = "";
+      const newExId = parseInt(HG.$("pickSwapPastEx").value, 10);
+      if (!newExId) return;
+      try {
+        await HG.api(`api/sessions/${sessionId}/exercises/${ex.id}/swap`, {
+          method: "POST",
+          body: { exercise_id: newExId },
+        });
+        await openSessionDetailModal(sessionId, true);
+      } catch (err) {
+        HG.$("swapPastExErr").textContent = err.message;
+      }
+    });
   }
 
   HG.renderStatsView = renderStatsView;

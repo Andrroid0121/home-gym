@@ -290,6 +290,91 @@ def _step_10_user_preferences(conn):
     )
 
 
+def _step_11_backfill_barbell_only_sets(conn):
+    """Backfill completed barbell sets saved with NULL/0 weight to the barbell's weight and recalculate totals."""
+    # Determine default barbell weight from gym equipment (fallback 45 lb)
+    def_bar = conn.execute(
+        "SELECT config_json FROM equipment WHERE category='barbell' ORDER BY available DESC, id ASC LIMIT 1"
+    ).fetchone()
+    default_bar_w = 45.0
+    if def_bar:
+        try:
+            default_bar_w = max(0.0, float(json.loads(def_bar["config_json"] or "{}").get("bar_weight") or 45.0))
+        except (TypeError, ValueError):
+            default_bar_w = 45.0
+
+    # Map equipment_id -> bar_weight for all barbells
+    bar_by_id = {}
+    for b in conn.execute("SELECT id, config_json FROM equipment WHERE category='barbell'").fetchall():
+        try:
+            bar_by_id[b["id"]] = max(0.0, float(json.loads(b["config_json"] or "{}").get("bar_weight") or 45.0))
+        except (TypeError, ValueError):
+            bar_by_id[b["id"]] = 45.0
+
+    rows = conn.execute(
+        "SELECT ss.id, ss.done, ss.weight_lb, ss.left_done, ss.left_weight_lb, ss.right_done, ss.right_weight_lb, "
+        "se.session_id, e.laterality, e.equipment_category, e.required_equipment_json, e.required_equipment_ids_json "
+        "FROM session_sets ss "
+        "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+        "JOIN exercises e ON e.id = se.exercise_id"
+    ).fetchall()
+
+    affected_sessions = set()
+    for r in rows:
+        req_ids = json.loads(r["required_equipment_ids_json"] or "[]")
+        bar_w = None
+        for eid in req_ids:
+            if eid in bar_by_id:
+                bar_w = bar_by_id[eid]
+                break
+        if bar_w is None:
+            req_cats = json.loads(r["required_equipment_json"] or "[]")
+            if r["equipment_category"] == "barbell" or "barbell" in req_cats:
+                bar_w = default_bar_w
+        if not bar_w:
+            continue
+
+        if r["laterality"] == "unilateral":
+            new_lw = bar_w if (r["left_done"] and (r["left_weight_lb"] is None or r["left_weight_lb"] == 0)) else r["left_weight_lb"]
+            new_rw = bar_w if (r["right_done"] and (r["right_weight_lb"] is None or r["right_weight_lb"] == 0)) else r["right_weight_lb"]
+            if new_lw != r["left_weight_lb"] or new_rw != r["right_weight_lb"]:
+                conn.execute(
+                    "UPDATE session_sets SET left_weight_lb=?, right_weight_lb=? WHERE id=?",
+                    (new_lw, new_rw, r["id"]),
+                )
+                affected_sessions.add(r["session_id"])
+        else:
+            if r["done"] and (r["weight_lb"] is None or r["weight_lb"] == 0):
+                conn.execute("UPDATE session_sets SET weight_lb=? WHERE id=?", (bar_w, r["id"]))
+                affected_sessions.add(r["session_id"])
+
+    # Recalculate total_volume_lb for any affected ended sessions
+    for sid in affected_sessions:
+        sess = conn.execute("SELECT ended_at FROM workout_sessions WHERE id=?", (sid,)).fetchone()
+        if not sess or sess["ended_at"] is None:
+            continue
+        s_rows = conn.execute(
+            "SELECT ss.*, e.laterality, e.load_type FROM session_sets ss "
+            "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+            "JOIN exercises e ON e.id = se.exercise_id "
+            "WHERE se.session_id=?",
+            (sid,),
+        ).fetchall()
+        total = 0.0
+        for s in s_rows:
+            if s["is_warmup"] or s["load_type"] == "timed":
+                continue
+            if s["laterality"] == "unilateral":
+                if s["left_done"]:
+                    total += float(s["left_weight_lb"] or 0) * int(s["left_reps"] or 0)
+                if s["right_done"]:
+                    total += float(s["right_weight_lb"] or 0) * int(s["right_reps"] or 0)
+            elif s["done"]:
+                mult = 2.0 if s["load_type"] == "per_hand" else 1.0
+                total += float(s["weight_lb"] or 0) * mult * int(s["reps"] or 0)
+        conn.execute("UPDATE workout_sessions SET total_volume_lb=? WHERE id=?", (round(total, 1), sid))
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -301,6 +386,7 @@ GYM_STEPS = (
     _step_8_session_pause,
     _step_9_timed_exercises,
     _step_10_user_preferences,
+    _step_11_backfill_barbell_only_sets,
 )
 
 # Curated stock exercise library:
