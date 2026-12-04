@@ -553,6 +553,7 @@
     }
 
     // Edit Mode for Past Session
+    await HG.ensureEquipment(true);
     HG.openModal(
       `Edit: ${s.title}`,
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px">
@@ -602,8 +603,18 @@
 
       const list = panel.querySelector(".past-sets-list");
       const isTimed = ex.load_type === "timed";
-      const wPh = isTimed ? "+lbs" : "lbs";
+      let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
+      const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
+      const wPh = isTimed ? "+lbs" : barW > 0 ? "Plates" : "lbs";
       const rPh = isTimed ? "Sec" : "Reps";
+      const toPlatesVal = (totalW) => {
+        if (totalW == null) return "";
+        return String(Math.round(Math.max(0, Number(totalW) - barW) * 10) / 10);
+      };
+      const fromPlatesVal = (raw) => {
+        const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
+        return Math.round((barW + p) * 10) / 10;
+      };
       for (const st of ex.sets) {
         const row = document.createElement("div");
         row.className = "set-row uni-row" + (st.is_warmup ? " warmup-row" : "");
@@ -652,31 +663,67 @@
             saveSet();
           });
         } else {
+          const initW = barW > 0 ? toPlatesVal(st.weight_lb) : (st.weight_lb ?? "");
+          const initTot = barW > 0 ? fromPlatesVal(initW) : null;
+          const wFieldHtml = barW > 0
+            ? `<div class="bar-plate-wrap">
+                <span class="bar-chip" title="${barW} lb barbell">${barW}+</span>
+                <input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${initW}">
+              </div>`
+            : `<input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${initW}">`;
           row.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-              <div style="display:flex;align-items:center;gap:6px">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <strong class="small">Set #${st.set_number}</strong>
                 <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}">${st.is_warmup ? "Warm-up" : "W"}</button>
+                ${barW > 0 ? `<span class="bar-total-tag muted small">Total: ${initTot} lb</span>` : ""}
               </div>
               <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
             </div>
-            <div class="grid-2">
-              <input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${st.weight_lb ?? ""}">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center">
+              ${wFieldHtml}
               <input type="number" min="0" class="e-r" placeholder="${rPh}" value="${st.reps ?? ""}">
             </div>
           `;
+          const ewInp = row.querySelector(".e-w");
+          const totTag = row.querySelector(".bar-total-tag");
+          const barChipEl = row.querySelector(".bar-chip");
+          let rowBarW = barW;
+          const fromRowPlates = (raw) => {
+            const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
+            return Math.round((rowBarW + p) * 10) / 10;
+          };
           const saveSet = async () => {
+            const wVal = barW > 0
+              ? fromRowPlates(ewInp.value)
+              : (ewInp.value === "" ? null : Number(ewInp.value));
             const res = await HG.api(`api/sessions/${s.id}/sets/${st.id}`, {
               method: "PATCH",
               body: {
                 is_warmup: Boolean(st.is_warmup),
-                weight_lb: row.querySelector(".e-w").value === "" ? null : Number(row.querySelector(".e-w").value),
+                weight_lb: wVal,
                 reps: row.querySelector(".e-r").value === "" ? null : parseInt(row.querySelector(".e-r").value, 10),
                 done: true,
               },
             });
             if (res.session_total_volume_lb != null) HG.$("editSessVol").textContent = HG.fmtVolume(res.session_total_volume_lb);
           };
+          if (barW > 0 || isPulleyPlates) {
+            HG.attachPlatePicker({
+              container: row,
+              input: ewInp,
+              barChipEl,
+              totalTagEl: totTag,
+              isBarbell: barW > 0,
+              getBarWeight: () => rowBarW,
+              onBarWeightChange: (newW) => { rowBarW = newW; },
+              onChange: saveSet,
+            });
+          } else if (barW > 0 && totTag) {
+            ewInp.addEventListener("input", () => {
+              totTag.textContent = `Total: ${fromRowPlates(ewInp.value)} lb`;
+            });
+          }
           row.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", saveSet));
           const wb = row.querySelector(".warmup-btn");
           wb.addEventListener("click", () => {

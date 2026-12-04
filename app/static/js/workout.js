@@ -8,7 +8,6 @@
   let restPausedRemaining = 0;
   let restTimer = null;
   let activeHoldTimer = null;
-  let gymEquipCache = null;
   const setSaveQueues = new Map();
   const startCollapsed = { my: true, lib: true };
 
@@ -36,107 +35,6 @@
       });
       setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
     } catch (_) {}
-  }
-
-  async function ensureGymEquipment() {
-    if (gymEquipCache) return gymEquipCache;
-    try {
-      const d = await HG.api("api/equipment");
-      gymEquipCache = d.equipment || [];
-    } catch (_) {
-      gymEquipCache = [];
-    }
-    return gymEquipCache;
-  }
-
-  function computePlateBreakdown(targetWeight, barWeight, platePairs, twoSides) {
-    const target = Number(targetWeight) || 0;
-    const bar = twoSides ? (Number(barWeight) || 0) : 0;
-    const loadNeeded = target - bar;
-    if (loadNeeded <= 0) {
-      return { perSide: [], remainder: 0, bar, loaded: bar };
-    }
-    let rem = twoSides ? loadNeeded / 2 : loadNeeded;
-    // Available plates sorted heaviest first
-    const available = Object.entries(platePairs || {})
-      .map(([w, pairs]) => ({ w: parseFloat(w), count: twoSides ? parseInt(pairs, 10) : parseInt(pairs, 10) * 2 }))
-      .filter((p) => !Number.isNaN(p.w) && p.w > 0 && !Number.isNaN(p.count) && p.count > 0)
-      .sort((a, b) => b.w - a.w);
-    const used = [];
-    for (const p of available) {
-      let left = p.count;
-      while (left > 0 && rem + 1e-6 >= p.w) {
-        used.push(p.w);
-        rem = Math.round((rem - p.w) * 100) / 100;
-        left -= 1;
-      }
-    }
-    const perSideSum = used.reduce((a, b) => a + b, 0);
-    const loaded = bar + (twoSides ? perSideSum * 2 : perSideSum);
-    return { perSide: used, remainder: Math.max(0, Math.round(rem * (twoSides ? 2 : 1) * 100) / 100), bar, loaded };
-  }
-
-  async function openPlateCalcModal(ex) {
-    const equip = await ensureGymEquipment();
-    const barbells = equip.filter((e) => e.category === "barbell");
-    const plateEntries = equip.filter((e) => e.category === "plates");
-    // Merge all plate pairs across plate items
-    const mergedPairs = {};
-    for (const pe of plateEntries) {
-      for (const [w, cnt] of Object.entries(pe.config?.pairs || {})) {
-        mergedPairs[w] = (mergedPairs[w] || 0) + (parseInt(cnt, 10) || 0);
-      }
-    }
-    const hasInventory = Object.keys(mergedPairs).length > 0;
-    const defaultPairs = hasInventory ? mergedPairs : { "45": 4, "25": 2, "10": 4, "5": 2, "2.5": 2 };
-    const defaultBar = barbells.length ? (Number(barbells[0].config?.bar_weight) || 45) : 45;
-    const isPulley = ex.equipment_category === "pulley";
-    const activeSet = ex.sets.find((st) => !isSetComplete(ex, st)) || ex.sets[ex.sets.length - 1];
-    const startW = activeSet ? (activeSet.weight_lb ?? activeSet.left_weight_lb ?? (isPulley ? 50 : 135)) : (isPulley ? 50 : 135);
-
-    HG.openModal(
-      "Plate Calculator",
-      `<div class="grid-2">
-        <label class="field">
-          <span>Target Weight (lb)</span>
-          <input id="pcTarget" type="number" step="2.5" min="0" value="${startW}">
-        </label>
-        <label class="field">
-          <span>Setup</span>
-          <select id="pcMode">
-            <option value="barbell" ${!isPulley ? "selected" : ""}>Barbell (${defaultBar} lb bar, per side)</option>
-            <option value="pin" ${isPulley ? "selected" : ""}>Pulley Pin (total plates)</option>
-          </select>
-        </label>
-      </div>
-      <div id="pcResult" style="margin-top:10px"></div>
-      ${!hasInventory ? '<div class="muted small" style="margin-top:10px">Tip: Add your Plates in the Gym tab to calculate with your exact inventory.</div>' : ""}`
-    );
-
-    const update = () => {
-      const target = parseFloat(HG.$("pcTarget").value) || 0;
-      const twoSides = HG.$("pcMode").value === "barbell";
-      const res = computePlateBreakdown(target, defaultBar, defaultPairs, twoSides);
-      const box = HG.$("pcResult");
-      if (twoSides && target < res.bar) {
-        box.innerHTML = `<div class="muted small">Target is less than the ${res.bar} lb bar.</div>`;
-        return;
-      }
-      if (!res.perSide.length) {
-        box.innerHTML = `<div class="panel" style="margin:0"><strong>${twoSides ? `Empty ${res.bar} lb bar` : "No plates"}</strong></div>`;
-        return;
-      }
-      const pills = res.perSide.map((w) => `<span class="plate-chip">${w}</span>`).join("");
-      box.innerHTML = `
-        <div class="panel" style="margin:0">
-          <div class="muted small" style="margin-bottom:8px">${twoSides ? `Load per side (${res.bar} lb bar → ${res.loaded} lb total)` : `Load on pin (${res.loaded} lb total)`}</div>
-          <div class="plate-chips">${pills}</div>
-          ${res.remainder > 0 ? `<div class="err" style="margin-top:8px">Short by ${res.remainder} lb with your current plate inventory.</div>` : ""}
-        </div>`;
-    };
-    HG.$("pcTarget").addEventListener("input", update);
-    HG.$("pcMode").addEventListener("change", update);
-    update();
   }
 
   function isSetComplete(ex, st) {
@@ -324,6 +222,9 @@
     const prevId = activeSession?.id;
     activeSession = data.active;
     if (activeSession) {
+      if ((activeSession.exercises || []).some((e) => e.bar_weight_lb || e.equipment_category === "pulley")) {
+        await HG.ensureEquipment();
+      }
       if (activeSession.id !== prevId) {
         activeExIndex = firstIncompleteIndex(activeSession);
       } else if (activeExIndex >= activeSession.exercises.length) {
@@ -760,7 +661,6 @@
     card.className = "ex-card" + (ex.superset_group ? " superset" : "");
 
     const lastText = formatLastHint(ex);
-    const showPlates = ex.equipment_category === "barbell" || ex.equipment_category === "pulley";
     card.innerHTML = `
       <div class="card-head" style="margin-bottom:4px;flex-wrap:nowrap;align-items:flex-start">
         <div style="min-width:0">
@@ -769,7 +669,6 @@
           ${ex.exercise_url ? ` <a class="pill blue" href="${HG.escapeHtml(ex.exercise_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Link ↗</a>` : ""}
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
-          ${showPlates ? '<button type="button" class="btn small-btn plate-calc-btn" title="Plate calculator">Plates</button>' : ""}
           <button type="button" class="btn small-btn swap-ex-btn" title="Swap exercise">Swap</button>
           <button type="button" class="btn small-btn add-set-btn">+ Add Set</button>
         </div>
@@ -781,8 +680,6 @@
       <div class="set-table"></div>
     `;
 
-    const pcBtn = card.querySelector(".plate-calc-btn");
-    if (pcBtn) pcBtn.addEventListener("click", () => openPlateCalcModal(ex));
     card.querySelector(".swap-ex-btn").addEventListener("click", () => openSwapExerciseModal(ex));
     card.querySelector(".add-set-btn").addEventListener("click", async () => {
       activeSession = await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
@@ -919,7 +816,17 @@
   function buildSetRow(sessionId, ex, st, onCompleted) {
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
-    const noWeightReq = ex.load_type === "bodyweight" || isTimed || Boolean(ex.bar_weight_lb);
+    let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
+    const noWeightReq = ex.load_type === "bodyweight" || isTimed || barW > 0;
+    const toPlatesVal = (totalW, isDone) => {
+      if (totalW == null) return "";
+      const p = Math.round(Math.max(0, Number(totalW) - barW) * 10) / 10;
+      return p === 0 && !isDone ? "" : String(p);
+    };
+    const fromPlatesVal = (raw) => {
+      const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
+      return Math.round((barW + p) * 10) / 10;
+    };
     const label = st.is_extra ? `#${st.set_number}+` : `#${st.set_number}`;
     const lpSets = ex.last_performance?.sets || [];
     const prevSet = lpSets[st.set_number - 1] || lpSets[lpSets.length - 1] || null;
@@ -1076,21 +983,30 @@
       ? "1 DB lbs"
       : (ex.load_type === "bodyweight" || isTimed)
         ? "+lbs"
-        : ex.bar_weight_lb
-          ? `${ex.bar_weight_lb} bar`
+        : barW > 0
+          ? "Plates"
           : "lbs";
     const rPlaceholder = isTimed ? "Sec" : "Reps";
+    const initWVal = barW > 0 ? toPlatesVal(st.weight_lb, st.done) : (st.weight_lb ?? "");
+    const initTotal = barW > 0 ? fromPlatesVal(initWVal) : null;
+    const weightFieldHtml = barW > 0
+      ? `<div class="bar-plate-wrap">
+          <span class="bar-chip" title="${barW} lb barbell">${barW}+</span>
+          <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
+        </div>`
+      : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
-        <div style="display:flex;align-items:center;gap:6px">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <strong class="small">Set ${label}</strong>
           <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
+          ${barW > 0 ? `<span class="bar-total-tag muted small">Total: ${initTotal} lb</span>` : ""}
           ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
         </div>
         <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
       </div>
       <form class="bi-main${isTimed ? " timed-main" : ""}">
-        <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${st.weight_lb ?? ""}"${biTab}>
+        ${weightFieldHtml}
         <input type="number" min="0" enterkeyhint="done" class="r-inp" placeholder="${rPlaceholder}" value="${st.reps ?? ""}"${biTab}>
         ${isTimed ? '<button type="button" class="hold-timer-btn b-timer" title="Start / stop hold timer">⏱</button>' : ""}
         <button type="button" class="done-btn b-done ${st.done ? "checked" : ""}" aria-label="Set done">✓</button>
@@ -1102,9 +1018,36 @@
     const wInp = row.querySelector(".w-inp");
     const rInp = row.querySelector(".r-inp");
     const dBtn = row.querySelector(".b-done");
+    const barTotalEl = row.querySelector(".bar-total-tag");
+    const barChipEl = row.querySelector(".bar-chip");
+    const syncBarTotal = () => {
+      if (barW > 0 && barTotalEl) {
+        barTotalEl.textContent = `Total: ${fromPlatesVal(wInp.value)} lb`;
+      }
+    };
+
+    // Interactive plate picker on active (incomplete) barbell & pulley sets (1 tap = 1 physical plate)
+    const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
+    if ((barW > 0 || isPulleyPlates) && !st.done) {
+      HG.attachPlatePicker({
+        container: row,
+        input: wInp,
+        barChipEl,
+        totalTagEl: barTotalEl,
+        isBarbell: barW > 0,
+        getBarWeight: () => barW,
+        onBarWeightChange: (newW) => {
+          barW = newW;
+          ex.bar_weight_lb = newW;
+        },
+        onChange: () => save(false),
+      });
+    } else if (barW > 0 && barTotalEl) {
+      wInp.addEventListener("input", syncBarTotal);
+    }
 
     const save = async (triggerRest = false, fromKeyboard = false) => {
-      st.weight_lb = wInp.value === "" ? null : Number(wInp.value);
+      st.weight_lb = barW > 0 ? fromPlatesVal(wInp.value) : (wInp.value === "" ? null : Number(wInp.value));
       st.reps = rInp.value === "" ? null : parseInt(rInp.value, 10);
       if (triggerRest && st.done) {
         autopopulateNextSet(sessionId, ex, st);

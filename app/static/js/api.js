@@ -6,6 +6,7 @@ window.HG = {
   isOutside: false,
   activeView: "workout",
   exercisesCache: [],
+  equipmentCache: null,
 
   $(id) {
     return document.getElementById(id);
@@ -459,6 +460,247 @@ window.HG = {
       this.exercisesCache = data.exercises || [];
     }
     return this.exercisesCache;
+  },
+
+  async ensureEquipment(force = false) {
+    if (!force && this.equipmentCache) return this.equipmentCache;
+    try {
+      const d = await this.api("api/equipment");
+      this.equipmentCache = d.equipment || [];
+    } catch (_) {
+      this.equipmentCache = [];
+    }
+    return this.equipmentCache;
+  },
+
+  getAvailableBarbells() {
+    return (this.equipmentCache || [])
+      .filter((e) => e.category === "barbell" && e.available !== false)
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        weight: Math.max(0, Number(e.config?.bar_weight) || 45),
+      }));
+  },
+
+  getPlateInventoryList() {
+    const mergedPairs = {};
+    for (const pe of (this.equipmentCache || []).filter((e) => e.category === "plates")) {
+      for (const [w, cnt] of Object.entries(pe.config?.pairs || {})) {
+        const n = parseInt(cnt, 10) || 0;
+        if (n > 0) mergedPairs[w] = (mergedPairs[w] || 0) + n;
+      }
+    }
+    const pairs = Object.keys(mergedPairs).length
+      ? mergedPairs
+      : { "45": 4, "25": 2, "10": 4, "5": 2, "2.5": 2 };
+    return Object.entries(pairs)
+      .map(([w, max]) => ({ w: parseFloat(w), max: Math.max(1, parseInt(max, 10) || 1) }))
+      .filter((p) => !Number.isNaN(p.w) && p.w > 0)
+      .sort((a, b) => b.w - a.w);
+  },
+
+  computePlateBreakdown(targetWeight, barWeight, platePairs, twoSides) {
+    const target = Number(targetWeight) || 0;
+    const bar = twoSides ? (Number(barWeight) || 0) : 0;
+    const loadNeeded = target - bar;
+    if (loadNeeded <= 0) {
+      return { perSide: [], remainder: 0, bar, loaded: bar };
+    }
+    let rem = twoSides ? loadNeeded / 2 : loadNeeded;
+    const available = Object.entries(platePairs || {})
+      .map(([w, pairs]) => ({ w: parseFloat(w), count: twoSides ? parseInt(pairs, 10) : parseInt(pairs, 10) * 2 }))
+      .filter((p) => !Number.isNaN(p.w) && p.w > 0 && !Number.isNaN(p.count) && p.count > 0)
+      .sort((a, b) => b.w - a.w);
+    const used = [];
+    for (const p of available) {
+      let left = p.count;
+      while (left > 0 && rem + 1e-6 >= p.w) {
+        used.push(p.w);
+        rem = Math.round((rem - p.w) * 100) / 100;
+        left -= 1;
+      }
+    }
+    const perSideSum = used.reduce((a, b) => a + b, 0);
+    const loaded = bar + (twoSides ? perSideSum * 2 : perSideSum);
+    return { perSide: used, remainder: Math.max(0, Math.round(rem * (twoSides ? 2 : 1) * 100) / 100), bar, loaded };
+  },
+
+  /**
+   * Attach interactive bottom-aligned plate picker (+ multi-barbell selector when 2+ barbells exist)
+   * to a set row container. 1 tap = 1 physical plate.
+   */
+  attachPlatePicker({
+    container,
+    input,
+    barChipEl,
+    totalTagEl,
+    isBarbell,
+    getBarWeight,
+    onBarWeightChange,
+    onChange,
+  }) {
+    const baseInv = this.getPlateInventoryList();
+    const inv = baseInv.map((p) => ({ w: p.w, max: p.max * 2 }));
+    const pairMap = Object.fromEntries(baseInv.map((p) => [String(p.w), p.max]));
+    const counts = Object.fromEntries(inv.map((p) => [p.w, 0]));
+    const barbells = isBarbell ? this.getAvailableBarbells() : [];
+    const hasMultiBar = isBarbell && barbells.length > 1;
+
+    const getCurBar = () => (isBarbell ? Number(getBarWeight() || 0) : 0);
+    const fromPlates = (raw) => {
+      const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
+      return Math.round((getCurBar() + p) * 10) / 10;
+    };
+
+    const syncTotalLabel = () => {
+      const bw = getCurBar();
+      if (barChipEl && isBarbell) {
+        barChipEl.textContent = `${bw}+`;
+        barChipEl.title = `${bw} lb barbell`;
+      }
+      if (totalTagEl && isBarbell) {
+        totalTagEl.textContent = `Total: ${fromPlates(input.value)} lb`;
+      }
+      const barSpan = picker.querySelector(".bar-icon-val");
+      if (barSpan && isBarbell) barSpan.textContent = hasMultiBar ? `${bw} ▾` : `${bw}`;
+    };
+
+    const syncCountsFromTotal = (totalW) => {
+      const bw = getCurBar();
+      for (const p of inv) counts[p.w] = 0;
+      const platesOnly = Math.max(0, Math.round((totalW - bw) * 10) / 10);
+      if (platesOnly <= 0) return;
+      if (isBarbell) {
+        const sym = this.computePlateBreakdown(totalW, bw, pairMap, true);
+        if (sym.remainder === 0) {
+          for (const w of sym.perSide) {
+            if (counts[w] !== undefined) counts[w] += 2;
+          }
+          return;
+        }
+      }
+      const single = this.computePlateBreakdown(platesOnly, 0, pairMap, false);
+      for (const w of single.perSide) {
+        if (counts[w] !== undefined) counts[w] += 1;
+      }
+    };
+
+    const picker = document.createElement("div");
+    picker.className = "plate-picker";
+    const barSvg = `<svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true" style="display:block"><rect x="1" y="5.5" width="24" height="3" rx="1" fill="currentColor" opacity="0.85"/><rect x="4" y="2" width="2.5" height="10" rx="1" fill="currentColor"/><rect x="19.5" y="2" width="2.5" height="10" rx="1" fill="currentColor"/></svg>`;
+    const pinSvg = `<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" style="display:block"><circle cx="7" cy="3" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="5" width="2" height="8" rx="1" fill="currentColor"/><rect x="2" y="13" width="10" height="2" rx="1" fill="currentColor"/></svg>`;
+    const plateSizePx = (w) => (w >= 45 ? 36 : w >= 35 ? 34 : w >= 25 ? 32 : w >= 10 ? 30 : 28);
+    const initBar = getCurBar();
+
+    picker.innerHTML = `
+      <div class="bar-btn-wrap" style="position:relative">
+        <button type="button" class="bar-icon-btn" ${!hasMultiBar ? 'tabindex="-1" style="cursor:default"' : ""} title="${isBarbell ? (hasMultiBar ? "Select barbell" : `Barbell (${initBar} lb)`) : "Pulley pin"}">
+          ${isBarbell ? `${barSvg}<span class="bar-icon-val">${hasMultiBar ? `${initBar} ▾` : `${initBar}`}</span>` : `${pinSvg}<span>Pin</span>`}
+        </button>
+        ${hasMultiBar ? `<div class="bar-menu" hidden>
+          ${barbells.map((b) => `<button type="button" class="bar-menu-item" data-bw="${b.weight}">${this.escapeHtml(b.name)} <span class="muted">(${b.weight} lb)</span></button>`).join("")}
+        </div>` : ""}
+      </div>
+      <div class="plate-strip">
+      ${inv
+        .map(
+          (p) => `<div class="plate-pick-item" data-w="${p.w}" style="--p-size:${plateSizePx(p.w)}px">
+            <button type="button" class="plate-pick-btn" data-w="${p.w}" title="Add one ${p.w} lb plate">
+              <span>${p.w}</span>
+              <span class="plate-cnt" hidden></span>
+            </button>
+            <button type="button" class="plate-sub-btn" data-w="${p.w}" title="Remove one ${p.w} lb plate" hidden>−</button>
+          </div>`
+        )
+        .join("")}
+      </div>
+    `;
+
+    const renderPickerState = () => {
+      picker.querySelectorAll(".plate-pick-item").forEach((item) => {
+        const w = parseFloat(item.dataset.w);
+        const c = counts[w] || 0;
+        const btn = item.querySelector(".plate-pick-btn");
+        const badge = item.querySelector(".plate-cnt");
+        const sub = item.querySelector(".plate-sub-btn");
+        btn.classList.toggle("active", c > 0);
+        if (c > 0) {
+          badge.textContent = `×${c}`;
+          badge.hidden = false;
+          sub.hidden = false;
+        } else {
+          badge.hidden = true;
+          sub.hidden = true;
+        }
+      });
+    };
+
+    const applyCountsToInput = () => {
+      let totalPlates = 0;
+      for (const p of inv) totalPlates += p.w * (counts[p.w] || 0);
+      totalPlates = Math.round(totalPlates * 10) / 10;
+      input.value = totalPlates > 0 ? String(totalPlates) : "";
+      syncTotalLabel();
+      renderPickerState();
+      if (onChange) onChange();
+    };
+
+    const barBtn = picker.querySelector(".bar-icon-btn");
+    const barMenu = picker.querySelector(".bar-menu");
+    if (hasMultiBar && barMenu) {
+      barBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        barMenu.hidden = !barMenu.hidden;
+      });
+      barMenu.querySelectorAll(".bar-menu-item[data-bw]").forEach((opt) => {
+        opt.addEventListener("click", () => {
+          const newW = parseFloat(opt.dataset.bw);
+          barMenu.hidden = true;
+          if (!Number.isNaN(newW) && onBarWeightChange) {
+            onBarWeightChange(newW);
+          }
+          syncTotalLabel();
+          if (onChange) onChange();
+        });
+      });
+      document.addEventListener("click", (ev) => {
+        if (!picker.contains(ev.target)) barMenu.hidden = true;
+      });
+    }
+
+    picker.querySelectorAll(".plate-pick-btn").forEach((btn) => {
+      const w = parseFloat(btn.dataset.w);
+      const max = inv.find((p) => p.w === w)?.max || 8;
+      btn.addEventListener("click", () => {
+        if ((counts[w] || 0) < max) {
+          counts[w] = (counts[w] || 0) + 1;
+          applyCountsToInput();
+        }
+      });
+    });
+
+    picker.querySelectorAll(".plate-sub-btn").forEach((sub) => {
+      const w = parseFloat(sub.dataset.w);
+      sub.addEventListener("click", () => {
+        if ((counts[w] || 0) > 0) {
+          counts[w] -= 1;
+          applyCountsToInput();
+        }
+      });
+    });
+
+    input.addEventListener("input", () => {
+      syncTotalLabel();
+      syncCountsFromTotal(isBarbell ? fromPlates(input.value) : (Number(input.value) || 0));
+      renderPickerState();
+    });
+
+    syncCountsFromTotal(isBarbell ? fromPlates(input.value) : (Number(input.value) || 0));
+    syncTotalLabel();
+    renderPickerState();
+    container.appendChild(picker);
+    return { syncTotalLabel };
   },
 
   fmtEquipCat(c) {
