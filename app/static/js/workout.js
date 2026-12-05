@@ -221,9 +221,7 @@
     const prevId = activeSession?.id;
     activeSession = data.active;
     if (activeSession) {
-      if ((activeSession.exercises || []).some((e) => e.bar_weight_lb || e.equipment_category === "pulley")) {
-        await HG.ensureEquipment();
-      }
+      await HG.ensureEquipment();
       if (activeSession.id !== prevId) {
         activeExIndex = firstIncompleteIndex(activeSession);
       } else if (activeExIndex >= activeSession.exercises.length) {
@@ -861,6 +859,7 @@
           method: "POST",
           body: { exercise_id: newExId },
         });
+        await HG.ensureEquipment();
         HG.closeModal();
         renderActiveSession(HG.$("view-workout"));
       } catch (err) {
@@ -902,6 +901,7 @@
         },
       });
       activeExIndex = Math.max(0, activeSession.exercises.length - 1);
+      await HG.ensureEquipment();
       HG.closeModal();
       renderActiveSession(HG.$("view-workout"));
     });

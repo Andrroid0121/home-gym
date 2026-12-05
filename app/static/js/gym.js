@@ -260,7 +260,7 @@
           delBtn.addEventListener("click", async () => {
             if (!(await HG.confirmDialog(`Remove "${eq.name}" from your gym?`, { title: "Remove Equipment", confirmLabel: "Remove", danger: true }))) return;
             await HG.api(`api/admin/equipment/${eq.id}`, { method: "DELETE" });
-            await HG.ensureExercises(true);
+            await Promise.all([HG.ensureEquipment(true), HG.ensureExercises(true)]);
             await renderGymView();
           });
           acts.append(editBtn, delBtn);
@@ -625,7 +625,7 @@
         } else {
           await HG.api("api/admin/equipment", { method: "POST", body: payload });
         }
-        await HG.ensureExercises(true);
+        await Promise.all([HG.ensureEquipment(true), HG.ensureExercises(true)]);
         HG.closeModal();
         await renderGymView();
       } catch (err) {
@@ -752,7 +752,7 @@
         } else {
           await HG.api("api/admin/exercises", { method: "POST", body: payload });
         }
-        await HG.ensureExercises(true);
+        await Promise.all([HG.ensureEquipment(true), HG.ensureExercises(true)]);
         HG.closeModal();
         await renderGymView();
       } catch (err) {
