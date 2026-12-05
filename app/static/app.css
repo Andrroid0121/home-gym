@@ -1366,16 +1366,34 @@ code {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
   min-width: 0;
 }
 
+.ex-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.ex-row-head .btn {
+  flex-shrink: 0;
+}
+
 .ex-row-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.ex-row-title .pill {
+  margin-left: 6px;
+  vertical-align: 1px;
+  white-space: nowrap;
 }
 
 .ex-row-meta {

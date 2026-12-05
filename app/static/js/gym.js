@@ -362,10 +362,10 @@
 
         row.innerHTML = `
           <div class="ex-row-info">
-            <div class="ex-row-title">
-              <span>${HG.escapeHtml(ex.name)}</span>
-              ${ex.laterality === "unilateral" ? '<span class="pill amber">L / R</span>' : ""}
-              ${ex.url ? `<a class="pill blue" href="${HG.escapeHtml(ex.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Link ↗</a>` : ""}
+            <div class="ex-row-head">
+              <div class="ex-row-title">
+                <span>${HG.escapeHtml(ex.name)}</span>${ex.laterality === "unilateral" ? '<span class="pill amber">L / R</span>' : ""}${ex.url ? `<a class="pill blue" href="${HG.escapeHtml(ex.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Link ↗</a>` : ""}
+              </div>
             </div>
             <div class="ex-row-meta">
               <span class="ex-meta-label">Gear</span>
@@ -380,7 +380,7 @@
           editBtn.className = "btn small-btn";
           editBtn.textContent = "Edit";
           editBtn.addEventListener("click", () => openExerciseModal(ex));
-          row.appendChild(editBtn);
+          row.querySelector(".ex-row-head").appendChild(editBtn);
         }
         body.appendChild(row);
       }
