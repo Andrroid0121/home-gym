@@ -272,7 +272,121 @@ window.HG = {
     qInp.addEventListener("input", refresh);
     mSel.addEventListener("change", refresh);
     eSel.addEventListener("change", refresh);
+    this.enhanceSelect(mSel);
+    this.enhanceSelect(eSel);
     refresh();
+  },
+
+  enhanceSelect(sel, { maxHeight = 220 } = {}) {
+    if (!sel || sel.dataset.hgEnhanced) return sel;
+    sel.dataset.hgEnhanced = "1";
+
+    if (!this._hgSelectDocBound) {
+      this._hgSelectDocBound = true;
+      const closeAll = (except) => {
+        document.querySelectorAll(".hg-select.open").forEach((w) => {
+          if (w === except) return;
+          w.classList.remove("open");
+          const m = w.querySelector(".hg-select-menu");
+          if (m) m.hidden = true;
+        });
+      };
+      this._closeAllSelects = closeAll;
+      document.addEventListener("click", (ev) => {
+        const hit = ev.target.closest(".hg-select");
+        closeAll(hit || null);
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") closeAll(null);
+      });
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "hg-select";
+    sel.parentNode.insertBefore(wrap, sel);
+    sel.hidden = true;
+    wrap.appendChild(sel);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hg-select-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = `<span class="hg-select-label"></span><span class="hg-select-caret" aria-hidden="true">▾</span>`;
+
+    const menu = document.createElement("div");
+    menu.className = "hg-select-menu";
+    menu.setAttribute("role", "listbox");
+    menu.style.maxHeight = `${maxHeight}px`;
+    menu.hidden = true;
+
+    wrap.append(btn, menu);
+
+    const labelEl = btn.querySelector(".hg-select-label");
+
+    const syncLabel = () => {
+      const opt = sel.options[sel.selectedIndex];
+      labelEl.textContent = opt ? opt.textContent : "";
+      menu.querySelectorAll(".hg-select-opt").forEach((el) => {
+        el.classList.toggle("active", el.dataset.val === sel.value);
+      });
+    };
+
+    const rebuildMenu = () => {
+      menu.innerHTML = "";
+      const addOpt = (o) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "hg-select-opt" + (o.value === sel.value ? " active" : "");
+        item.dataset.val = o.value;
+        item.textContent = o.textContent;
+        item.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const changed = sel.value !== o.value;
+          sel.value = o.value;
+          wrap.classList.remove("open");
+          menu.hidden = true;
+          btn.setAttribute("aria-expanded", "false");
+          syncLabel();
+          if (changed) sel.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        menu.appendChild(item);
+      };
+      for (const child of sel.children) {
+        if (child.tagName === "OPTGROUP") {
+          const grp = document.createElement("div");
+          grp.className = "hg-select-group";
+          grp.textContent = child.label;
+          menu.appendChild(grp);
+          for (const o of child.children) addOpt(o);
+        } else if (child.tagName === "OPTION") {
+          addOpt(child);
+        }
+      }
+      syncLabel();
+    };
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      this._closeAllSelects(null);
+      if (willOpen) {
+        rebuildMenu();
+        const rect = btn.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const spaceAbove = rect.top;
+        menu.classList.toggle("drop-up", spaceBelow < maxHeight + 16 && spaceAbove > spaceBelow);
+        menu.hidden = false;
+        wrap.classList.add("open");
+        btn.setAttribute("aria-expanded", "true");
+        const activeEl = menu.querySelector(".hg-select-opt.active");
+        if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+      }
+    });
+
+    sel.addEventListener("change", syncLabel);
+    rebuildMenu();
+    return sel;
   },
 
   renderLineChart(points, valueKey, unitLabel = "lb") {

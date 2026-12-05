@@ -7,7 +7,6 @@
   let availEquipment = [];
   let allEqItems = [];
 
-  let filterMuscle = "";
   let filterEq = "";
   let searchQ = "";
 
@@ -15,6 +14,7 @@
 
   const sectionCollapsed = { equipment: true, exercises: true };
   const openEqGroups = new Set();
+  const openAccItems = new Set();
   const openExGroups = new Set();
 
   function fmtCat(c) {
@@ -70,14 +70,16 @@
       HG.api("api/equipment"),
       HG.api("api/exercises"),
     ]);
-    eqCategories = eqData.categories || [];
-    muscleGroups = eqData.muscle_groups || [];
+    eqCategories = [...(eqData.categories || [])].sort((a, b) => fmtCat(a).localeCompare(fmtCat(b)));
+    muscleGroups = [...(eqData.muscle_groups || [])].sort((a, b) => a.localeCompare(b));
     availCategories = exData.available_categories || [];
     availEquipment = exData.available_equipment || [];
     allEqItems = eqData.equipment || [];
 
     const filterTypeCats = eqCategories.filter((c) => c !== "plates" && c !== "accessory" && availCategories.includes(c));
-    const filterAccessories = availEquipment.filter((eq) => eq.category === "accessory");
+    const filterAccessories = availEquipment
+      .filter((eq) => eq.category === "accessory")
+      .sort((a, b) => a.name.localeCompare(b.name));
 
     root.innerHTML = `
       <div class="card">
@@ -109,10 +111,6 @@
         <div id="gymExBody" ${sectionCollapsed.exercises ? "hidden" : ""}>
           <div class="filter-bar">
             <input id="exSearchInp" type="search" placeholder="Search exercises..." value="${HG.escapeHtml(searchQ)}">
-            <select id="exMuscleSel">
-              <option value="">All muscles</option>
-              ${muscleGroups.map((m) => `<option value="${m}" ${filterMuscle === m ? "selected" : ""}>${m}</option>`).join("")}
-            </select>
             <select id="exEqSel">
               <option value="">All equipment</option>
               ${filterTypeCats.map((c) => `<option value="${c}" ${filterEq === c ? "selected" : ""}>${fmtCat(c)}</option>`).join("")}
@@ -152,8 +150,8 @@
     renderEquipmentList();
 
     HG.$("exSearchInp").addEventListener("input", (e) => { searchQ = e.target.value; loadExerciseList(); });
-    HG.$("exMuscleSel").addEventListener("change", (e) => { filterMuscle = e.target.value; loadExerciseList(); });
     HG.$("exEqSel").addEventListener("change", (e) => { filterEq = e.target.value; loadExerciseList(); });
+    HG.enhanceSelect(HG.$("exEqSel"));
 
     await loadExerciseList();
   }
@@ -203,6 +201,7 @@
       wrap.className = "ex-group";
 
       const groupCount = items.reduce((sum, eq) => {
+        if (cat === "accessory") return sum + 1;
         const srs = getEquipmentSizeRows(eq);
         return sum + (srs.length || 1);
       }, 0);
@@ -234,16 +233,33 @@
 
       for (const eq of items) {
         const sizeRows = getEquipmentSizeRows(eq);
+        const isCollapsibleAcc = cat === "accessory" && sizeRows.length > 0;
+        const nameOrCatMatch =
+          !q || eq.name.toLowerCase().includes(q) || fmtCat(eq.category).toLowerCase().includes(q);
+        const accOpen = isCollapsibleAcc && ((!nameOrCatMatch && activeFilter) || openAccItems.has(eq.id));
+
         const row = document.createElement("div");
         row.className = "ex-row";
-        row.innerHTML = `
-          <div class="ex-row-info">
-            <div class="ex-row-title">
-              <span>${HG.escapeHtml(eq.name)}</span>
+        if (isCollapsibleAcc) {
+          row.innerHTML = `
+            <div class="ex-row-info">
+              <button type="button" class="eq-acc-toggle${accOpen ? "" : " collapsed"}" aria-expanded="${accOpen}">
+                <span class="caret">▾</span>
+                <span>${HG.escapeHtml(eq.name)}</span>
+                <span class="pill muted-pill">${sizeRows.length}</span>
+              </button>
             </div>
-            ${!sizeRows.length && eq.summary ? `<span class="muted small">${HG.escapeHtml(eq.summary)}</span>` : ""}
-          </div>
-        `;
+          `;
+        } else {
+          row.innerHTML = `
+            <div class="ex-row-info">
+              <div class="ex-row-title">
+                <span>${HG.escapeHtml(eq.name)}</span>
+              </div>
+              ${!sizeRows.length && eq.summary ? `<span class="muted small">${HG.escapeHtml(eq.summary)}</span>` : ""}
+            </div>
+          `;
+        }
         if (HG.user.admin) {
           const acts = document.createElement("div");
           acts.className = "actions";
@@ -269,11 +285,22 @@
         body.appendChild(row);
 
         if (sizeRows.length) {
-          const nameOrCatMatch =
-            !q || eq.name.toLowerCase().includes(q) || fmtCat(eq.category).toLowerCase().includes(q);
           const visibleSizes = nameOrCatMatch
             ? sizeRows
             : sizeRows.filter((sr) => sr.label.toLowerCase().includes(q) || sr.qtyLabel.toLowerCase().includes(q));
+          const sizesContainer = isCollapsibleAcc ? document.createElement("div") : body;
+          if (isCollapsibleAcc) {
+            sizesContainer.hidden = !accOpen;
+            const toggleBtn = row.querySelector(".eq-acc-toggle");
+            toggleBtn.addEventListener("click", () => {
+              const nowOpen = sizesContainer.hidden;
+              sizesContainer.hidden = !nowOpen;
+              toggleBtn.classList.toggle("collapsed", !nowOpen);
+              toggleBtn.setAttribute("aria-expanded", String(nowOpen));
+              if (nowOpen) openAccItems.add(eq.id);
+              else openAccItems.delete(eq.id);
+            });
+          }
           for (const sr of visibleSizes) {
             const srow = document.createElement("div");
             srow.className = "eq-size-row";
@@ -281,8 +308,9 @@
               <span>${HG.escapeHtml(sr.label)}</span>
               <span class="pill muted-pill">${HG.escapeHtml(sr.qtyLabel)}</span>
             `;
-            body.appendChild(srow);
+            sizesContainer.appendChild(srow);
           }
+          if (isCollapsibleAcc) body.appendChild(sizesContainer);
         }
       }
 
@@ -293,7 +321,6 @@
 
   async function loadExerciseList() {
     const params = new URLSearchParams();
-    if (filterMuscle) params.set("muscle", filterMuscle);
     if (filterEq) params.set("equipment", filterEq);
     if (searchQ.trim()) params.set("q", searchQ.trim());
 
@@ -314,14 +341,12 @@
     for (const m of muscleGroups) grouped.set(m, []);
     grouped.set("Other", []);
     for (const ex of exs) {
-      const key = (filterMuscle && (ex.primary_muscles.includes(filterMuscle) || ex.secondary_muscles.includes(filterMuscle)))
-        ? filterMuscle
-        : (ex.primary_muscles[0] || "Other");
+      const key = ex.primary_muscles[0] || "Other";
       if (!grouped.has(key)) grouped.set(key, []);
       grouped.get(key).push(ex);
     }
 
-    const activeFilter = Boolean(searchQ.trim() || filterMuscle || filterEq);
+    const activeFilter = Boolean(searchQ.trim() || filterEq);
     const nonEmptyGroups = [...grouped.entries()].filter(([, arr]) => arr.length > 0);
 
     for (const [groupName, items] of nonEmptyGroups) {
@@ -392,7 +417,9 @@
 
   function openEquipmentModal(existing, allowedCats, modalTitle) {
     const cfg = existing?.config || {};
-    const cats = allowedCats && allowedCats.length ? allowedCats : eqCategories;
+    const cats = [...(allowedCats && allowedCats.length ? allowedCats : eqCategories)].sort((a, b) =>
+      fmtCat(a).localeCompare(fmtCat(b))
+    );
     const cat = existing?.category || cats[0] || "dumbbells";
 
     // Mutable row states for interactive '+' builders
@@ -558,6 +585,7 @@
     };
 
     HG.$("eqCat").addEventListener("change", renderCfg);
+    HG.enhanceSelect(HG.$("eqCat"));
     renderCfg();
 
     HG.$("eqForm").addEventListener("submit", async (e) => {
