@@ -115,6 +115,9 @@
       };
       copyIf("weight_lb");
       copyIf("reps");
+      if (completedSet._plateCounts && (!completedSet.is_warmup || !nextSet._plateCounts)) {
+        nextSet._plateCounts = { ...completedSet._plateCounts };
+      }
       if (changed) {
         queueSetPatch(sessionId, nextSet, () => ({
           is_warmup: Boolean(nextSet.is_warmup),
@@ -768,6 +771,8 @@
         totalTagEl: barTotalEl,
         isBarbell: barW > 0,
         getBarWeight: () => barW,
+        initialCounts: st._plateCounts,
+        onCountsChange: (c) => { st._plateCounts = c; },
         onBarWeightChange: (newW) => {
           barW = newW;
           ex.bar_weight_lb = newW;

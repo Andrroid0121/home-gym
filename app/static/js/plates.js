@@ -73,6 +73,8 @@
     totalTagEl,
     isBarbell,
     getBarWeight,
+    initialCounts,
+    onCountsChange,
     onBarWeightChange,
     onChange,
   }) {
@@ -177,6 +179,7 @@
       for (const p of inv) totalPlates += p.w * (counts[p.w] || 0);
       totalPlates = Math.round(totalPlates * 10) / 10;
       input.value = totalPlates > 0 ? String(totalPlates) : "";
+      if (onCountsChange) onCountsChange({ ...counts });
       syncTotalLabel();
       renderPickerState();
       if (onChange) onChange();
@@ -228,10 +231,30 @@
     input.addEventListener("input", () => {
       syncTotalLabel();
       syncCountsFromTotal(isBarbell ? fromPlates(input.value) : (Number(input.value) || 0));
+      if (onCountsChange) onCountsChange({ ...counts });
       renderPickerState();
     });
 
-    syncCountsFromTotal(isBarbell ? fromPlates(input.value) : (Number(input.value) || 0));
+    const initTotal = isBarbell ? fromPlates(input.value) : (Number(input.value) || 0);
+    const initPlatesOnly = Math.max(0, Math.round((initTotal - getCurBar()) * 10) / 10);
+    let usedSavedCounts = false;
+    if (initialCounts && typeof initialCounts === "object") {
+      let savedSum = 0;
+      for (const p of inv) {
+        const c = Math.max(0, Math.min(p.max, parseInt(initialCounts[p.w], 10) || 0));
+        savedSum += p.w * c;
+      }
+      if (Math.abs(Math.round(savedSum * 10) / 10 - initPlatesOnly) < 1e-6) {
+        for (const p of inv) {
+          counts[p.w] = Math.max(0, Math.min(p.max, parseInt(initialCounts[p.w], 10) || 0));
+        }
+        usedSavedCounts = true;
+      }
+    }
+    if (!usedSavedCounts) {
+      syncCountsFromTotal(initTotal);
+    }
+    if (onCountsChange) onCountsChange({ ...counts });
     syncTotalLabel();
     renderPickerState();
     container.appendChild(picker);
