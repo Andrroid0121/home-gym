@@ -51,6 +51,7 @@
             `<option value="${c.id}" ${HG.actAsUserId === c.id ? "selected" : ""}>Coach: ${HG.escapeHtml(c.display_name)}</option>`
         )
         .join("");
+    HG.enhanceSelect(sel);
 
     if (HG.actAsUserId) {
       banner.hidden = false;

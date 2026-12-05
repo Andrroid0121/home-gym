@@ -976,6 +976,31 @@ textarea {
   min-width: 0;
 }
 
+.hg-select-native {
+  display: none !important;
+}
+
+.hg-select.hg-select-auto {
+  width: auto;
+}
+
+.hg-select.hg-select-coach {
+  width: auto;
+}
+
+.hg-select.hg-select-coach .hg-select-btn {
+  background: var(--surface-2);
+  border-color: var(--amber);
+  padding: 6px 10px;
+  min-height: 34px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.inline-form .hg-select {
+  flex: 1;
+}
+
 .hg-select-btn {
   width: 100%;
   min-height: 42px;

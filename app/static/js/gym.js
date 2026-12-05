@@ -579,6 +579,7 @@
         HG.$("cfgWeightSrc").addEventListener("change", (e) => {
           HG.$("cfgStackFields").hidden = e.target.value === "plates";
         });
+        HG.enhanceSelect(HG.$("cfgWeightSrc"));
       } else {
         box.innerHTML = "";
       }
@@ -741,6 +742,9 @@
         </div>
       </form>`
     );
+
+    HG.enhanceSelect(HG.$("exLat"));
+    HG.enhanceSelect(HG.$("exLoad"));
 
     const delExBtn = HG.$("delExBtn");
     if (delExBtn && existing) {

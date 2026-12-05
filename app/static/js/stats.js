@@ -268,6 +268,7 @@
       currentDays = parseInt(e.target.value, 10);
       renderStatsView();
     });
+    HG.enhanceSelect(HG.$("statsRangeSel"));
 
     // Interactive chart wiring
     if (!chartState.exerciseId && prs.length) {
@@ -384,6 +385,9 @@
 
     syncChartExDropdown();
     syncMetricDropdown();
+    ["chartScopeSel", "chartMuscleSel", "chartExMuscleSel", "chartExSel", "chartMetricSel"].forEach((id) => {
+      HG.enhanceSelect(HG.$(id));
+    });
     renderChartBody();
 
     // Filterable PR list
@@ -432,6 +436,7 @@
     if (HG.$("prSearchInp")) {
       HG.$("prSearchInp").addEventListener("input", (e) => { prSearch = e.target.value; renderPrsList(); });
       HG.$("prMuscleSel").addEventListener("change", (e) => { prMuscle = e.target.value; renderPrsList(); });
+      HG.enhanceSelect(HG.$("prMuscleSel"));
       renderPrsList();
     }
 

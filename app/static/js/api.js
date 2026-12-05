@@ -274,6 +274,7 @@ window.HG = {
     eSel.addEventListener("change", refresh);
     this.enhanceSelect(mSel);
     this.enhanceSelect(eSel);
+    this.enhanceSelect(sel);
     refresh();
   },
 
@@ -303,13 +304,17 @@ window.HG = {
 
     const wrap = document.createElement("div");
     wrap.className = "hg-select";
+    if (sel.classList.contains("coach-select")) wrap.classList.add("hg-select-coach");
+    if (sel.style.width === "auto") wrap.classList.add("hg-select-auto");
+    wrap.hidden = sel.hidden;
     sel.parentNode.insertBefore(wrap, sel);
-    sel.hidden = true;
+    sel.classList.add("hg-select-native");
     wrap.appendChild(sel);
 
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "hg-select-btn";
+    btn.disabled = sel.disabled;
     btn.setAttribute("aria-haspopup", "listbox");
     btn.setAttribute("aria-expanded", "false");
     btn.innerHTML = `<span class="hg-select-label"></span><span class="hg-select-caret" aria-hidden="true">▾</span>`;
@@ -331,6 +336,13 @@ window.HG = {
         el.classList.toggle("active", el.dataset.val === sel.value);
       });
     };
+
+    const obs = new MutationObserver(() => {
+      wrap.hidden = sel.hidden;
+      btn.disabled = sel.disabled;
+      syncLabel();
+    });
+    obs.observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "disabled"] });
 
     const rebuildMenu = () => {
       menu.innerHTML = "";
