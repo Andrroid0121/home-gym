@@ -220,6 +220,7 @@
     const data = await HG.api("api/sessions/active");
     const prevId = activeSession?.id;
     activeSession = data.active;
+    if (activeSession) activeSession._syncedAtMs = Date.now();
     if (activeSession) {
       await HG.ensureEquipment();
       if (activeSession.id !== prevId) {
@@ -238,8 +239,9 @@
     stopElapsedClock();
     stopHoldTimer();
     const s = activeSession;
-    const startedMs = Date.parse(s.started_at);
-    const pausedSec = Number(s.paused_sec || 0);
+    if (!s._syncedAtMs) s._syncedAtMs = Date.now();
+    const baseElapsed = Number(s.elapsed_sec || 0);
+    const syncedAtMs = s._syncedAtMs;
     const isPaused = Boolean(s.is_paused);
 
     root.innerHTML = `
@@ -267,9 +269,8 @@
     const tick = () => {
       const el = HG.$("liveElapsed");
       if (!el) return stopElapsedClock();
-      const refMs = isPaused && s.paused_at ? Date.parse(s.paused_at) : Date.now();
-      const secs = Math.max(0, Math.floor((refMs - startedMs) / 1000) - pausedSec);
-      el.textContent = HG.fmtDuration(secs);
+      const extra = isPaused ? 0 : Math.max(0, Math.floor((Date.now() - syncedAtMs) / 1000));
+      el.textContent = HG.fmtDuration(baseElapsed + extra);
     };
     tick();
     if (!isPaused) {
@@ -280,6 +281,7 @@
     HG.$("pauseSessionBtn").addEventListener("click", async () => {
       const action = s.is_paused ? "resume" : "pause";
       activeSession = await HG.api(`api/sessions/${s.id}/${action}`, { method: "POST" });
+      activeSession._syncedAtMs = Date.now();
       if (action === "pause") pauseRestTimer();
       else resumeRestTimer();
       renderActiveSession(root);
@@ -397,6 +399,7 @@
     card.querySelector(".swap-ex-btn").addEventListener("click", () => openSwapExerciseModal(ex));
     card.querySelector(".add-set-btn").addEventListener("click", async () => {
       activeSession = await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
+      activeSession._syncedAtMs = Date.now();
       renderActiveSession(root);
     });
 
@@ -859,6 +862,7 @@
           method: "POST",
           body: { exercise_id: newExId },
         });
+        activeSession._syncedAtMs = Date.now();
         await HG.ensureEquipment();
         HG.closeModal();
         renderActiveSession(HG.$("view-workout"));
@@ -900,6 +904,7 @@
           superset_group: HG.$("pickSessSS").value.trim(),
         },
       });
+      activeSession._syncedAtMs = Date.now();
       activeExIndex = Math.max(0, activeSession.exercises.length - 1);
       await HG.ensureEquipment();
       HG.closeModal();

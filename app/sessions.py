@@ -185,6 +185,16 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
     paused_at = sess_row["paused_at"] if "paused_at" in sess_row.keys() else None
     paused_sec = int(sess_row["paused_sec"] or 0) if "paused_sec" in sess_row.keys() else 0
 
+    if sess_row["ended_at"] is not None:
+        elapsed_sec = int(sess_row["duration_sec"] or 0)
+    else:
+        try:
+            started_dt = datetime.fromisoformat(sess_row["started_at"])
+            ref_dt = datetime.fromisoformat(paused_at) if paused_at else datetime.now()
+            elapsed_sec = max(0, int((ref_dt - started_dt).total_seconds()) - paused_sec)
+        except ValueError:
+            elapsed_sec = 0
+
     return {
         "id": sess_row["id"],
         "user_id": sess_row["user_id"],
@@ -198,6 +208,7 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
         "paused_at": paused_at,
         "paused_sec": paused_sec,
         "is_paused": paused_at is not None,
+        "elapsed_sec": elapsed_sec,
         "duration_sec": sess_row["duration_sec"],
         "total_volume_lb": round(running_volume, 1) if sess_row["ended_at"] is None else sess_row["total_volume_lb"],
         "notes": sess_row["notes"],
