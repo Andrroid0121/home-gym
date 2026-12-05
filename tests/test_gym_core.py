@@ -98,8 +98,12 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert "Barbell Bench Press" not in names_bpr
 
     admin.post("/api/admin/equipment", json={"name": "Adjustable Bench", "category": "bench"})
-    names_all = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
+    avail_with_all = member.get("/api/exercises").get_json()["exercises"]
+    names_all = {e["name"] for e in avail_with_all}
     assert "Barbell Bench Press" in names_all
+    # Plates are implied and hidden from display names; equipment displays by type
+    bb_bench = next(e for e in avail_with_all if e["name"] == "Barbell Bench Press")
+    assert bb_bench["equipment_names"] == ["Barbell", "Bench", "Rack"]
 
     # Member can see added equipment, but cannot edit or delete it
     member_eq = member.get("/api/equipment").get_json()["equipment"]
@@ -108,12 +112,14 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert member.put(f"/api/admin/equipment/{cable_id}", json={"name": "Hacked"}).status_code == 403
     assert member.delete(f"/api/admin/equipment/{cable_id}").status_code == 403
 
-    # Admin CAN create an exercise using specific named equipment IDs
+    # Admin adds an accessory and creates an exercise with category + specific accessory
+    rope_id = admin.post("/api/admin/equipment", json={"name": "Tricep Rope", "category": "accessory"}).get_json()["id"]
     r_ok_ex = admin.post(
         "/api/admin/exercises",
         json={
             "name": "High-to-Low Cable Chop",
-            "required_equipment_ids": [cable_id],
+            "required_equipment": ["pulley"],
+            "required_equipment_ids": [rope_id],
             "laterality": "unilateral",
             "load_type": "per_side",
             "primary_muscles": ["Core"],
@@ -124,8 +130,9 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert r_ok_ex.status_code == 201
     ex_id = r_ok_ex.get_json()["id"]
     assert r_ok_ex.get_json()["url"] == "https://example.com/cable-chop"
-    assert r_ok_ex.get_json()["required_equipment_ids"] == [cable_id]
-    assert r_ok_ex.get_json()["equipment_names"] == ["Cable Pulley"]
+    assert r_ok_ex.get_json()["required_equipment"] == ["pulley", "accessory"]
+    assert r_ok_ex.get_json()["required_equipment_ids"] == [rope_id]
+    assert r_ok_ex.get_json()["equipment_names"] == ["Pulley", "Tricep Rope"]
 
     # Member can see the exercise, but cannot edit or delete it
     assert member.put(f"/api/admin/exercises/{ex_id}", json={"name": "Hacked"}).status_code == 403

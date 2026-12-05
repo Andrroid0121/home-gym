@@ -158,21 +158,21 @@ def exercise_dict(row, avail_cats=None, eq_by_id=None, avail_by_cat=None):
     ids_raw = row["required_equipment_ids_json"] if "required_equipment_ids_json" in row.keys() else "[]"
     req_ids = [int(x) for x in _parse_json_safe(ids_raw, []) if _is_num(x)]
 
-    eq_names = []
+    acc_names = []
     if req_ids and eq_by_id is not None:
         for eid in req_ids:
-            if eid in eq_by_id:
-                eq_names.append(eq_by_id[eid]["name"])
-    elif avail_by_cat is not None:
-        for cat in req_eq:
-            if cat == "bodyweight":
-                eq_names.append("Bodyweight")
-            elif avail_by_cat.get(cat):
-                eq_names.append(avail_by_cat[cat][0]["name"])
-            else:
-                eq_names.append(cat.replace("_", " ").title())
-    else:
-        eq_names = [c.replace("_", " ").title() for c in req_eq]
+            if eid in eq_by_id and eq_by_id[eid]["category"] == "accessory":
+                acc_names.append(eq_by_id[eid]["name"])
+
+    eq_names = []
+    has_other = any(c != "plates" for c in req_eq) or bool(acc_names)
+    for cat in req_eq:
+        if cat == "plates" and has_other:
+            continue
+        if cat == "accessory" and acc_names:
+            continue
+        eq_names.append(cat.replace("_", " ").title())
+    eq_names.extend(acc_names)
 
     d = {
         "id": row["id"],
@@ -192,10 +192,16 @@ def exercise_dict(row, avail_cats=None, eq_by_id=None, avail_by_cat=None):
         "created_at": row["created_at"],
     }
     if avail_cats is not None:
+        cats_ok = all(c in avail_cats for c in req_eq)
         if req_ids and eq_by_id is not None:
-            d["available_in_gym"] = all(eid in eq_by_id and eq_by_id[eid]["available"] for eid in req_ids)
+            acc_ok = all(
+                eq_by_id[eid]["available"]
+                for eid in req_ids
+                if eid in eq_by_id and eq_by_id[eid]["category"] == "accessory"
+            )
+            d["available_in_gym"] = cats_ok and acc_ok
         else:
-            d["available_in_gym"] = all(c in avail_cats for c in req_eq)
+            d["available_in_gym"] = cats_ok
     return d
 
 
@@ -274,16 +280,17 @@ def _parse_required_equipment(body, fallback_list=None):
 
 
 def _resolve_equipment_selection(gdb, body, *, restrict_to_available=False, fallback_cats=None, fallback_ids=None):
-    """Resolve either named `required_equipment_ids` or category-based `required_equipment`."""
+    """Resolve category-based `required_equipment` and/or specific `required_equipment_ids` (e.g. accessories)."""
     eq_by_id, avail_by_cat, avail_cats = equipment_lookup(gdb)
+    has_cats = body.get("required_equipment") is not None or body.get("equipment_category") is not None
     raw_ids = body.get("required_equipment_ids")
 
+    clean_ids = []
+    id_cats = []
+    include_bw = False
     if raw_ids is not None:
         if not isinstance(raw_ids, list):
             raise ValueError("required_equipment_ids must be a list.")
-        clean_ids = []
-        cats = []
-        include_bw = False
         for item in raw_ids:
             if str(item).strip().lower() == "bodyweight":
                 include_bw = True
@@ -299,8 +306,40 @@ def _resolve_equipment_selection(gdb, body, *, restrict_to_available=False, fall
             if eid not in clean_ids:
                 clean_ids.append(eid)
             cat = eq_by_id[eid]["category"]
-            if cat not in cats:
-                cats.append(cat)
+            if cat not in id_cats:
+                id_cats.append(cat)
+
+    if has_cats:
+        raw_cat_list = body.get("required_equipment")
+        if raw_cat_list is None:
+            raw_cat_list = [body.get("equipment_category")]
+        if isinstance(raw_cat_list, str):
+            raw_cat_list = [raw_cat_list]
+        cats = []
+        for item in raw_cat_list:
+            c = str(item or "").strip().lower()
+            if not c:
+                continue
+            if c not in EQUIPMENT_CATEGORIES:
+                raise ValueError(f"Equipment category '{c}' must be one of: {', '.join(EQUIPMENT_CATEGORIES)}.")
+            if c not in cats:
+                cats.append(c)
+        for c in id_cats:
+            if c not in cats:
+                cats.append(c)
+        if include_bw and "bodyweight" not in cats:
+            cats.append("bodyweight")
+        if not cats:
+            raise ValueError("Select at least one required equipment type or accessory.")
+        if restrict_to_available:
+            missing = [c for c in cats if c not in avail_cats]
+            if missing:
+                raise ValueError(f"Equipment not currently available in this gym: {', '.join(missing)}.")
+        final_ids = clean_ids if raw_ids is not None else list(fallback_ids or [])
+        return cats, final_ids, eq_by_id, avail_by_cat, avail_cats
+
+    if raw_ids is not None:
+        cats = list(id_cats)
         if include_bw or not clean_ids:
             if "bodyweight" not in cats:
                 cats.append("bodyweight")

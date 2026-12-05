@@ -401,22 +401,22 @@ TOOLS = [
     {
         "name": "add_exercise",
         "admin_only": True,
-        "description": "[Admin] Add a custom exercise to the Home Gym library (restricted to equipment in the gym). Prefer passing required_equipment_ids using actual equipment IDs from list_equipment (or ['bodyweight'] for bodyweight).",
+        "description": "[Admin] Add a custom exercise to the Home Gym library (restricted to equipment in the gym). Pass required_equipment for equipment types (e.g. ['barbell', 'bench', 'rack'] or ['pulley']) and optionally required_equipment_ids for specific accessories (e.g. [5] for Tricep Rope).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string"},
-                "required_equipment_ids": {
-                    "type": "array",
-                    "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
-                    "description": "Preferred: list of actual equipment IDs from list_equipment (and/or 'bodyweight'), e.g. [3, 5] for a Pulley + Rope Attachment.",
-                },
                 "required_equipment": {
                     "type": "array",
                     "items": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
-                    "description": "Category fallback if required_equipment_ids is omitted (e.g. ['barbell', 'plates', 'bench', 'rack']).",
+                    "description": "Preferred: list of required equipment types (e.g. ['barbell', 'bench', 'rack'], ['pulley'], ['bodyweight']). Plates are implied for barbells.",
                 },
-                "equipment_category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES), "description": "Single category fallback if required_equipment_ids and required_equipment are omitted."},
+                "required_equipment_ids": {
+                    "type": "array",
+                    "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
+                    "description": "Optional: specific accessory equipment IDs from list_equipment (e.g. [5] for Tricep Rope).",
+                },
+                "equipment_category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES), "description": "Single category fallback if required_equipment and required_equipment_ids are omitted."},
                 "laterality": {"type": "string", "enum": list(LATERALITIES), "description": "'bilateral' or 'unilateral' (logs Left & Right separately)."},
                 "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/pulley), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), 'bodyweight', or 'timed' (isometric/duration hold in seconds)."},
                 "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
@@ -430,22 +430,22 @@ TOOLS = [
     {
         "name": "update_exercise",
         "admin_only": True,
-        "description": "[Admin] Update an existing exercise's name, linked equipment (required_equipment_ids), URL, notes, laterality, load_type, or muscle groups.",
+        "description": "[Admin] Update an existing exercise's name, equipment types (required_equipment), optional accessories (required_equipment_ids), URL, notes, laterality, load_type, or muscle groups.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "exercise_id": {"type": "integer"},
                 "exercise_name": {"type": "string", "description": "Lookup by current name if exercise_id is omitted."},
                 "name": {"type": "string", "description": "New name (optional)."},
-                "required_equipment_ids": {
-                    "type": "array",
-                    "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
-                    "description": "Actual equipment IDs from list_equipment (and/or 'bodyweight').",
-                },
                 "required_equipment": {
                     "type": "array",
                     "items": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
-                    "description": "Category fallback if required_equipment_ids is omitted.",
+                    "description": "Required equipment types (e.g. ['barbell', 'bench', 'rack'], ['pulley']).",
+                },
+                "required_equipment_ids": {
+                    "type": "array",
+                    "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
+                    "description": "Optional specific accessory equipment IDs from list_equipment (pass [] to clear).",
                 },
                 "url": {"type": "string"},
                 "notes": {"type": "string"},

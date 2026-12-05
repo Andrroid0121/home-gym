@@ -524,7 +524,7 @@ textarea {
   flex: 1;
 }
 
-.list-item .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.list-item .actions, .ex-row .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
 
 /* Live Session */
 .session-banner {
@@ -1376,4 +1376,20 @@ code {
   flex-wrap: wrap;
   font-weight: 600;
   font-size: 0.9rem;
+}
+
+.eq-size-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 13px 6px 26px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.eq-size-row .pill {
+  min-width: 60px;
+  text-align: center;
 }

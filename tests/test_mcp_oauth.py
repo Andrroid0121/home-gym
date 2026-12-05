@@ -180,7 +180,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
         ).get_json()["result"]["content"][0]["text"]
     )
     assert added_ex["required_equipment_ids"] == [pulley_eq["id"], rope_eq["id"]]
-    assert added_ex["equipment_names"] == ["Home Pulley", "Tricep Rope"]
+    assert added_ex["equipment_names"] == ["Pulley", "Tricep Rope"]
 
     # Update exercise equipment_ids via MCP
     upd_ex = json.loads(
@@ -194,7 +194,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
         ).get_json()["result"]["content"][0]["text"]
     )
     assert upd_ex["required_equipment_ids"] == [pulley_eq["id"]]
-    assert upd_ex["equipment_names"] == ["Home Pulley"]
+    assert upd_ex["equipment_names"] == ["Pulley"]
 
     # Delete exercise via MCP (blocked for non-admin, allowed for admin)
     assert rpc(
