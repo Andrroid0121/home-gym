@@ -358,9 +358,7 @@
         const row = document.createElement("div");
         row.className = "ex-row";
         const eqNames = ex.equipment_names && ex.equipment_names.length ? ex.equipment_names : [fmtCat(ex.equipment_category)];
-        const subParts = [eqNames.join(" + ")];
-        if (ex.laterality === "unilateral") subParts.push("Left & Right");
-        if (ex.secondary_muscles.length) subParts.push("+" + ex.secondary_muscles.join(", "));
+        const allMuscles = [...(ex.primary_muscles || []), ...(ex.secondary_muscles || [])];
 
         row.innerHTML = `
           <div class="ex-row-info">
@@ -369,7 +367,11 @@
               ${ex.laterality === "unilateral" ? '<span class="pill amber">L / R</span>' : ""}
               ${ex.url ? `<a class="pill blue" href="${HG.escapeHtml(ex.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Link ↗</a>` : ""}
             </div>
-            <span class="muted small">${HG.escapeHtml(subParts.join(" · "))}</span>
+            <div class="ex-row-meta">
+              <span class="ex-meta-label">Gear</span>
+              <span>${HG.escapeHtml(eqNames.join(", "))}</span>
+              ${allMuscles.length ? `<span class="ex-meta-label">Muscles</span><span>${HG.escapeHtml(allMuscles.join(", "))}</span>` : ""}
+            </div>
           </div>
         `;
         if (HG.user.admin) {
