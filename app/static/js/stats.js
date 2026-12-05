@@ -44,10 +44,26 @@
         </div>
 
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-label">Sessions</div><div class="kpi-val">${overview.total_sessions}</div></div>
-          <div class="kpi"><div class="kpi-label">Total Time</div><div class="kpi-val">${HG.fmtDuration(overview.total_duration_sec)}</div></div>
-          <div class="kpi"><div class="kpi-label">Weight Lifted</div><div class="kpi-val">${HG.fmtVolume(overview.total_volume_lb)}</div></div>
-          <div class="kpi"><div class="kpi-label">Avg Hours / Week</div><div class="kpi-val">${overview.avg_hours_per_week} hrs/wk</div></div>
+          <div class="kpi">
+            <div class="kpi-label">Sessions</div>
+            <div class="kpi-val">${overview.total_sessions}</div>
+            <div class="kpi-sub">${overview.sessions_per_week ?? 0} / wk</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Avg Session</div>
+            <div class="kpi-val">${HG.fmtDuration(overview.avg_duration_sec)}</div>
+            <div class="kpi-sub">${currentDays === 90 || currentDays === 0 ? `${overview.avg_hours_per_month ?? 0} hrs/mo` : `${HG.fmtDuration(overview.total_duration_sec)} total`}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Sets / Week</div>
+            <div class="kpi-val">${overview.sets_per_week ?? 0}</div>
+            <div class="kpi-sub">${overview.total_working_sets ?? 0} working set${overview.total_working_sets === 1 ? "" : "s"}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Weight Lifted</div>
+            <div class="kpi-val">${HG.fmtVolume(overview.total_volume_lb)}</div>
+            <div class="kpi-sub">${HG.fmtVolume(overview.avg_volume_per_session ?? 0)} / session</div>
+          </div>
         </div>
       </div>
 

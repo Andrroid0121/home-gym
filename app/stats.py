@@ -110,10 +110,28 @@ def compute_stats_overview(gdb, user_id, days=30):
     total_duration_sec = sum(int(r["duration_sec"] or 0) for r in rows)
     total_volume_lb = round(sum(float(r["total_volume_lb"] or 0) for r in rows), 1)
     avg_duration_sec = int(total_duration_sec / total_sessions) if total_sessions else 0
+    avg_volume_per_session = round(total_volume_lb / total_sessions, 1) if total_sessions else 0.0
 
-    # Average training hours per week over the selected window
+    # Count completed working sets (excluding warm-ups) across sessions in this window
+    if rows:
+        sids = [r["id"] for r in rows]
+        ph = ",".join("?" for _ in sids)
+        total_working_sets = gdb.execute(
+            f"SELECT COUNT(*) FROM session_sets ss "
+            f"JOIN session_exercises se ON se.id = ss.session_exercise_id "
+            f"WHERE se.session_id IN ({ph}) AND COALESCE(ss.is_warmup, 0) = 0 "
+            f"AND (ss.done = 1 OR ss.left_done = 1 OR ss.right_done = 1)",
+            sids,
+        ).fetchone()[0]
+    else:
+        total_working_sets = 0
+
+    # Average per-week & per-month pacing over the selected window
     if not rows:
         avg_hours_per_week = 0.0
+        avg_hours_per_month = 0.0
+        sessions_per_week = 0.0
+        sets_per_week = 0.0
     else:
         if days and days > 0:
             weeks = max(1.0, days / 7.0)
@@ -125,6 +143,9 @@ def compute_stats_overview(gdb, user_id, days=30):
                 span_days = 7
             weeks = span_days / 7.0
         avg_hours_per_week = round((total_duration_sec / 3600.0) / weeks, 1)
+        avg_hours_per_month = round((total_duration_sec / 3600.0) / max(1.0, weeks / 4.345), 1)
+        sessions_per_week = round(total_sessions / weeks, 1)
+        sets_per_week = round(total_working_sets / weeks, 1)
 
     series = [
         {
@@ -140,10 +161,15 @@ def compute_stats_overview(gdb, user_id, days=30):
     return {
         "days": days,
         "total_sessions": total_sessions,
+        "sessions_per_week": sessions_per_week,
         "total_duration_sec": total_duration_sec,
         "avg_duration_sec": avg_duration_sec,
+        "total_working_sets": total_working_sets,
+        "sets_per_week": sets_per_week,
         "total_volume_lb": total_volume_lb,
+        "avg_volume_per_session": avg_volume_per_session,
         "avg_hours_per_week": avg_hours_per_week,
+        "avg_hours_per_month": avg_hours_per_month,
         "recent_series": series,
     }
 

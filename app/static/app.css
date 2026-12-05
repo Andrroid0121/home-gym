@@ -219,6 +219,13 @@ body.modal-open { overflow: hidden; }
   margin-top: 4px;
 }
 
+.kpi-sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
 .stats-sticky-top {
   position: sticky;
   top: var(--header-h, 94px);
