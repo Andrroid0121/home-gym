@@ -102,6 +102,7 @@ try {
     Install-Packages $Root
 
     if (-not $DryRun) {
+        Update-AppsTaskSettings
         $homePort = Get-PyOutput $Root @('-c', 'from core import config; print(config.home_port())')
         if ($homePort) {
             Invoke-Windows netsh.exe @('advfirewall', 'firewall', 'delete', 'rule', "name=$AppsTask") -Quiet | Out-Null

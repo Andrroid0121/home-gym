@@ -161,10 +161,34 @@ function Test-Apps([string]$root, [int]$seconds = 90) {
     return (Invoke-Py $root @('ops\check.py', '--wait', "$seconds")) -eq 0
 }
 
+function New-AppsTaskSettings {
+    return (New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit (New-TimeSpan -Seconds 0) `
+        -RestartCount 3 `
+        -RestartInterval (New-TimeSpan -Minutes 1))
+}
+
+function Update-AppsTaskSettings {
+    if ($script:DryRun) { Say "   [dry run] would update task settings for: $AppsTask"; return }
+    if (Get-ScheduledTask -TaskName $AppsTask -ErrorAction SilentlyContinue) {
+        Set-ScheduledTask -TaskName $AppsTask -Settings (New-AppsTaskSettings) | Out-Null
+    }
+}
+
 function Register-AppsTask([string]$root) {
     $pyw = Join-Path $root '.venv\Scripts\pythonw.exe'
     $serve = Join-Path $root 'serve.py'
-    Invoke-Windows schtasks.exe @('/create', '/tn', $AppsTask, '/tr', "`"$pyw`" `"$serve`"", '/sc', 'onstart', '/ru', 'SYSTEM', '/rl', 'HIGHEST', '/f') | Out-Null
+    if ($script:DryRun) {
+        Say "   [dry run] would register task: $AppsTask ($pyw $serve)"
+    } else {
+        $action = New-ScheduledTaskAction -Execute $pyw -Argument "`"$serve`"" -WorkingDirectory $root
+        $trigger = New-ScheduledTaskTrigger -AtStartup
+        $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName $AppsTask -Action $action -Trigger $trigger -Principal $principal -Settings (New-AppsTaskSettings) -Force | Out-Null
+    }
     $homePort = Get-PyOutput $root @('-c', 'from core import config; print(config.home_port())')
     if ($homePort) {
         Invoke-Windows netsh.exe @('advfirewall', 'firewall', 'delete', 'rule', "name=$AppsTask") -Quiet | Out-Null
