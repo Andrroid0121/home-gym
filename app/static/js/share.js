@@ -83,8 +83,9 @@
       const totalSets = (session.exercises || []).reduce(
         (acc, ex) =>
           acc +
-          (ex.sets || []).filter((st) => (ex.laterality === "unilateral" ? st.left_done || st.right_done : st.done))
-            .length,
+          (ex.sets || []).filter(
+            (st) => !st.is_warmup && (ex.laterality === "unilateral" ? st.left_done || st.right_done : st.done)
+          ).length,
         0
       );
 

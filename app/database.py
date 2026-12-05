@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS session_exercises (
     target_rep_min INTEGER NOT NULL DEFAULT 8,
     target_rep_max INTEGER NOT NULL DEFAULT 12,
     target_rest_sec INTEGER NOT NULL DEFAULT 90,
+    bar_weight_lb REAL,
     notes TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE,
     FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
@@ -375,6 +376,12 @@ def _step_11_backfill_barbell_only_sets(conn):
         conn.execute("UPDATE workout_sessions SET total_volume_lb=? WHERE id=?", (round(total, 1), sid))
 
 
+def _step_12_session_exercise_bar_weight(conn):
+    se_cols = {r[1] for r in conn.execute("PRAGMA table_info(session_exercises)").fetchall()}
+    if "bar_weight_lb" not in se_cols:
+        conn.execute("ALTER TABLE session_exercises ADD COLUMN bar_weight_lb REAL")
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -387,6 +394,7 @@ GYM_STEPS = (
     _step_9_timed_exercises,
     _step_10_user_preferences,
     _step_11_backfill_barbell_only_sets,
+    _step_12_session_exercise_bar_weight,
 )
 
 # Curated stock exercise library:

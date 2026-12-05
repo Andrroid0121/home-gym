@@ -512,8 +512,9 @@
       const totalSets = (s.exercises || []).reduce(
         (acc, ex) =>
           acc +
-          (ex.sets || []).filter((st) => (ex.laterality === "unilateral" ? st.left_done || st.right_done : st.done))
-            .length,
+          (ex.sets || []).filter(
+            (st) => !st.is_warmup && (ex.laterality === "unilateral" ? st.left_done || st.right_done : st.done)
+          ).length,
         0
       );
 
@@ -716,7 +717,14 @@
               totalTagEl: totTag,
               isBarbell: barW > 0,
               getBarWeight: () => rowBarW,
-              onBarWeightChange: (newW) => { rowBarW = newW; },
+              onBarWeightChange: (newW) => {
+                rowBarW = newW;
+                ex.bar_weight_lb = newW;
+                HG.api(`api/sessions/${s.id}/exercises/${ex.id}`, {
+                  method: "PATCH",
+                  body: { bar_weight_lb: newW },
+                }).catch(() => {});
+              },
               onChange: saveSet,
             });
           } else if (barW > 0 && totTag) {

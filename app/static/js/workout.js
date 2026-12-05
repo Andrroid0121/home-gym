@@ -449,18 +449,26 @@
       ? ex.sets.length
       : Math.min(ex.sets.length, Math.max(firstIncSetIdx + 1, lastDoneIdx + 2));
     const visibleSets = ex.sets.slice(0, visibleCount);
-    const hiddenCount = ex.sets.length - visibleSets.length;
+    const hiddenWorking = ex.sets.slice(visibleCount).filter((st) => !st.is_warmup).length;
 
-    if (hiddenCount > 0) {
+    if (hiddenWorking > 0) {
       const rem = document.createElement("div");
       rem.className = "muted small";
       rem.style.textAlign = "center";
       rem.style.padding = "0 0 2px";
-      rem.textContent = `${hiddenCount} more planned set${hiddenCount === 1 ? "" : "s"} remaining`;
+      rem.textContent = `${hiddenWorking} more working set${hiddenWorking === 1 ? "" : "s"} remaining`;
       table.appendChild(rem);
     }
+    const workNumById = new Map();
+    let wIdx = 0;
+    for (const st of ex.sets) {
+      if (!st.is_warmup) {
+        wIdx += 1;
+        workNumById.set(st.id, wIdx);
+      }
+    }
     for (const st of visibleSets.slice().reverse()) {
-      table.appendChild(buildSetRow(s.id, ex, st, onSetStateChanged));
+      table.appendChild(buildSetRow(s.id, ex, st, onSetStateChanged, workNumById.get(st.id) || null));
     }
     stage.appendChild(card);
     wrap.appendChild(stage);
@@ -530,7 +538,7 @@
     });
   }
 
-  function buildSetRow(sessionId, ex, st, onCompleted) {
+  function buildSetRow(sessionId, ex, st, onCompleted, workNum = null) {
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
     let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
@@ -544,9 +552,10 @@
       const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
       return Math.round((barW + p) * 10) / 10;
     };
-    const label = st.is_extra ? `#${st.set_number}+` : `#${st.set_number}`;
+    const displayNum = workNum ?? st.set_number;
+    const setTitle = st.is_warmup ? "Warm-up" : `Set #${displayNum}${st.is_extra ? "+" : ""}`;
     const lpSets = ex.last_performance?.sets || [];
-    const prevSet = lpSets[st.set_number - 1] || lpSets[lpSets.length - 1] || null;
+    const prevSet = !st.is_warmup ? (lpSets[displayNum - 1] || lpSets[lpSets.length - 1] || null) : null;
     const prevHint = prevSet
       ? (isTimed
           ? (ex.laterality === "unilateral"
@@ -567,7 +576,7 @@
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
           <div style="display:flex;align-items:center;gap:6px">
-            <strong class="small">Set ${label}</strong>
+            <strong class="small">${setTitle}</strong>
             <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
             ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
           </div>
@@ -679,12 +688,13 @@
         save(st.right_done);
       });
       const wBtn = row.querySelector(".warmup-btn");
-      wBtn.addEventListener("click", () => {
+      wBtn.addEventListener("click", async () => {
         st.is_warmup = !st.is_warmup;
         wBtn.classList.toggle("active", st.is_warmup);
         wBtn.textContent = st.is_warmup ? "Warm-up" : "W";
         row.classList.toggle("warmup-row", st.is_warmup);
-        save(false);
+        await save(false);
+        await renderWorkoutView();
       });
       row.querySelector(".del-set-btn").addEventListener("click", async () => {
         await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, { method: "DELETE" });
@@ -712,15 +722,20 @@
           <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
         </div>`
       : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
+    const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
+    const hasPlatePicker = barW > 0 || isPulleyPlates;
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <strong class="small">Set ${label}</strong>
+          <strong class="small">${setTitle}</strong>
           <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
           ${barW > 0 ? `<span class="bar-total-tag muted small">Total: ${initTotal} lb</span>` : ""}
           ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
         </div>
-        <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+          ${hasPlatePicker && st.done ? '<button type="button" class="btn small-btn edit-plates-btn" title="Edit plates / barbell" style="padding:3px 8px">Plates</button>' : ""}
+          <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
+        </div>
       </div>
       <form class="bi-main${isTimed ? " timed-main" : ""}">
         ${weightFieldHtml}
@@ -743,9 +758,9 @@
       }
     };
 
-    // Interactive plate picker on active (incomplete) barbell & pulley sets (1 tap = 1 physical plate)
-    const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
-    if ((barW > 0 || isPulleyPlates) && !st.done) {
+    // Interactive plate picker on all barbell & pulley sets (collapsed on completed sets until tapped/edited)
+    let pickerEl = null;
+    if (hasPlatePicker) {
       HG.attachPlatePicker({
         container: row,
         input: wInp,
@@ -756,9 +771,24 @@
         onBarWeightChange: (newW) => {
           barW = newW;
           ex.bar_weight_lb = newW;
+          HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
+            method: "PATCH",
+            body: { bar_weight_lb: newW },
+          }).catch(() => {});
         },
         onChange: () => save(false),
       });
+      pickerEl = row.querySelector(".plate-picker");
+      if (pickerEl && st.done) {
+        pickerEl.hidden = true;
+        const epBtn = row.querySelector(".edit-plates-btn");
+        if (epBtn) {
+          epBtn.addEventListener("click", () => {
+            pickerEl.hidden = !pickerEl.hidden;
+          });
+        }
+        wInp.addEventListener("focus", () => { pickerEl.hidden = false; });
+      }
     } else if (barW > 0 && barTotalEl) {
       wInp.addEventListener("input", syncBarTotal);
     }
@@ -814,15 +844,21 @@
     dBtn.addEventListener("click", () => {
       st.done = !st.done;
       dBtn.classList.toggle("checked", st.done);
+      if (pickerEl) pickerEl.hidden = st.done;
+      if (!st.done) {
+        wInp.removeAttribute("tabindex");
+        rInp.removeAttribute("tabindex");
+      }
       save(st.done);
     });
     const biWBtn = row.querySelector(".warmup-btn");
-    biWBtn.addEventListener("click", () => {
+    biWBtn.addEventListener("click", async () => {
       st.is_warmup = !st.is_warmup;
       biWBtn.classList.toggle("active", st.is_warmup);
       biWBtn.textContent = st.is_warmup ? "Warm-up" : "W";
       row.classList.toggle("warmup-row", st.is_warmup);
-      save(false);
+      await save(false);
+      await renderWorkoutView();
     });
     row.querySelector(".del-set-btn").addEventListener("click", async () => {
       await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, { method: "DELETE" });

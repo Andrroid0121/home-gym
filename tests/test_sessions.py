@@ -302,3 +302,47 @@ def test_barbell_only_weight_and_past_session_swap(app_ctx):
     assert sw2_data["exercises"][0]["sets"][0]["left_weight_lb"] == 35.0
     assert sw2_data["exercises"][0]["sets"][0]["right_reps"] == 10
     assert sw2_data["total_volume_lb"] == 1400.0
+
+
+def test_barbell_switch_persists_and_warmups_excluded_from_set_counts(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    admin.post("/api/admin/equipment", json={"name": "Olympic Bar", "category": "barbell", "config": {"bar_weight": 45}})
+    admin.post("/api/admin/equipment", json={"name": "Light Bar", "category": "barbell", "config": {"bar_weight": 15}})
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+
+    s = member.post("/api/sessions/start", json={"title": "Bar & Warmup Test"}).get_json()
+    sid = s["id"]
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bench_id, "sets": 2}).get_json()
+    se_id = s["exercises"][0]["id"]
+    assert s["exercises"][0]["bar_weight_lb"] == 45.0
+    assert len(s["exercises"][0]["sets"]) == 2
+
+    # Switch to 15 lb bar -> persists across reload
+    upd = member.patch(f"/api/sessions/{sid}/exercises/{se_id}", json={"bar_weight_lb": 15})
+    assert upd.status_code == 200
+    assert upd.get_json()["bar_weight_lb"] == 15.0
+    active = member.get("/api/sessions/active").get_json()["active"]
+    assert active["exercises"][0]["bar_weight_lb"] == 15.0
+
+    # Mark Set 1 as warm-up -> automatically appends a 3rd set so 2 working sets remain
+    s1 = active["exercises"][0]["sets"][0]
+    w_res = member.patch(f"/api/sessions/{sid}/sets/{s1['id']}", json={"weight_lb": 65, "reps": 10, "done": True, "is_warmup": True})
+    assert w_res.status_code == 200
+    assert w_res.get_json()["sets_changed"] is True
+
+    active2 = member.get("/api/sessions/active").get_json()["active"]
+    sets = active2["exercises"][0]["sets"]
+    assert len(sets) == 3
+    assert sum(1 for st in sets if not st["is_warmup"]) == 2
+
+    # Complete the 2 working sets, end session -> history set_count excludes the warm-up (2, not 3)
+    for st in sets[1:]:
+        member.patch(f"/api/sessions/{sid}/sets/{st['id']}", json={"weight_lb": 65, "reps": 8, "done": True})
+    member.post(f"/api/sessions/{sid}/end", json={})
+
+    hist = member.get("/api/sessions/history").get_json()["sessions"]
+    row = next(r for r in hist if r["id"] == sid)
+    assert row["set_count"] == 2
+    detail = member.get(f"/api/sessions/{sid}").get_json()
+    assert detail["exercises"][0]["bar_weight_lb"] == 15.0
