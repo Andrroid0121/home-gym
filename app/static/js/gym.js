@@ -33,7 +33,6 @@
     allEqItems = eqData.equipment || [];
 
     root.innerHTML = `
-      ${HG.user.admin ? `
       <div class="card">
         <div class="card-head" style="margin-bottom:${sectionCollapsed.equipment ? "0" : "12px"}">
           <button type="button" class="section-toggle ${sectionCollapsed.equipment ? "collapsed" : ""}" id="toggleEquipSection" aria-expanded="${!sectionCollapsed.equipment}">
@@ -41,7 +40,7 @@
             <span>Equipment</span>
             <span class="pill muted-pill">${allEqItems.length}</span>
           </button>
-          <button type="button" class="btn primary gym-add-btn" id="addEquipBtn">+ Add Equipment</button>
+          ${HG.user.admin ? '<button type="button" class="btn primary gym-add-btn" id="addEquipBtn">+ Add Equipment</button>' : ""}
         </div>
         <div id="gymEquipBody" ${sectionCollapsed.equipment ? "hidden" : ""}>
           <div class="filter-bar">
@@ -49,7 +48,7 @@
           </div>
           <div class="list" id="gymEquipList" style="margin-top:0"></div>
         </div>
-      </div>` : ""}
+      </div>
 
       <div class="card">
         <div class="card-head" style="margin-bottom:${sectionCollapsed.exercises ? "0" : "12px"}">
@@ -58,7 +57,7 @@
             <span>Exercises</span>
             <span class="pill muted-pill" id="exTotalCount">${(exData.exercises || []).length}</span>
           </button>
-          <button type="button" class="btn primary gym-add-btn" id="addExBtn">+ Add Exercise</button>
+          ${HG.user.admin ? '<button type="button" class="btn primary gym-add-btn" id="addExBtn">+ Add Exercise</button>' : ""}
         </div>
         <div id="gymExBody" ${sectionCollapsed.exercises ? "hidden" : ""}>
           <div class="filter-bar">
@@ -90,20 +89,20 @@
       });
     };
 
+    bindOuterToggle("toggleEquipSection", "gymEquipBody", "equipment");
     bindOuterToggle("toggleExSection", "gymExBody", "exercises");
-    HG.$("addExBtn").addEventListener("click", () => openExerciseModal(null));
 
     if (HG.user.admin) {
-      bindOuterToggle("toggleEquipSection", "gymEquipBody", "equipment");
       HG.$("addEquipBtn").addEventListener("click", () => openEquipmentModal(null, eqCategories, "Add Equipment"));
-
-      HG.$("equipSearchInp").addEventListener("input", (e) => {
-        equipSearch = e.target.value;
-        renderEquipmentList();
-      });
-
-      renderEquipmentList();
+      HG.$("addExBtn").addEventListener("click", () => openExerciseModal(null));
     }
+
+    HG.$("equipSearchInp").addEventListener("input", (e) => {
+      equipSearch = e.target.value;
+      renderEquipmentList();
+    });
+
+    renderEquipmentList();
 
     HG.$("exSearchInp").addEventListener("input", (e) => { searchQ = e.target.value; loadExerciseList(); });
     HG.$("exMuscleSel").addEventListener("change", (e) => { filterMuscle = e.target.value; loadExerciseList(); });
@@ -133,26 +132,29 @@
           <strong>${HG.escapeHtml(eq.name)}</strong>
           ${eq.summary ? `<span class="muted small">${HG.escapeHtml(eq.summary)}</span>` : ""}
         </div>
-        <div class="actions"></div>
       `;
-      const acts = row.querySelector(".actions");
-      const editBtn = document.createElement("button");
-      editBtn.type = "button";
-      editBtn.className = "btn small-btn";
-      editBtn.textContent = "Edit";
-      editBtn.addEventListener("click", () => openEquipmentModal(eq, eqCategories));
+      if (HG.user.admin) {
+        const acts = document.createElement("div");
+        acts.className = "actions";
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn small-btn";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", () => openEquipmentModal(eq, eqCategories));
 
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "btn danger small-btn";
-      delBtn.textContent = "Remove";
-      delBtn.addEventListener("click", async () => {
-        if (!(await HG.confirmDialog(`Remove "${eq.name}" from your gym?`, { title: "Remove Equipment", confirmLabel: "Remove", danger: true }))) return;
-        await HG.api(`api/admin/equipment/${eq.id}`, { method: "DELETE" });
-        await HG.ensureExercises(true);
-        await renderGymView();
-      });
-      acts.append(editBtn, delBtn);
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn danger small-btn";
+        delBtn.textContent = "Remove";
+        delBtn.addEventListener("click", async () => {
+          if (!(await HG.confirmDialog(`Remove "${eq.name}" from your gym?`, { title: "Remove Equipment", confirmLabel: "Remove", danger: true }))) return;
+          await HG.api(`api/admin/equipment/${eq.id}`, { method: "DELETE" });
+          await HG.ensureExercises(true);
+          await renderGymView();
+        });
+        acts.append(editBtn, delBtn);
+        row.appendChild(acts);
+      }
       list.appendChild(row);
     }
   }
@@ -572,7 +574,7 @@
         if (existing) {
           await HG.api(`api/admin/exercises/${existing.id}`, { method: "PUT", body: payload });
         } else {
-          await HG.api("api/exercises", { method: "POST", body: payload });
+          await HG.api("api/admin/exercises", { method: "POST", body: payload });
         }
         await HG.ensureExercises(true);
         HG.closeModal();

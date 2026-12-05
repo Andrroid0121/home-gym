@@ -65,35 +65,6 @@ TOOLS = [
         },
     },
     {
-        "name": "add_exercise",
-        "admin_only": False,
-        "description": "Add a custom exercise to the Home Gym library (restricted to equipment in the gym). Prefer passing required_equipment_ids using actual equipment IDs from list_equipment (or ['bodyweight'] for bodyweight).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string"},
-                "required_equipment_ids": {
-                    "type": "array",
-                    "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
-                    "description": "Preferred: list of actual equipment IDs from list_equipment (and/or 'bodyweight'), e.g. [3, 5] for a Pulley + Rope Attachment.",
-                },
-                "required_equipment": {
-                    "type": "array",
-                    "items": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
-                    "description": "Category fallback if required_equipment_ids is omitted (e.g. ['barbell', 'plates', 'bench', 'rack']).",
-                },
-                "equipment_category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES), "description": "Single category fallback if required_equipment_ids and required_equipment are omitted."},
-                "laterality": {"type": "string", "enum": list(LATERALITIES), "description": "'bilateral' or 'unilateral' (logs Left & Right separately)."},
-                "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/pulley), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), 'bodyweight', or 'timed' (isometric/duration hold in seconds)."},
-                "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
-                "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
-                "url": {"type": "string", "description": "Optional http(s) reference/form video URL."},
-                "notes": {"type": "string", "description": "Optional form cues or setup notes."},
-            },
-            "required": ["name", "laterality", "load_type", "primary_muscles"],
-        },
-    },
-    {
         "name": "list_plans",
         "admin_only": False,
         "description": "List the user's personal workout plans and the Gym Workout Plans library.",
@@ -425,6 +396,35 @@ TOOLS = [
             "type": "object",
             "properties": {"equipment_id": {"type": "integer"}},
             "required": ["equipment_id"],
+        },
+    },
+    {
+        "name": "add_exercise",
+        "admin_only": True,
+        "description": "[Admin] Add a custom exercise to the Home Gym library (restricted to equipment in the gym). Prefer passing required_equipment_ids using actual equipment IDs from list_equipment (or ['bodyweight'] for bodyweight).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "required_equipment_ids": {
+                    "type": "array",
+                    "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
+                    "description": "Preferred: list of actual equipment IDs from list_equipment (and/or 'bodyweight'), e.g. [3, 5] for a Pulley + Rope Attachment.",
+                },
+                "required_equipment": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
+                    "description": "Category fallback if required_equipment_ids is omitted (e.g. ['barbell', 'plates', 'bench', 'rack']).",
+                },
+                "equipment_category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES), "description": "Single category fallback if required_equipment_ids and required_equipment are omitted."},
+                "laterality": {"type": "string", "enum": list(LATERALITIES), "description": "'bilateral' or 'unilateral' (logs Left & Right separately)."},
+                "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/pulley), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), 'bodyweight', or 'timed' (isometric/duration hold in seconds)."},
+                "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
+                "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
+                "url": {"type": "string", "description": "Optional http(s) reference/form video URL."},
+                "notes": {"type": "string", "description": "Optional form cues or setup notes."},
+            },
+            "required": ["name", "laterality", "load_type", "primary_muscles"],
         },
     },
     {

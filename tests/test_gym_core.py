@@ -16,16 +16,37 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert chop["laterality"] == "unilateral"
     assert chop["load_type"] == "per_side"
 
-    # Member cannot add equipment
+    # Member can read equipment and exercises, but cannot mutate either
+    assert member.get("/api/equipment").status_code == 200
     assert member.post("/api/admin/equipment", json={"name": "DBs", "category": "dumbbells"}).status_code == 403
+    assert member.post(
+        "/api/exercises",
+        json={
+            "name": "Member Pushup",
+            "equipment_category": "bodyweight",
+            "laterality": "bilateral",
+            "load_type": "bodyweight",
+            "primary_muscles": ["Chest"],
+        },
+    ).status_code == 405
+    assert member.post(
+        "/api/admin/exercises",
+        json={
+            "name": "Member Pushup",
+            "equipment_category": "bodyweight",
+            "laterality": "bilateral",
+            "load_type": "bodyweight",
+            "primary_muscles": ["Chest"],
+        },
+    ).status_code == 403
 
     # By default, /api/exercises only shows exercises matching available gym equipment (bodyweight initially)
     avail_before = member.get("/api/exercises").get_json()["exercises"]
     assert all(e["equipment_category"] == "bodyweight" for e in avail_before)
 
-    # Member cannot create an exercise for equipment not in the gym
-    r_bad_ex = member.post(
-        "/api/exercises",
+    # Admin cannot create an exercise for equipment not in the gym
+    r_bad_ex = admin.post(
+        "/api/admin/exercises",
         json={
             "name": "Kettlebell Snatch",
             "equipment_category": "kettlebells",
@@ -80,10 +101,16 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     names_all = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
     assert "Barbell Bench Press" in names_all
 
-    # Member CAN create an exercise using specific named equipment IDs
+    # Member can see added equipment, but cannot edit or delete it
+    member_eq = member.get("/api/equipment").get_json()["equipment"]
+    assert any(e["name"] == "Cable Pulley" for e in member_eq)
     cable_id = r2.get_json()["id"]
-    r_ok_ex = member.post(
-        "/api/exercises",
+    assert member.put(f"/api/admin/equipment/{cable_id}", json={"name": "Hacked"}).status_code == 403
+    assert member.delete(f"/api/admin/equipment/{cable_id}").status_code == 403
+
+    # Admin CAN create an exercise using specific named equipment IDs
+    r_ok_ex = admin.post(
+        "/api/admin/exercises",
         json={
             "name": "High-to-Low Cable Chop",
             "required_equipment_ids": [cable_id],
@@ -95,13 +122,18 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         },
     )
     assert r_ok_ex.status_code == 201
+    ex_id = r_ok_ex.get_json()["id"]
     assert r_ok_ex.get_json()["url"] == "https://example.com/cable-chop"
     assert r_ok_ex.get_json()["required_equipment_ids"] == [cable_id]
     assert r_ok_ex.get_json()["equipment_names"] == ["Cable Pulley"]
 
+    # Member can see the exercise, but cannot edit or delete it
+    assert member.put(f"/api/admin/exercises/{ex_id}", json={"name": "Hacked"}).status_code == 403
+    assert member.delete(f"/api/admin/exercises/{ex_id}").status_code == 403
+
     # Invalid URL scheme rejected
-    assert member.post(
-        "/api/exercises",
+    assert admin.post(
+        "/api/admin/exercises",
         json={
             "name": "Bad URL Exercise",
             "equipment_category": "pulley",

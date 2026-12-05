@@ -493,14 +493,6 @@ def register_equipment_routes(app):
             available_equipment=avail_items,
         )
 
-    @app.post("/api/exercises")
-    def add_user_exercise():
-        body = request.get_json(silent=True) or {}
-        try:
-            return jsonify(create_exercise_record(get_gdb(), body, restrict_to_available=True)), 201
-        except ValueError as e:
-            return jsonify(error=str(e)), 400
-
     @app.post("/api/admin/exercises")
     def add_exercise():
         body = request.get_json(silent=True) or {}

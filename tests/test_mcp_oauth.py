@@ -26,10 +26,12 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
     # Initialize
     assert rpc(admin_tok, "initialize").get_json()["result"]["serverInfo"]["name"] == "Home Gym"
 
-    # Member tools/list hides admin-only tools
+    # Member tools/list shows read-only gym tools and hides admin-only tools
     m_tools = [t["name"] for t in rpc(member_tok, "tools/list").get_json()["result"]["tools"]]
     assert "list_equipment" in m_tools
+    assert "list_exercises" in m_tools
     assert "add_equipment" not in m_tools
+    assert "add_exercise" not in m_tools
 
     # Member calling add_equipment gets isError=True
     m_call = rpc(member_tok, "tools/call", {"name": "add_equipment", "arguments": {"name": "Bar", "category": "barbell"}})
@@ -96,7 +98,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
     assert upd["isError"] is False
     assert json.loads(upd["content"][0]["text"])["url"] == "https://example.com/chop"
 
-    # Member can add an exercise for available equipment (barbell was added above), rejected for unavailable (kettlebells)
+    # Member cannot add exercises via MCP; admin can add for available equipment (barbell) and is rejected for unavailable (kettlebells)
     assert rpc(
         member_tok,
         "tools/call",
@@ -111,9 +113,24 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
                 "url": "https://example.com/landmine",
             },
         },
+    ).get_json()["result"]["isError"] is True
+    assert rpc(
+        admin_tok,
+        "tools/call",
+        {
+            "name": "add_exercise",
+            "arguments": {
+                "name": "Landmine Press",
+                "equipment_category": "barbell",
+                "laterality": "unilateral",
+                "load_type": "per_side",
+                "primary_muscles": ["Shoulders"],
+                "url": "https://example.com/landmine",
+            },
+        },
     ).get_json()["result"]["isError"] is False
     assert rpc(
-        member_tok,
+        admin_tok,
         "tools/call",
         {
             "name": "add_exercise",
