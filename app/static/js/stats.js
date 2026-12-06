@@ -1,7 +1,7 @@
 (() => {
   const HG = window.HG;
   let currentDays = 30;
-  const collapsed = { overview: false, calendar: true, chart: true, balance: true, exercises: true, history: true };
+  const collapsed = { overview: false, calendar: true, chart: true, balance: true, exercises: true };
   const todayDt = new Date();
   const calState = { year: todayDt.getFullYear(), month: todayDt.getMonth() + 1 };
   const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -24,16 +24,12 @@
         { key: "max_reps", label: "Most Reps", unit: "reps" },
         { key: "total_reps", label: "Total Reps", unit: "reps" },
         { key: "best_weight_lb", label: "Heaviest Weight", unit: "lb" },
-        { key: "total_volume_lb", label: "Total Volume", unit: "lb" },
       ];
     }
     return [
       { key: "best_est_1rm_lb", label: "Estimated 1RM", unit: "lb" },
       { key: "best_weight_lb", label: "Heaviest Weight", unit: "lb" },
       { key: "total_volume_lb", label: "Total Volume", unit: "lb" },
-      { key: "best_set_volume_lb", label: "Best Set Volume", unit: "lb" },
-      { key: "max_reps", label: "Most Reps", unit: "reps" },
-      { key: "total_reps", label: "Total Reps", unit: "reps" },
     ];
   }
 
@@ -135,18 +131,16 @@
     const root = HG.$("view-stats");
     root.innerHTML = '<div class="muted small">Loading stats...</div>';
 
-    const [overview, trackedData, musclesData, histData, workoutDaysData] = await Promise.all([
+    const [overview, trackedData, musclesData, workoutDaysData] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
       HG.api(`api/stats/tracked-exercises?days=${currentDays}`),
       HG.api(`api/stats/muscles?days=${currentDays}`),
-      HG.api("api/sessions/history?limit=25"),
       HG.api(`api/stats/workout-days?days=${currentDays}`),
     ]);
 
     let trackedExercises = trackedData.exercises || [];
     const loggedCounts = trackedData.logged_counts || {};
     const muscles = musclesData.muscles || [];
-    const sessions = histData.sessions || [];
     const workoutDays = workoutDaysData.workouts || [];
     const activePlanName = workoutDaysData.active_plan_name || null;
 
@@ -262,18 +256,6 @@
           </div>
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-head" style="margin-bottom:${collapsed.history ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${collapsed.history ? "collapsed" : ""}" id="toggleHistSection" aria-expanded="${!collapsed.history}">
-            <span class="caret">▾</span>
-            <span>Session History</span>
-          </button>
-        </div>
-        <div id="statsHistBody" ${collapsed.history ? "hidden" : ""}>
-          <div class="list" id="statsHistList" style="margin-top:0"></div>
-        </div>
-      </div>
     `;
 
     HG.$("toggleOverviewSection").addEventListener("click", () => {
@@ -372,14 +354,6 @@
       HG.$("toggleExercisesSection").setAttribute("aria-expanded", String(!collapsed.exercises));
       HG.$("statsExercisesBody").hidden = collapsed.exercises;
       HG.$("toggleExercisesSection").parentElement.style.marginBottom = collapsed.exercises ? "0" : "12px";
-    });
-
-    HG.$("toggleHistSection").addEventListener("click", () => {
-      collapsed.history = !collapsed.history;
-      HG.$("toggleHistSection").classList.toggle("collapsed", collapsed.history);
-      HG.$("toggleHistSection").setAttribute("aria-expanded", String(!collapsed.history));
-      HG.$("statsHistBody").hidden = collapsed.history;
-      HG.$("toggleHistSection").parentElement.style.marginBottom = collapsed.history ? "0" : "12px";
     });
 
     HG.$("statsRangeSel").addEventListener("change", (e) => {
@@ -663,44 +637,6 @@
 
     HG.$("addTrackedExBtn").addEventListener("click", openAddTrackedExerciseModal);
     renderTrackedExercises();
-
-    const histList = HG.$("statsHistList");
-    if (!sessions.length) {
-      histList.innerHTML = '<div class="muted small">No completed sessions yet.</div>';
-    } else {
-      for (const s of sessions) {
-        const row = document.createElement("div");
-        row.className = "list-item";
-        const coachTag =
-          s.logged_by_user_id && s.logged_by_name && s.logged_by_user_id !== (HG.actAsUserId || HG.user.id)
-            ? ` · Logged by ${HG.escapeHtml(s.logged_by_name)}`
-            : "";
-        row.innerHTML = `<div class="info">
-          <strong>${HG.escapeHtml(s.title)}</strong>
-          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${s.set_count ?? 0} set${s.set_count === 1 ? "" : "s"} · ${HG.fmtVolume(s.total_volume_lb)} · ${s.exercise_count} ex${coachTag}</span>
-        </div>`;
-        const acts = document.createElement("div");
-        acts.className = "actions";
-        const viewBtn = document.createElement("button");
-        viewBtn.type = "button";
-        viewBtn.className = "btn small-btn";
-        viewBtn.textContent = "Details";
-        viewBtn.addEventListener("click", () => openSessionDetailModal(s.id));
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "btn danger small-btn";
-        delBtn.textContent = "Delete";
-        delBtn.addEventListener("click", async () => {
-          if (!(await HG.confirmDialog(`Delete session "${s.title}"?`, { title: "Delete Session", confirmLabel: "Delete", danger: true }))) return;
-          await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
-          await renderStatsView();
-        });
-        acts.append(viewBtn, delBtn);
-        row.appendChild(acts);
-        histList.appendChild(row);
-      }
-    }
   }
 
   async function openSessionDetailModal(sessionId, editMode = false) {
@@ -721,10 +657,11 @@
         s.title,
         `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <span class="muted small">${HG.escapeHtml(s.started_at.replace("T", " "))} · ${HG.fmtDuration(s.duration_sec)} · ${totalSets} set${totalSets === 1 ? "" : "s"} · ${HG.fmtVolume(s.total_volume_lb)}</span>
-          <div style="display:flex;gap:6px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="btn blue small-btn" id="histShareBtn">Share</button>
             <button type="button" class="btn small-btn" id="editSessBtn">Edit</button>
             ${s.exercises && s.exercises.length ? '<button type="button" class="btn small-btn" id="histSavePlanBtn">Save as Plan</button>' : ""}
+            <button type="button" class="btn danger small-btn" id="delSessBtn">Delete</button>
           </div>
         </div>
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
@@ -733,6 +670,12 @@
       );
       HG.$("histShareBtn").addEventListener("click", (e) => HG.shareSessionImage(s, [], e.currentTarget));
       HG.$("editSessBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true));
+      HG.$("delSessBtn").addEventListener("click", async () => {
+        if (!(await HG.confirmDialog(`Delete session "${s.title}"?`, { title: "Delete Session", confirmLabel: "Delete", danger: true }))) return;
+        await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
+        HG.closeModal();
+        await renderStatsView();
+      });
       const spBtn = HG.$("histSavePlanBtn");
       if (spBtn) {
         spBtn.addEventListener("click", async () => {
