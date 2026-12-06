@@ -346,3 +346,47 @@ def test_barbell_switch_persists_and_warmups_excluded_from_set_counts(app_ctx):
     assert row["set_count"] == 2
     detail = member.get(f"/api/sessions/{sid}").get_json()
     assert detail["exercises"][0]["bar_weight_lb"] == 15.0
+
+
+def test_workout_day_trends_groups_active_plan_days_and_other_workouts(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+    squat_id = next(e for e in exs if e["name"] == "Barbell Back Squat")["id"]
+
+    plan = member.post(
+        "/api/plans",
+        json={
+            "name": "Upper Lower",
+            "days": [
+                {"name": "Upper", "exercises": [{"exercise_id": bench_id, "sets": 2}]},
+                {"name": "Lower", "exercises": [{"exercise_id": squat_id, "sets": 2}]},
+            ],
+        },
+    ).get_json()
+    member.put("/api/plans/active", json={"plan_id": plan["id"]})
+    upper_day, lower_day = plan["days"]
+
+    # Log 2 Upper sessions (increasing volume) and 1 custom session
+    for w in (135, 145):
+        s = member.post("/api/sessions/start", json={"plan_id": plan["id"], "day_id": upper_day["id"]}).get_json()
+        for st in s["exercises"][0]["sets"]:
+            member.patch(f"/api/sessions/{s['id']}/sets/{st['id']}", json={"weight_lb": w, "reps": 10, "done": True})
+        member.post(f"/api/sessions/{s['id']}/end", json={})
+
+    cust = member.post("/api/sessions/start", json={"title": "Bonus Cardio"}).get_json()
+    member.post(f"/api/sessions/{cust['id']}/end", json={})
+
+    res = member.get("/api/stats/workout-days?days=30")
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data["active_plan_name"] == "Upper Lower"
+    upper_bucket = next(w for w in data["workouts"] if w["label"] == "Upper" and w["group"] == "active")
+    lower_bucket = next(w for w in data["workouts"] if w["label"] == "Lower" and w["group"] == "active")
+    other_bucket = next(w for w in data["workouts"] if w["label"] == "Bonus Cardio" and w["group"] == "other")
+
+    assert len(upper_bucket["points"]) == 2
+    assert [p["volume_lb"] for p in upper_bucket["points"]] == [2700.0, 2900.0]
+    assert [p["working_sets"] for p in upper_bucket["points"]] == [2, 2]
+    assert len(lower_bucket["points"]) == 0
+    assert len(other_bucket["points"]) == 1

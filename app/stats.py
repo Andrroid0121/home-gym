@@ -509,6 +509,117 @@ def build_workouts_csv(gdb, user_id):
     return buf.getvalue()
 
 
+def compute_workout_day_trends(gdb, user_id, days=30):
+    """Group completed sessions into apples-to-apples workout-day trend series.
+
+    Prioritizes the user's current Active Plan days (matching sessions across copies/deleted copies),
+    followed by other logged workout titles.
+    """
+    cutoff = _cutoff_iso(days)
+    params = [user_id]
+    where = "user_id = ? AND ended_at IS NOT NULL"
+    if cutoff:
+        where += " AND started_at >= ?"
+        params.append(cutoff)
+
+    sess_rows = gdb.execute(
+        f"SELECT id, plan_id, plan_day_id, title, started_at, duration_sec, total_volume_lb "
+        f"FROM workout_sessions WHERE {where} ORDER BY started_at ASC, id ASC",
+        params,
+    ).fetchall()
+
+    # Pre-count completed working sets (excluding warm-ups) per session
+    sets_by_sid = {}
+    if sess_rows:
+        sids = [r["id"] for r in sess_rows]
+        ph = ",".join("?" for _ in sids)
+        for sr in gdb.execute(
+            f"SELECT se.session_id, COUNT(*) AS cnt FROM session_sets ss "
+            f"JOIN session_exercises se ON se.id = ss.session_exercise_id "
+            f"WHERE se.session_id IN ({ph}) AND COALESCE(ss.is_warmup, 0) = 0 "
+            f"AND (ss.done = 1 OR ss.left_done = 1 OR ss.right_done = 1) "
+            f"GROUP BY se.session_id",
+            sids,
+        ).fetchall():
+            sets_by_sid[sr["session_id"]] = int(sr["cnt"])
+
+    # Load user's Active Plan (if set)
+    active_plan_name = None
+    active_buckets = []
+    day_id_to_bucket = {}
+    title_to_bucket = {}
+
+    pref = gdb.execute(
+        "SELECT active_plan_id FROM user_preferences WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if pref and pref["active_plan_id"] is not None:
+        plan = gdb.execute("SELECT * FROM workout_plans WHERE id = ?", (pref["active_plan_id"],)).fetchone()
+        if plan:
+            active_plan_name = plan["name"]
+            p_days = gdb.execute(
+                "SELECT * FROM plan_days WHERE plan_id = ? ORDER BY sort_order ASC, id ASC",
+                (plan["id"],),
+            ).fetchall()
+            if len(p_days) > 1:
+                for d in p_days:
+                    b = {
+                        "key": f"day:{d['id']}",
+                        "label": d["name"],
+                        "group": "active",
+                        "points": [],
+                    }
+                    active_buckets.append(b)
+                    day_id_to_bucket[d["id"]] = b
+                    title_to_bucket[f"{plan['name']} — {d['name']}".lower()] = b
+            else:
+                b = {
+                    "key": f"plan:{plan['id']}",
+                    "label": plan["name"],
+                    "group": "active",
+                    "points": [],
+                }
+                active_buckets.append(b)
+                if p_days:
+                    day_id_to_bucket[p_days[0]["id"]] = b
+                title_to_bucket[plan["name"].lower()] = b
+
+    other_buckets = {}
+    for r in sess_rows:
+        pt = {
+            "id": r["id"],
+            "date": r["started_at"][:10],
+            "title": r["title"],
+            "volume_lb": round(float(r["total_volume_lb"] or 0), 1),
+            "duration_min": round(int(r["duration_sec"] or 0) / 60.0, 1),
+            "working_sets": sets_by_sid.get(r["id"], 0),
+        }
+        t_low = (r["title"] or "").strip().lower()
+        target = day_id_to_bucket.get(r["plan_day_id"]) or title_to_bucket.get(t_low)
+        if target is not None:
+            target["points"].append(pt)
+        else:
+            key = f"title:{t_low}"
+            if key not in other_buckets:
+                other_buckets[key] = {
+                    "key": key,
+                    "label": (r["title"] or "Workout").strip(),
+                    "group": "other",
+                    "points": [],
+                }
+            other_buckets[key]["points"].append(pt)
+
+    other_sorted = sorted(
+        other_buckets.values(),
+        key=lambda b: (-len(b["points"]), b["label"].lower()),
+    )
+
+    return {
+        "days": days,
+        "active_plan_name": active_plan_name,
+        "workouts": active_buckets + other_sorted,
+    }
+
+
 def register_stats_routes(app):
     @app.get("/api/stats/overview")
     def api_stats_overview():
@@ -583,6 +694,17 @@ def register_stats_routes(app):
         except ValueError:
             year, month = today.year, today.month
         return jsonify(compute_workout_calendar(get_gdb(), target_id, year, month))
+
+    @app.get("/api/stats/workout-days")
+    def api_stats_workout_days():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 30))
+        except ValueError:
+            days = 30
+        return jsonify(compute_workout_day_trends(get_gdb(), target_id, days=days))
 
     @app.get("/api/export/workouts.csv")
     def api_export_workouts_csv():

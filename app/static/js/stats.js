@@ -6,7 +6,8 @@
   const calState = { year: todayDt.getFullYear(), month: todayDt.getMonth() + 1 };
   const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const chartState = {
-    scope: "all",       // "all" | "muscle" | "exercise"
+    scope: "all",       // "all" | "workout_day" | "muscle" | "exercise"
+    workoutKey: null,
     muscle: "Chest",
     exMuscle: "",
     exerciseId: null,
@@ -19,16 +20,19 @@
     const root = HG.$("view-stats");
     root.innerHTML = '<div class="muted small">Loading stats...</div>';
 
-    const [overview, prsData, musclesData, histData] = await Promise.all([
+    const [overview, prsData, musclesData, histData, workoutDaysData] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
       HG.api("api/stats/prs"),
       HG.api(`api/stats/muscles?days=${currentDays}`),
       HG.api("api/sessions/history?limit=25"),
+      HG.api(`api/stats/workout-days?days=${currentDays}`),
     ]);
 
     const prs = prsData.prs || [];
     const muscles = musclesData.muscles || [];
     const sessions = histData.sessions || [];
+    const workoutDays = workoutDaysData.workouts || [];
+    const activePlanName = workoutDaysData.active_plan_name || null;
     const maxSets = Math.max(1, ...muscles.map((m) => m.sets));
 
     root.innerHTML = `
@@ -97,9 +101,11 @@
           <div class="filter-bar">
             <select id="chartScopeSel">
               <option value="all" ${chartState.scope === "all" ? "selected" : ""}>All Sessions</option>
+              <option value="workout_day" ${chartState.scope === "workout_day" ? "selected" : ""}>By Workout Day</option>
               <option value="muscle" ${chartState.scope === "muscle" ? "selected" : ""}>By Muscle Group</option>
               <option value="exercise" ${chartState.scope === "exercise" ? "selected" : ""}>By Exercise</option>
             </select>
+            <select id="chartWorkoutSel" ${chartState.scope === "workout_day" ? "" : "hidden"}></select>
             <select id="chartMuscleSel" ${chartState.scope === "muscle" ? "" : "hidden"}>
               ${muscles.map((m) => `<option value="${HG.escapeHtml(m.muscle)}" ${chartState.muscle === m.muscle ? "selected" : ""}>${HG.escapeHtml(m.muscle)}</option>`).join("")}
             </select>
@@ -295,6 +301,11 @@
         { key: "volume_lb", label: "Volume (lb)", unit: "lb" },
         { key: "duration_min", label: "Duration (min)", unit: "min" },
       ],
+      workout_day: [
+        { key: "volume_lb", label: "Volume (lb)", unit: "lb" },
+        { key: "duration_min", label: "Duration (min)", unit: "min" },
+        { key: "working_sets", label: "Working Sets", unit: "sets" },
+      ],
       muscle: [
         { key: "volume_lb", label: "Volume (lb)", unit: "lb" },
         { key: "sets", label: "Sets", unit: "sets" },
@@ -305,6 +316,36 @@
         { key: "total_volume_lb", label: "Volume (lb)", unit: "lb" },
         { key: "best_duration_sec", label: "Longest Hold (sec)", unit: "sec" },
       ],
+    };
+
+    const syncWorkoutDayDropdown = () => {
+      const sel = HG.$("chartWorkoutSel");
+      if (!sel) return;
+      if (!workoutDays.length) {
+        sel.innerHTML = '<option value="">No logged workouts</option>';
+        chartState.workoutKey = null;
+        return;
+      }
+      if (!workoutDays.some((w) => w.key === chartState.workoutKey)) {
+        const firstWithData = workoutDays.find((w) => (w.points || []).length >= 2) || workoutDays[0];
+        chartState.workoutKey = firstWithData.key;
+      }
+      const activeList = workoutDays.filter((w) => w.group === "active");
+      const otherList = workoutDays.filter((w) => w.group !== "active");
+      const optHtml = (w) => {
+        const cnt = (w.points || []).length;
+        return `<option value="${HG.escapeHtml(w.key)}" ${chartState.workoutKey === w.key ? "selected" : ""}>${HG.escapeHtml(w.label)} (${cnt})</option>`;
+      };
+      let html = "";
+      if (activeList.length) {
+        html += `<optgroup label="${HG.escapeHtml(activePlanName ? `Active Plan: ${activePlanName}` : "Active Plan")}">${activeList.map(optHtml).join("")}</optgroup>`;
+      }
+      if (otherList.length) {
+        html += activeList.length
+          ? `<optgroup label="Other Workouts">${otherList.map(optHtml).join("")}</optgroup>`
+          : otherList.map(optHtml).join("");
+      }
+      sel.innerHTML = html;
     };
 
     const syncMetricDropdown = () => {
@@ -328,6 +369,16 @@
           duration_min: Math.round((p.duration_sec || 0) / 60),
         }));
         box.innerHTML = HG.renderLineChart(pts, curOpt.key, curOpt.unit);
+        return;
+      }
+
+      if (chartState.scope === "workout_day") {
+        const hit = workoutDays.find((w) => w.key === chartState.workoutKey);
+        if (!hit) {
+          box.innerHTML = '<p class="muted small">Complete a workout to view workout-day trends.</p>';
+          return;
+        }
+        box.innerHTML = HG.renderLineChart(hit.points || [], curOpt.key, curOpt.unit);
         return;
       }
 
@@ -374,11 +425,17 @@
 
     HG.$("chartScopeSel").addEventListener("change", (e) => {
       chartState.scope = e.target.value;
+      HG.$("chartWorkoutSel").hidden = chartState.scope !== "workout_day";
       HG.$("chartMuscleSel").hidden = chartState.scope !== "muscle";
       HG.$("chartExMuscleSel").hidden = chartState.scope !== "exercise";
       HG.$("chartExSel").hidden = chartState.scope !== "exercise";
+      syncWorkoutDayDropdown();
       syncChartExDropdown();
       syncMetricDropdown();
+      renderChartBody();
+    });
+    HG.$("chartWorkoutSel").addEventListener("change", (e) => {
+      chartState.workoutKey = e.target.value;
       renderChartBody();
     });
     HG.$("chartMuscleSel").addEventListener("change", (e) => {
@@ -399,9 +456,10 @@
       renderChartBody();
     });
 
+    syncWorkoutDayDropdown();
     syncChartExDropdown();
     syncMetricDropdown();
-    ["chartScopeSel", "chartMuscleSel", "chartExMuscleSel", "chartExSel", "chartMetricSel"].forEach((id) => {
+    ["chartScopeSel", "chartWorkoutSel", "chartMuscleSel", "chartExMuscleSel", "chartExSel", "chartMetricSel"].forEach((id) => {
       HG.enhanceSelect(HG.$(id));
     });
     renderChartBody();
