@@ -256,10 +256,10 @@
           </button>
         </div>
         <div id="statsExercisesBody" ${collapsed.exercises ? "hidden" : ""}>
-          <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+          <div id="statsExercisesList"></div>
+          <div style="display:flex;justify-content:center;margin-top:12px">
             <button type="button" class="btn primary small-btn" id="addTrackedExBtn">+ Add Exercise</button>
           </div>
-          <div id="statsExercisesList"></div>
         </div>
       </div>
 
