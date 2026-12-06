@@ -227,13 +227,7 @@ body.modal-open { overflow: hidden; }
 }
 
 .stats-sticky-top {
-  position: sticky;
-  top: var(--header-h, 94px);
-  z-index: 15;
-  background: var(--bg);
-  padding: 12px 0 10px;
-  margin: -12px 0 14px;
-  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
 }
 
 .stats-sticky-top .kpi-grid {
