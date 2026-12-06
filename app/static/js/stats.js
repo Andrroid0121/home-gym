@@ -199,7 +199,6 @@
           <button type="button" class="section-toggle ${collapsed.calendar ? "collapsed" : ""}" id="toggleCalSection" aria-expanded="${!collapsed.calendar}">
             <span class="caret">▾</span>
             <span>Workout Calendar</span>
-            <span class="pill" id="calStreakPill" hidden></span>
           </button>
         </div>
         <div id="statsCalWrap" ${collapsed.calendar ? "hidden" : ""}>
@@ -254,11 +253,14 @@
           <button type="button" class="section-toggle ${collapsed.exercises ? "collapsed" : ""}" id="toggleExercisesSection" aria-expanded="${!collapsed.exercises}">
             <span class="caret">▾</span>
             <span>Exercises</span>
-            <span class="pill muted-pill" id="trackedExCountPill">${trackedExercises.length}</span>
           </button>
-          <button type="button" class="btn primary small-btn" id="addTrackedExBtn">+ Add Exercise</button>
         </div>
-        <div id="statsExercisesBody" ${collapsed.exercises ? "hidden" : ""}></div>
+        <div id="statsExercisesBody" ${collapsed.exercises ? "hidden" : ""}>
+          <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+            <button type="button" class="btn primary small-btn" id="addTrackedExBtn">+ Add Exercise</button>
+          </div>
+          <div id="statsExercisesList"></div>
+        </div>
       </div>
 
       <div class="card">
@@ -266,7 +268,6 @@
           <button type="button" class="section-toggle ${collapsed.history ? "collapsed" : ""}" id="toggleHistSection" aria-expanded="${!collapsed.history}">
             <span class="caret">▾</span>
             <span>Session History</span>
-            <span class="pill muted-pill">${sessions.length}</span>
           </button>
         </div>
         <div id="statsHistBody" ${collapsed.history ? "hidden" : ""}>
@@ -294,15 +295,6 @@
 
     const loadCalendar = async () => {
       const data = await HG.api(`api/stats/calendar?year=${calState.year}&month=${calState.month}`);
-      const streakEl = HG.$("calStreakPill");
-      if (streakEl) {
-        if (data.weekly_streak > 0) {
-          streakEl.textContent = `${data.weekly_streak} wk streak`;
-          streakEl.hidden = false;
-        } else {
-          streakEl.hidden = true;
-        }
-      }
       HG.$("calMonthTitle").textContent = `${MONTH_NAMES[data.month - 1]} ${data.year}`;
       const grid = HG.$("statsCalGrid");
       const dayList = HG.$("calDaySessions");
@@ -517,9 +509,7 @@
 
     // Tracked Exercises section
     const renderTrackedExercises = () => {
-      const body = HG.$("statsExercisesBody");
-      const pill = HG.$("trackedExCountPill");
-      if (pill) pill.textContent = String(trackedExercises.length);
+      const body = HG.$("statsExercisesList");
       if (!body) return;
       if (!trackedExercises.length) {
         body.innerHTML = '<p class="muted small" style="margin:0">Track your key lifts over time. Tap <strong>+ Add Exercise</strong> to pin an exercise and view its progression chart.</p>';
