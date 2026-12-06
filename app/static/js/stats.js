@@ -1,72 +1,195 @@
 (() => {
   const HG = window.HG;
   let currentDays = 30;
-  const collapsed = { calendar: true, chart: true, balance: true, prs: true, history: true };
+  const collapsed = { overview: false, calendar: true, chart: true, balance: true, exercises: true, history: true };
   const todayDt = new Date();
   const calState = { year: todayDt.getFullYear(), month: todayDt.getMonth() + 1 };
   const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const chartState = {
-    scope: "all",       // "all" | "workout_day" | "muscle" | "exercise"
+    scope: "all",       // "all" | "workout_day" | "muscle"
     workoutKey: null,
     muscle: "Chest",
-    exMuscle: "",
-    exerciseId: null,
     metric: "volume_lb",
   };
-  let prSearch = "";
-  let prMuscle = "";
+
+  function getExerciseMetricOptions(loadType) {
+    if (loadType === "timed") {
+      return [
+        { key: "best_duration_sec", label: "Longest Hold", unit: "sec" },
+        { key: "total_duration_sec", label: "Total Hold Time", unit: "sec" },
+      ];
+    }
+    if (loadType === "bodyweight") {
+      return [
+        { key: "max_reps", label: "Most Reps", unit: "reps" },
+        { key: "total_reps", label: "Total Reps", unit: "reps" },
+        { key: "best_weight_lb", label: "Heaviest Weight", unit: "lb" },
+        { key: "total_volume_lb", label: "Total Volume", unit: "lb" },
+      ];
+    }
+    return [
+      { key: "best_est_1rm_lb", label: "Estimated 1RM", unit: "lb" },
+      { key: "best_weight_lb", label: "Heaviest Weight", unit: "lb" },
+      { key: "total_volume_lb", label: "Total Volume", unit: "lb" },
+      { key: "best_set_volume_lb", label: "Best Set Volume", unit: "lb" },
+      { key: "max_reps", label: "Most Reps", unit: "reps" },
+      { key: "total_reps", label: "Total Reps", unit: "reps" },
+    ];
+  }
+
+  function formatTrackedPrSummary(ex) {
+    const pr = ex.pr || {};
+    if (!pr.total_sets) return "No working sets logged yet";
+    if (ex.load_type === "timed") {
+      return `Best Hold: ${HG.fmtDuration(pr.best_duration_sec)} · ${pr.total_sets} set${pr.total_sets === 1 ? "" : "s"}`;
+    }
+    if (ex.load_type === "bodyweight") {
+      const parts = [];
+      if (pr.max_reps > 0) parts.push(`Most Reps: ${pr.max_reps}`);
+      if (pr.max_weight_lb > 0) parts.push(`Best Weight: ${pr.max_weight_lb} lb`);
+      parts.push(`${pr.total_sets} set${pr.total_sets === 1 ? "" : "s"}`);
+      return parts.join(" · ");
+    }
+    const parts = [];
+    if (pr.max_weight_lb > 0) parts.push(`Best: ${pr.max_weight_lb} lb`);
+    if (pr.best_est_1rm_lb > 0) parts.push(`Est. 1RM: ${pr.best_est_1rm_lb} lb`);
+    if (pr.max_reps > 0) parts.push(`Most Reps: ${pr.max_reps}`);
+    return parts.length ? parts.join(" · ") : `${pr.total_sets} set${pr.total_sets === 1 ? "" : "s"}`;
+  }
+
+  const MUSCLE_COLORS = {
+    Chest: "#22c55e",
+    Back: "#60a5fa",
+    Shoulders: "#f59e0b",
+    Biceps: "#a78bfa",
+    Triceps: "#f472b6",
+    Quads: "#fb7185",
+    Hamstrings: "#2dd4bf",
+    Glutes: "#fb923c",
+    Calves: "#a3e635",
+    Core: "#38bdf8",
+    Forearms: "#c084fc",
+    Cardio: "#facc15",
+  };
+  const FALLBACK_COLORS = ["#22c55e", "#60a5fa", "#f59e0b", "#a78bfa", "#fb7185", "#2dd4bf", "#f472b6", "#fb923c", "#a3e635", "#38bdf8"];
+
+  function renderMusclePieChart(muscles) {
+    const active = (muscles || []).filter((m) => Number(m.sets || 0) > 0);
+    const total = active.reduce((acc, m) => acc + Number(m.sets || 0), 0);
+    if (!active.length || total <= 0) {
+      return '<p class="muted small" style="margin:0">Complete a workout in this range to view muscle balance.</p>';
+    }
+
+    const cx = 110;
+    const cy = 110;
+    const r = 98;
+    let angle = -Math.PI / 2;
+    const slices = active.map((m, i) => {
+      const val = Number(m.sets || 0);
+      const frac = val / total;
+      const pct = Math.round(frac * 100);
+      const color = MUSCLE_COLORS[m.muscle] || FALLBACK_COLORS[i % FALLBACK_COLORS.length];
+      const startAngle = angle;
+      const endAngle = angle + frac * Math.PI * 2;
+      angle = endAngle;
+      return { muscle: m.muscle, sets: val, pct, color, startAngle, endAngle, frac };
+    });
+
+    const pathsHtml = slices.length === 1
+      ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${slices[0].color}"><title>${HG.escapeHtml(slices[0].muscle)}: ${slices[0].sets} sets (100%)</title></circle>`
+      : slices
+          .map((s) => {
+            const x1 = cx + r * Math.cos(s.startAngle);
+            const y1 = cy + r * Math.sin(s.startAngle);
+            const x2 = cx + r * Math.cos(s.endAngle);
+            const y2 = cy + r * Math.sin(s.endAngle);
+            const largeArc = s.endAngle - s.startAngle > Math.PI ? 1 : 0;
+            const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+            return `<path d="${d}" fill="${s.color}" stroke="#191d24" stroke-width="2"><title>${HG.escapeHtml(s.muscle)}: ${s.sets} sets (${s.pct}%)</title></path>`;
+          })
+          .join("");
+
+    const legendHtml = slices
+      .map(
+        (s) => `
+      <div class="muscle-legend-item">
+        <span class="muscle-legend-left">
+          <span class="muscle-swatch" style="background:${s.color}"></span>
+          <span>${HG.escapeHtml(s.muscle)}</span>
+        </span>
+        <span class="muted small" style="font-variant-numeric:tabular-nums">${s.sets} (${s.pct}%)</span>
+      </div>`
+      )
+      .join("");
+
+    return `
+      <div class="muscle-pie-wrap">
+        <svg class="muscle-pie-svg" viewBox="0 0 220 220" role="img" aria-label="Muscle balance pie chart">
+          ${pathsHtml}
+        </svg>
+        <div class="muscle-legend">${legendHtml}</div>
+      </div>`;
+  }
 
   async function renderStatsView() {
     const root = HG.$("view-stats");
     root.innerHTML = '<div class="muted small">Loading stats...</div>';
 
-    const [overview, prsData, musclesData, histData, workoutDaysData] = await Promise.all([
+    const [overview, trackedData, musclesData, histData, workoutDaysData] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
-      HG.api("api/stats/prs"),
+      HG.api(`api/stats/tracked-exercises?days=${currentDays}`),
       HG.api(`api/stats/muscles?days=${currentDays}`),
       HG.api("api/sessions/history?limit=25"),
       HG.api(`api/stats/workout-days?days=${currentDays}`),
     ]);
 
-    const prs = prsData.prs || [];
+    let trackedExercises = trackedData.exercises || [];
+    const loggedCounts = trackedData.logged_counts || {};
     const muscles = musclesData.muscles || [];
     const sessions = histData.sessions || [];
     const workoutDays = workoutDaysData.workouts || [];
     const activePlanName = workoutDaysData.active_plan_name || null;
-    const maxSets = Math.max(1, ...muscles.map((m) => m.sets));
 
     root.innerHTML = `
-      <div class="stats-sticky-top">
-        <div class="card-head" style="margin-bottom:10px">
-          <h2>Training Stats</h2>
-          <select id="statsRangeSel" style="width:auto">
-            <option value="7" ${currentDays === 7 ? "selected" : ""}>Last 7 days</option>
-            <option value="30" ${currentDays === 30 ? "selected" : ""}>Last 30 days</option>
-            <option value="90" ${currentDays === 90 ? "selected" : ""}>Last 90 days</option>
-            <option value="0" ${currentDays === 0 ? "selected" : ""}>All time</option>
-          </select>
-        </div>
+      <div class="card-head" style="margin-bottom:12px">
+        <h2>Training Stats</h2>
+        <select id="statsRangeSel" style="width:auto">
+          <option value="7" ${currentDays === 7 ? "selected" : ""}>Last 7 days</option>
+          <option value="30" ${currentDays === 30 ? "selected" : ""}>Last 30 days</option>
+          <option value="90" ${currentDays === 90 ? "selected" : ""}>Last 90 days</option>
+          <option value="0" ${currentDays === 0 ? "selected" : ""}>All time</option>
+        </select>
+      </div>
 
-        <div class="kpi-grid">
-          <div class="kpi">
-            <div class="kpi-label">Sessions</div>
-            <div class="kpi-val">${overview.total_sessions}</div>
-            <div class="kpi-sub">${overview.sessions_per_week ?? 0} / wk</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label">Avg Session</div>
-            <div class="kpi-val">${HG.fmtDuration(overview.avg_duration_sec)}</div>
-            <div class="kpi-sub">${currentDays === 90 || currentDays === 0 ? `${overview.avg_hours_per_month ?? 0} hrs/mo` : `${HG.fmtDuration(overview.total_duration_sec)} total`}</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label">Sets / Week</div>
-            <div class="kpi-val">${overview.sets_per_week ?? 0}</div>
-            <div class="kpi-sub">${overview.total_working_sets ?? 0} working set${overview.total_working_sets === 1 ? "" : "s"}</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label">Weight Lifted</div>
-            <div class="kpi-val">${HG.fmtVolume(overview.total_volume_lb)}</div>
-            <div class="kpi-sub">${HG.fmtVolume(overview.avg_volume_per_session ?? 0)} / session</div>
+      <div class="card">
+        <div class="card-head" style="margin-bottom:${collapsed.overview ? "0" : "12px"}">
+          <button type="button" class="section-toggle ${collapsed.overview ? "collapsed" : ""}" id="toggleOverviewSection" aria-expanded="${!collapsed.overview}">
+            <span class="caret">▾</span>
+            <span>Overview</span>
+          </button>
+        </div>
+        <div id="statsOverviewBody" ${collapsed.overview ? "hidden" : ""}>
+          <div class="kpi-grid" style="margin-bottom:0">
+            <div class="kpi">
+              <div class="kpi-label">Sessions</div>
+              <div class="kpi-val">${overview.total_sessions}</div>
+              <div class="kpi-sub">${overview.sessions_per_week ?? 0} / wk</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Avg Session</div>
+              <div class="kpi-val">${HG.fmtDuration(overview.avg_duration_sec)}</div>
+              <div class="kpi-sub">${currentDays === 90 || currentDays === 0 ? `${overview.avg_hours_per_month ?? 0} hrs/mo` : `${HG.fmtDuration(overview.total_duration_sec)} total`}</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Sets / Week</div>
+              <div class="kpi-val">${overview.sets_per_week ?? 0}</div>
+              <div class="kpi-sub">${overview.total_working_sets ?? 0} working set${overview.total_working_sets === 1 ? "" : "s"}</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Weight Lifted</div>
+              <div class="kpi-val">${HG.fmtVolume(overview.total_volume_lb)}</div>
+              <div class="kpi-sub">${HG.fmtVolume(overview.avg_volume_per_session ?? 0)} / session</div>
+            </div>
           </div>
         </div>
       </div>
@@ -103,17 +226,11 @@
               <option value="all" ${chartState.scope === "all" ? "selected" : ""}>All Sessions</option>
               <option value="workout_day" ${chartState.scope === "workout_day" ? "selected" : ""}>By Workout Day</option>
               <option value="muscle" ${chartState.scope === "muscle" ? "selected" : ""}>By Muscle Group</option>
-              <option value="exercise" ${chartState.scope === "exercise" ? "selected" : ""}>By Exercise</option>
             </select>
             <select id="chartWorkoutSel" ${chartState.scope === "workout_day" ? "" : "hidden"}></select>
             <select id="chartMuscleSel" ${chartState.scope === "muscle" ? "" : "hidden"}>
               ${muscles.map((m) => `<option value="${HG.escapeHtml(m.muscle)}" ${chartState.muscle === m.muscle ? "selected" : ""}>${HG.escapeHtml(m.muscle)}</option>`).join("")}
             </select>
-            <select id="chartExMuscleSel" ${chartState.scope === "exercise" ? "" : "hidden"}>
-              <option value="">All muscles</option>
-              ${muscles.map((m) => `<option value="${HG.escapeHtml(m.muscle)}" ${chartState.exMuscle === m.muscle ? "selected" : ""}>${HG.escapeHtml(m.muscle)}</option>`).join("")}
-            </select>
-            <select id="chartExSel" ${chartState.scope === "exercise" ? "" : "hidden"}></select>
             <select id="chartMetricSel"></select>
           </div>
           <div id="statsChartBody"></div>
@@ -128,41 +245,20 @@
           </button>
         </div>
         <div id="statsBalanceBody" ${collapsed.balance ? "hidden" : ""}>
-          ${muscles
-            .map(
-              (m) => `
-            <div class="bar-row">
-              <span>${HG.escapeHtml(m.muscle)}</span>
-              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((m.sets / maxSets) * 100)}%"></div></div>
-              <span class="muted small" style="text-align:right">${m.sets} sets</span>
-            </div>`
-            )
-            .join("")}
+          ${renderMusclePieChart(muscles)}
         </div>
       </div>
 
       <div class="card">
-        <div class="card-head" style="margin-bottom:${collapsed.prs ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${collapsed.prs ? "collapsed" : ""}" id="togglePrsSection" aria-expanded="${!collapsed.prs}">
+        <div class="card-head" style="margin-bottom:${collapsed.exercises ? "0" : "12px"}">
+          <button type="button" class="section-toggle ${collapsed.exercises ? "collapsed" : ""}" id="toggleExercisesSection" aria-expanded="${!collapsed.exercises}">
             <span class="caret">▾</span>
-            <span>Personal Records (PRs)</span>
-            <span class="pill muted-pill">${prs.length}</span>
+            <span>Exercises</span>
+            <span class="pill muted-pill" id="trackedExCountPill">${trackedExercises.length}</span>
           </button>
+          <button type="button" class="btn primary small-btn" id="addTrackedExBtn">+ Add Exercise</button>
         </div>
-        <div id="statsPrsBody" ${collapsed.prs ? "hidden" : ""}>
-          ${
-            prs.length
-              ? `<div class="filter-bar">
-                  <input id="prSearchInp" type="search" placeholder="Search PRs..." value="${HG.escapeHtml(prSearch)}">
-                  <select id="prMuscleSel">
-                    <option value="">All muscles</option>
-                    ${muscles.map((m) => `<option value="${HG.escapeHtml(m.muscle)}" ${prMuscle === m.muscle ? "selected" : ""}>${HG.escapeHtml(m.muscle)}</option>`).join("")}
-                  </select>
-                </div>
-                <div class="list" id="statsPrsList" style="margin-top:0"></div>`
-              : '<p class="muted small" style="margin:0">Complete a workout session to start tracking Personal Records.</p>'
-          }
-        </div>
+        <div id="statsExercisesBody" ${collapsed.exercises ? "hidden" : ""}></div>
       </div>
 
       <div class="card">
@@ -178,6 +274,14 @@
         </div>
       </div>
     `;
+
+    HG.$("toggleOverviewSection").addEventListener("click", () => {
+      collapsed.overview = !collapsed.overview;
+      HG.$("toggleOverviewSection").classList.toggle("collapsed", collapsed.overview);
+      HG.$("toggleOverviewSection").setAttribute("aria-expanded", String(!collapsed.overview));
+      HG.$("statsOverviewBody").hidden = collapsed.overview;
+      HG.$("toggleOverviewSection").parentElement.style.marginBottom = collapsed.overview ? "0" : "12px";
+    });
 
     HG.$("toggleCalSection").addEventListener("click", () => {
       collapsed.calendar = !collapsed.calendar;
@@ -270,12 +374,12 @@
       HG.$("toggleBalanceSection").parentElement.style.marginBottom = collapsed.balance ? "0" : "12px";
     });
 
-    HG.$("togglePrsSection").addEventListener("click", () => {
-      collapsed.prs = !collapsed.prs;
-      HG.$("togglePrsSection").classList.toggle("collapsed", collapsed.prs);
-      HG.$("togglePrsSection").setAttribute("aria-expanded", String(!collapsed.prs));
-      HG.$("statsPrsBody").hidden = collapsed.prs;
-      HG.$("togglePrsSection").parentElement.style.marginBottom = collapsed.prs ? "0" : "12px";
+    HG.$("toggleExercisesSection").addEventListener("click", () => {
+      collapsed.exercises = !collapsed.exercises;
+      HG.$("toggleExercisesSection").classList.toggle("collapsed", collapsed.exercises);
+      HG.$("toggleExercisesSection").setAttribute("aria-expanded", String(!collapsed.exercises));
+      HG.$("statsExercisesBody").hidden = collapsed.exercises;
+      HG.$("toggleExercisesSection").parentElement.style.marginBottom = collapsed.exercises ? "0" : "12px";
     });
 
     HG.$("toggleHistSection").addEventListener("click", () => {
@@ -293,8 +397,8 @@
     HG.enhanceSelect(HG.$("statsRangeSel"));
 
     // Interactive chart wiring
-    if (!chartState.exerciseId && prs.length) {
-      chartState.exerciseId = prs[0].exercise_id;
+    if (!["all", "workout_day", "muscle"].includes(chartState.scope)) {
+      chartState.scope = "all";
     }
     const metricChoices = {
       all: [
@@ -309,12 +413,6 @@
       muscle: [
         { key: "volume_lb", label: "Volume (lb)", unit: "lb" },
         { key: "sets", label: "Sets", unit: "sets" },
-      ],
-      exercise: [
-        { key: "best_weight_lb", label: "Best Weight (lb)", unit: "lb" },
-        { key: "best_est_1rm_lb", label: "Est. 1RM (lb)", unit: "lb" },
-        { key: "total_volume_lb", label: "Volume (lb)", unit: "lb" },
-        { key: "best_duration_sec", label: "Longest Hold (sec)", unit: "sec" },
       ],
     };
 
@@ -386,51 +484,14 @@
         box.innerHTML = '<div class="muted small">Loading muscle trend...</div>';
         const data = await HG.api(`api/stats/muscle/${encodeURIComponent(chartState.muscle)}?days=${currentDays}`);
         box.innerHTML = HG.renderLineChart(data.points || [], curOpt.key, curOpt.unit);
-        return;
       }
-
-      if (chartState.scope === "exercise") {
-        if (!chartState.exerciseId) {
-          box.innerHTML = '<p class="muted small">Log an exercise to view its progression chart.</p>';
-          return;
-        }
-        box.innerHTML = '<div class="muted small">Loading exercise trend...</div>';
-        const data = await HG.api(`api/stats/exercise/${chartState.exerciseId}?days=${currentDays}`);
-        box.innerHTML = HG.renderLineChart(data.points || [], curOpt.key, curOpt.unit);
-      }
-    };
-
-    const syncChartExDropdown = () => {
-      const sel = HG.$("chartExSel");
-      if (!sel) return;
-      const m = chartState.exMuscle;
-      const filtered = prs.filter(
-        (p) => !m || (p.primary_muscles || []).includes(m) || (p.secondary_muscles || []).includes(m)
-      );
-      if (!filtered.length) {
-        sel.innerHTML = '<option value="">No logged exercises</option>';
-        chartState.exerciseId = null;
-        return;
-      }
-      if (!filtered.some((p) => p.exercise_id === Number(chartState.exerciseId))) {
-        chartState.exerciseId = filtered[0].exercise_id;
-      }
-      sel.innerHTML = filtered
-        .map(
-          (p) =>
-            `<option value="${p.exercise_id}" ${Number(chartState.exerciseId) === p.exercise_id ? "selected" : ""}>${HG.escapeHtml(p.exercise_name)}</option>`
-        )
-        .join("");
     };
 
     HG.$("chartScopeSel").addEventListener("change", (e) => {
       chartState.scope = e.target.value;
       HG.$("chartWorkoutSel").hidden = chartState.scope !== "workout_day";
       HG.$("chartMuscleSel").hidden = chartState.scope !== "muscle";
-      HG.$("chartExMuscleSel").hidden = chartState.scope !== "exercise";
-      HG.$("chartExSel").hidden = chartState.scope !== "exercise";
       syncWorkoutDayDropdown();
-      syncChartExDropdown();
       syncMetricDropdown();
       renderChartBody();
     });
@@ -442,77 +503,176 @@
       chartState.muscle = e.target.value;
       renderChartBody();
     });
-    HG.$("chartExMuscleSel").addEventListener("change", (e) => {
-      chartState.exMuscle = e.target.value;
-      syncChartExDropdown();
-      renderChartBody();
-    });
-    HG.$("chartExSel").addEventListener("change", (e) => {
-      chartState.exerciseId = parseInt(e.target.value, 10) || null;
-      renderChartBody();
-    });
     HG.$("chartMetricSel").addEventListener("change", (e) => {
       chartState.metric = e.target.value;
       renderChartBody();
     });
 
     syncWorkoutDayDropdown();
-    syncChartExDropdown();
     syncMetricDropdown();
-    ["chartScopeSel", "chartWorkoutSel", "chartMuscleSel", "chartExMuscleSel", "chartExSel", "chartMetricSel"].forEach((id) => {
+    ["chartScopeSel", "chartWorkoutSel", "chartMuscleSel", "chartMetricSel"].forEach((id) => {
       HG.enhanceSelect(HG.$(id));
     });
     renderChartBody();
 
-    // Filterable PR list
-    const renderPrsList = () => {
-      const list = HG.$("statsPrsList");
-      if (!list) return;
-      const q = prSearch.trim().toLowerCase();
-      const filtered = prs.filter((p) => {
-        if (prMuscle && !(p.primary_muscles || []).includes(prMuscle) && !(p.secondary_muscles || []).includes(prMuscle)) {
-          return false;
-        }
-        if (q && !p.exercise_name.toLowerCase().includes(q)) return false;
-        return true;
-      });
-      if (!filtered.length) {
-        list.innerHTML = '<div class="muted small">No PRs match those filters.</div>';
+    // Tracked Exercises section
+    const renderTrackedExercises = () => {
+      const body = HG.$("statsExercisesBody");
+      const pill = HG.$("trackedExCountPill");
+      if (pill) pill.textContent = String(trackedExercises.length);
+      if (!body) return;
+      if (!trackedExercises.length) {
+        body.innerHTML = '<p class="muted small" style="margin:0">Track your key lifts over time. Tap <strong>+ Add Exercise</strong> to pin an exercise and view its progression chart.</p>';
         return;
       }
-      list.innerHTML = filtered
-        .map(
-          (p) => {
-            const isTimed = p.load_type === "timed";
-            const sub = isTimed
-              ? `Longest Hold: ${HG.fmtDuration(p.best_duration_sec)} · ${p.total_sets} sets`
-              : `Est. 1RM: ${p.best_est_1rm_lb} lb · Best Set Vol: ${HG.fmtVolume(p.best_set_volume_lb)} · ${p.total_sets} sets`;
-            const badge = isTimed ? HG.fmtDuration(p.best_duration_sec) : `${p.max_weight_lb} lb`;
-            return `
-        <div class="list-item">
-          <div class="info">
-            <strong>${HG.escapeHtml(p.exercise_name)}</strong>
-            <span class="muted small">${sub}</span>
+      body.innerHTML = '<div class="tracked-ex-list"></div>';
+      const list = body.querySelector(".tracked-ex-list");
+
+      for (const ex of trackedExercises) {
+        const opts = getExerciseMetricOptions(ex.load_type);
+        if (!opts.some((o) => o.key === ex.metric)) {
+          ex.metric = opts[0].key;
+        }
+        const curOpt = opts.find((o) => o.key === ex.metric) || opts[0];
+
+        const card = document.createElement("div");
+        card.className = "tracked-ex-card";
+        card.innerHTML = `
+          <div class="tracked-ex-head">
+            <div class="tracked-ex-title">
+              <strong>${HG.escapeHtml(ex.exercise_name)}</strong>
+              <span class="muted small">${HG.escapeHtml(formatTrackedPrSummary(ex))}</span>
+            </div>
+            <div class="tracked-ex-controls">
+              <select class="tracked-ex-metric" aria-label="Metric for ${HG.escapeHtml(ex.exercise_name)}">
+                ${opts.map((o) => `<option value="${o.key}" ${ex.metric === o.key ? "selected" : ""}>${HG.escapeHtml(o.label)}</option>`).join("")}
+              </select>
+              <button type="button" class="icon-btn tracked-ex-rm" title="Remove exercise" aria-label="Remove ${HG.escapeHtml(ex.exercise_name)}">✕</button>
+            </div>
           </div>
-          <div class="actions">
-            <span class="pill">${badge}</span>
-            <button type="button" class="btn small-btn ex-chart-btn" data-eid="${p.exercise_id}">Progress</button>
-          </div>
-        </div>`;
-          }
-        )
-        .join("");
-      list.querySelectorAll(".ex-chart-btn").forEach((btn) => {
-        btn.addEventListener("click", () => openExerciseProgressModal(parseInt(btn.dataset.eid, 10)));
-      });
+          <div class="tracked-ex-chart">${HG.renderLineChart(ex.points || [], curOpt.key, curOpt.unit)}</div>
+        `;
+
+        const sel = card.querySelector(".tracked-ex-metric");
+        const chartEl = card.querySelector(".tracked-ex-chart");
+        sel.addEventListener("change", () => {
+          ex.metric = sel.value;
+          const nextOpt = opts.find((o) => o.key === ex.metric) || opts[0];
+          chartEl.innerHTML = HG.renderLineChart(ex.points || [], nextOpt.key, nextOpt.unit);
+          HG.api(`api/stats/tracked-exercises/${ex.exercise_id}`, {
+            method: "PATCH",
+            body: { metric: ex.metric },
+          }).catch(() => {});
+        });
+        HG.enhanceSelect(sel);
+
+        card.querySelector(".tracked-ex-rm").addEventListener("click", async () => {
+          await HG.api(`api/stats/tracked-exercises/${ex.exercise_id}`, { method: "DELETE" });
+          trackedExercises = trackedExercises.filter((item) => item.exercise_id !== ex.exercise_id);
+          renderTrackedExercises();
+        });
+
+        list.appendChild(card);
+      }
     };
 
-    if (HG.$("prSearchInp")) {
-      HG.$("prSearchInp").addEventListener("input", (e) => { prSearch = e.target.value; renderPrsList(); });
-      HG.$("prMuscleSel").addEventListener("change", (e) => { prMuscle = e.target.value; renderPrsList(); });
-      HG.enhanceSelect(HG.$("prMuscleSel"));
-      renderPrsList();
-    }
+    const openAddTrackedExerciseModal = async () => {
+      const allEx = await HG.ensureExercises();
+      const trackedSet = new Set(trackedExercises.map((e) => e.exercise_id));
+      const available = allEx.filter((e) => !trackedSet.has(e.id));
+      const allMuscles = [...new Set(allEx.flatMap((e) => e.primary_muscles || []))].sort();
+
+      HG.openModal(
+        "Add Exercise to Track",
+        `<div class="filter-bar">
+          <input id="trackExSearch" type="search" placeholder="Search exercises...">
+          <select id="trackExMuscle">
+            <option value="">All muscles</option>
+            ${allMuscles.map((m) => `<option value="${HG.escapeHtml(m)}">${HG.escapeHtml(m)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="ex-picker-list" id="trackExPickerList"></div>`
+      );
+
+      const qInp = HG.$("trackExSearch");
+      const mSel = HG.$("trackExMuscle");
+      const pickerList = HG.$("trackExPickerList");
+      HG.enhanceSelect(mSel);
+
+      const renderPicker = () => {
+        const q = qInp.value.trim().toLowerCase();
+        const m = mSel.value;
+        const filtered = available
+          .filter((e) => {
+            if (m && !(e.primary_muscles || []).includes(m) && !(e.secondary_muscles || []).includes(m)) return false;
+            if (q && !e.name.toLowerCase().includes(q)) return false;
+            return true;
+          })
+          .sort((a, b) => {
+            const ca = loggedCounts[String(a.id)] || 0;
+            const cb = loggedCounts[String(b.id)] || 0;
+            if (cb !== ca) return cb - ca;
+            return a.name.localeCompare(b.name);
+          });
+
+        if (!filtered.length) {
+          pickerList.innerHTML = '<p class="muted small" style="margin:0">No matching exercises available to add.</p>';
+          return;
+        }
+
+        pickerList.innerHTML = filtered
+          .map((e) => {
+            const cnt = loggedCounts[String(e.id)] || 0;
+            const musclesTxt = (e.primary_muscles || []).join(", ");
+            const cntBadge = cnt > 0 ? `<span class="pill">${cnt} session${cnt === 1 ? "" : "s"}</span>` : "";
+            return `
+              <div class="list-item">
+                <div class="info">
+                  <strong>${HG.escapeHtml(e.name)}</strong>
+                  <span class="muted small">${HG.escapeHtml(musclesTxt || HG.fmtEquipCat(e.equipment_category))}</span>
+                </div>
+                <div class="actions">
+                  ${cntBadge}
+                  <button type="button" class="btn primary small-btn pick-track-ex-btn" data-eid="${e.id}">Add</button>
+                </div>
+              </div>`;
+          })
+          .join("");
+
+        pickerList.querySelectorAll(".pick-track-ex-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const eid = parseInt(btn.dataset.eid, 10);
+            btn.disabled = true;
+            try {
+              await HG.api("api/stats/tracked-exercises", {
+                method: "POST",
+                body: { exercise_id: eid },
+              });
+              collapsed.exercises = false;
+              HG.closeModal();
+              const refreshed = await HG.api(`api/stats/tracked-exercises?days=${currentDays}`);
+              trackedExercises = refreshed.exercises || [];
+              HG.$("toggleExercisesSection").classList.remove("collapsed");
+              HG.$("toggleExercisesSection").setAttribute("aria-expanded", "true");
+              HG.$("statsExercisesBody").hidden = false;
+              HG.$("toggleExercisesSection").parentElement.style.marginBottom = "12px";
+              renderTrackedExercises();
+            } catch (err) {
+              btn.disabled = false;
+              alert(err.message);
+            }
+          });
+        });
+      };
+
+      qInp.addEventListener("input", renderPicker);
+      mSel.addEventListener("change", renderPicker);
+      renderPicker();
+      qInp.focus();
+    };
+
+    HG.$("addTrackedExBtn").addEventListener("click", openAddTrackedExerciseModal);
+    renderTrackedExercises();
 
     const histList = HG.$("statsHistList");
     if (!sessions.length) {
@@ -551,36 +711,6 @@
         histList.appendChild(row);
       }
     }
-  }
-
-  async function openExerciseProgressModal(exerciseId) {
-    const data = await HG.api(`api/stats/exercise/${exerciseId}`);
-    const pts = data.points || [];
-    const isTimed = data.load_type === "timed";
-    HG.openModal(
-      `Progress: ${data.exercise_name}`,
-      `<div class="panel">
-        <h3>${isTimed ? "Longest Hold (sec) Over Time" : "Best Weight (lb) Over Time"}</h3>
-        ${HG.renderLineChart(pts, isTimed ? "best_duration_sec" : "best_weight_lb", isTimed ? "sec" : "lb")}
-      </div>
-      <div class="panel">
-        <h3>Session Log</h3>
-        <div class="list">
-          ${pts
-            .slice()
-            .reverse()
-            .map(
-              (p) =>
-                `<div class="list-item">
-                  <div class="info"><strong>${HG.escapeHtml(p.date)} — ${HG.escapeHtml(p.title)}</strong>
-                  <span class="muted small">${p.completed_sets} sets${isTimed ? "" : ` · Volume ${HG.fmtVolume(p.total_volume_lb)}`}</span></div>
-                  <span class="pill">${isTimed ? HG.fmtDuration(p.best_duration_sec) : `${p.best_weight_lb} lb`}</span>
-                </div>`
-            )
-            .join("")}
-        </div>
-      </div>`
-    );
   }
 
   async function openSessionDetailModal(sessionId, editMode = false) {

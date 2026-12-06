@@ -142,6 +142,16 @@ CREATE TABLE IF NOT EXISTS user_preferences (
     FOREIGN KEY (active_plan_id) REFERENCES workout_plans(id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_tracked_exercises (
+    user_id INTEGER NOT NULL,
+    exercise_id INTEGER NOT NULL,
+    metric TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, exercise_id),
+    FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON workout_sessions(user_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_session_ex_session ON session_exercises(session_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_session_sets_ex ON session_sets(session_exercise_id, set_number);
@@ -382,6 +392,22 @@ def _step_12_session_exercise_bar_weight(conn):
         conn.execute("ALTER TABLE session_exercises ADD COLUMN bar_weight_lb REAL")
 
 
+def _step_13_tracked_exercises(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_tracked_exercises (
+            user_id INTEGER NOT NULL,
+            exercise_id INTEGER NOT NULL,
+            metric TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, exercise_id),
+            FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+        )
+        """
+    )
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -395,6 +421,7 @@ GYM_STEPS = (
     _step_10_user_preferences,
     _step_11_backfill_barbell_only_sets,
     _step_12_session_exercise_bar_weight,
+    _step_13_tracked_exercises,
 )
 
 # Curated stock exercise library:

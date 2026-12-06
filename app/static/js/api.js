@@ -440,6 +440,7 @@ window.HG = {
       )
       .join("");
 
+    const gradId = `hgChartFill_${(this._chartUid = (this._chartUid || 0) + 1)}`;
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
         <span class="muted small">Latest: <strong style="color:var(--text)">${fmtNum(lastVal)} ${this.escapeHtml(unitLabel)}</strong> (${points.length} sessions)</span>
@@ -448,7 +449,7 @@ window.HG = {
       <div class="chart-wrap">
         <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Progression chart">
           <defs>
-            <linearGradient id="hgChartFill" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="#22c55e" stop-opacity="0.28"/>
               <stop offset="100%" stop-color="#22c55e" stop-opacity="0.01"/>
             </linearGradient>
@@ -462,7 +463,7 @@ window.HG = {
           <text x="${padL - 6}" y="${H - padB}" text-anchor="end" fill="#98a4b8" font-size="11">${fmtNum(Math.round(minV))}</text>
           <text x="${padL}" y="${H - 8}" text-anchor="start" fill="#98a4b8" font-size="11">${this.escapeHtml(coords[0].date)}</text>
           <text x="${W - padR}" y="${H - 8}" text-anchor="end" fill="#98a4b8" font-size="11">${this.escapeHtml(coords[coords.length - 1].date)}</text>
-          <polygon fill="url(#hgChartFill)" points="${area}"/>
+          <polygon fill="url(#${gradId})" points="${area}"/>
           <polyline fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linejoin="round" points="${poly}"/>
           ${dots}
         </svg>

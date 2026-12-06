@@ -206,6 +206,10 @@ body.modal-open { overflow: hidden; }
   padding: 14px;
 }
 
+.card .kpi {
+  background: var(--bg);
+}
+
 .kpi-label {
   font-size: 0.74rem;
   text-transform: uppercase;
@@ -326,16 +330,16 @@ body.modal-open { overflow: hidden; }
   background: rgba(34, 197, 94, 0.32);
 }
 
-.stats-sticky-top .kpi {
+#statsOverviewBody .kpi {
   padding: 10px 12px;
 }
 
-.stats-sticky-top .kpi-val {
+#statsOverviewBody .kpi-val {
   font-size: 1.25rem;
 }
 
 @media (max-width: 520px) {
-  .stats-sticky-top .kpi-grid {
+  #statsOverviewBody .kpi-grid {
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
   }
@@ -957,6 +961,97 @@ textarea {
   width: 100%;
   overflow-x: auto;
   margin-top: 8px;
+}
+
+.muscle-pie-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.muscle-pie-svg {
+  width: 210px;
+  height: 210px;
+  display: block;
+}
+
+.muscle-legend {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 14px;
+}
+
+.muscle-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.muscle-legend-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.muscle-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* Tracked Exercises (Stats) */
+.tracked-ex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tracked-ex-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.tracked-ex-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.tracked-ex-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tracked-ex-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tracked-ex-controls .hg-select {
+  min-width: 155px;
+}
+
+.ex-picker-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* Filter Row */

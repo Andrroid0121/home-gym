@@ -7,9 +7,28 @@ from datetime import date, datetime, timedelta
 
 from flask import Response, jsonify, request
 
-from app.database import get_adb, get_gdb
+from app.database import get_adb, get_gdb, now_iso
 from app.gym_equipment import MUSCLE_GROUPS
 from core.accounts import resolve_target_user
+
+VALID_EXERCISE_METRICS = {
+    "best_est_1rm_lb",
+    "best_weight_lb",
+    "total_volume_lb",
+    "best_set_volume_lb",
+    "max_reps",
+    "total_reps",
+    "best_duration_sec",
+    "total_duration_sec",
+}
+
+
+def default_exercise_metric(load_type):
+    if load_type == "timed":
+        return "best_duration_sec"
+    if load_type == "bodyweight":
+        return "max_reps"
+    return "best_est_1rm_lb"
 
 
 def set_is_warmup(s):
@@ -61,6 +80,34 @@ def set_peak_duration_sec(laterality, s):
     elif s["done"] and s["reps"] is not None:
         best = max(best, int(s["reps"] or 0))
     return max(0, best)
+
+
+def set_total_duration_sec(laterality, s):
+    """Return total hold duration (in seconds) across completed side(s) for a timed set."""
+    total = 0
+    if laterality == "unilateral":
+        if s["left_done"] and s["left_reps"] is not None:
+            total += max(0, int(s["left_reps"] or 0))
+        if s["right_done"] and s["right_reps"] is not None:
+            total += max(0, int(s["right_reps"] or 0))
+    elif s["done"] and s["reps"] is not None:
+        total += max(0, int(s["reps"] or 0))
+    return total
+
+
+def set_reps_peak_and_total(laterality, s):
+    """Return (peak_reps, total_reps) for a completed non-timed set."""
+    if laterality == "unilateral":
+        vals = []
+        if s["left_done"] and s["left_reps"] is not None:
+            vals.append(max(0, int(s["left_reps"] or 0)))
+        if s["right_done"] and s["right_reps"] is not None:
+            vals.append(max(0, int(s["right_reps"] or 0)))
+        return (max(vals) if vals else 0), sum(vals)
+    if s["done"] and s["reps"] is not None:
+        r = max(0, int(s["reps"] or 0))
+        return r, r
+    return 0, 0
 
 
 def set_peak_weight_and_1rm(laterality, s):
@@ -201,6 +248,7 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
         eid = r["exercise_id"]
         best_w, est_1rm = set_peak_weight_and_1rm(r["laterality"], r)
         best_dur = set_peak_duration_sec(r["laterality"], r) if r["load_type"] == "timed" else 0
+        peak_reps = 0 if r["load_type"] == "timed" else set_reps_peak_and_total(r["laterality"], r)[0]
         vol = compute_set_volume(r["load_type"], r["laterality"], r)
         rec = prs.setdefault(
             eid,
@@ -218,6 +266,8 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
                 "best_est_1rm_date": None,
                 "best_set_volume_lb": 0.0,
                 "best_set_volume_date": None,
+                "max_reps": 0,
+                "max_reps_date": None,
                 "best_duration_sec": 0,
                 "best_duration_date": None,
                 "total_sets": 0,
@@ -234,6 +284,9 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
         if vol > rec["best_set_volume_lb"]:
             rec["best_set_volume_lb"] = vol
             rec["best_set_volume_date"] = d
+        if peak_reps > rec["max_reps"]:
+            rec["max_reps"] = peak_reps
+            rec["max_reps_date"] = d
         if best_dur > rec["best_duration_sec"]:
             rec["best_duration_sec"] = best_dur
             rec["best_duration_date"] = d
@@ -294,7 +347,7 @@ def compute_exercise_history(gdb, user_id, exercise_id, days=0):
         "JOIN session_exercises se ON se.id = ss.session_exercise_id "
         "JOIN workout_sessions ws ON ws.id = se.session_id "
         f"WHERE {where} "
-        "ORDER BY ws.started_at ASC, ss.set_number ASC",
+        "ORDER BY ws.started_at ASC, ws.id ASC, ss.set_number ASC",
         params,
     ).fetchall()
 
@@ -311,18 +364,29 @@ def compute_exercise_history(gdb, user_id, exercise_id, days=0):
                 "date": r["started_at"][:10],
                 "best_weight_lb": 0.0,
                 "best_est_1rm_lb": 0.0,
+                "best_set_volume_lb": 0.0,
+                "max_reps": 0,
+                "total_reps": 0,
                 "best_duration_sec": 0,
+                "total_duration_sec": 0,
                 "total_volume_lb": 0.0,
                 "completed_sets": 0,
             }
             order.append(sid)
         entry = by_sess[sid]
         bw, est = set_peak_weight_and_1rm(ex["laterality"], r)
-        dur = set_peak_duration_sec(ex["laterality"], r) if ex["load_type"] == "timed" else 0
+        is_timed = ex["load_type"] == "timed"
+        dur = set_peak_duration_sec(ex["laterality"], r) if is_timed else 0
+        tot_dur = set_total_duration_sec(ex["laterality"], r) if is_timed else 0
+        peak_reps, tot_reps = (0, 0) if is_timed else set_reps_peak_and_total(ex["laterality"], r)
         vol = compute_set_volume(ex["load_type"], ex["laterality"], r)
         entry["best_weight_lb"] = max(entry["best_weight_lb"], bw)
         entry["best_est_1rm_lb"] = max(entry["best_est_1rm_lb"], est)
+        entry["best_set_volume_lb"] = max(entry["best_set_volume_lb"], vol)
+        entry["max_reps"] = max(entry["max_reps"], peak_reps)
+        entry["total_reps"] += tot_reps
         entry["best_duration_sec"] = max(entry["best_duration_sec"], dur)
+        entry["total_duration_sec"] += tot_dur
         entry["total_volume_lb"] = round(entry["total_volume_lb"] + vol, 1)
         entry["completed_sets"] += 1
 
@@ -620,6 +684,68 @@ def compute_workout_day_trends(gdb, user_id, days=30):
     }
 
 
+def compute_tracked_exercises(gdb, user_id, days=30):
+    """Return user's pinned/tracked exercises with all-time PR summaries and windowed trend points."""
+    rows = gdb.execute(
+        "SELECT ut.exercise_id, ut.metric, ut.sort_order, e.name, e.load_type, e.laterality, "
+        "e.equipment_category, e.primary_muscles_json, e.secondary_muscles_json "
+        "FROM user_tracked_exercises ut "
+        "JOIN exercises e ON e.id = ut.exercise_id "
+        "WHERE ut.user_id = ? "
+        "ORDER BY ut.sort_order ASC, ut.created_at ASC",
+        (user_id,),
+    ).fetchall()
+
+    prs_map = compute_personal_records(gdb, user_id)
+
+    # Count distinct completed sessions per exercise for the Add Exercise picker
+    logged_counts = {}
+    for cr in gdb.execute(
+        "SELECT se.exercise_id, COUNT(DISTINCT ws.id) AS cnt "
+        "FROM session_exercises se "
+        "JOIN workout_sessions ws ON ws.id = se.session_id "
+        "JOIN session_sets ss ON ss.session_exercise_id = se.id "
+        "WHERE ws.user_id = ? AND ws.ended_at IS NOT NULL "
+        "AND COALESCE(ss.is_warmup, 0) = 0 "
+        "AND (ss.done = 1 OR ss.left_done = 1 OR ss.right_done = 1) "
+        "GROUP BY se.exercise_id",
+        (user_id,),
+    ).fetchall():
+        logged_counts[str(cr["exercise_id"])] = int(cr["cnt"])
+
+    items = []
+    for r in rows:
+        eid = r["exercise_id"]
+        hist = compute_exercise_history(gdb, user_id, eid, days=days)
+        pr = prs_map.get(eid)
+        metric = r["metric"] if r["metric"] in VALID_EXERCISE_METRICS else default_exercise_metric(r["load_type"])
+        items.append({
+            "exercise_id": eid,
+            "exercise_name": r["name"],
+            "load_type": r["load_type"],
+            "laterality": r["laterality"],
+            "equipment_category": r["equipment_category"],
+            "primary_muscles": json.loads(r["primary_muscles_json"] or "[]"),
+            "secondary_muscles": json.loads(r["secondary_muscles_json"] or "[]"),
+            "metric": metric,
+            "pr": {
+                "max_weight_lb": pr["max_weight_lb"] if pr else 0.0,
+                "best_est_1rm_lb": pr["best_est_1rm_lb"] if pr else 0.0,
+                "best_set_volume_lb": pr["best_set_volume_lb"] if pr else 0.0,
+                "max_reps": pr["max_reps"] if pr else 0,
+                "best_duration_sec": pr["best_duration_sec"] if pr else 0,
+                "total_sets": pr["total_sets"] if pr else 0,
+            },
+            "points": hist["points"] if hist else [],
+        })
+
+    return {
+        "days": days,
+        "exercises": items,
+        "logged_counts": logged_counts,
+    }
+
+
 def register_stats_routes(app):
     @app.get("/api/stats/overview")
     def api_stats_overview():
@@ -705,6 +831,78 @@ def register_stats_routes(app):
         except ValueError:
             days = 30
         return jsonify(compute_workout_day_trends(get_gdb(), target_id, days=days))
+
+    @app.get("/api/stats/tracked-exercises")
+    def api_stats_tracked_exercises_list():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 30))
+        except ValueError:
+            days = 30
+        return jsonify(compute_tracked_exercises(get_gdb(), target_id, days=days))
+
+    @app.post("/api/stats/tracked-exercises")
+    def api_stats_tracked_exercises_add():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        try:
+            exercise_id = int(body.get("exercise_id"))
+        except (TypeError, ValueError):
+            return jsonify(error="exercise_id is required."), 400
+        gdb = get_gdb()
+        ex = gdb.execute("SELECT id, load_type FROM exercises WHERE id=?", (exercise_id,)).fetchone()
+        if not ex:
+            return jsonify(error="Exercise not found."), 404
+        metric = body.get("metric")
+        if metric not in VALID_EXERCISE_METRICS:
+            metric = default_exercise_metric(ex["load_type"])
+        max_order = gdb.execute(
+            "SELECT COALESCE(MAX(sort_order), -1) FROM user_tracked_exercises WHERE user_id=?",
+            (target_id,),
+        ).fetchone()[0]
+        gdb.execute(
+            "INSERT OR IGNORE INTO user_tracked_exercises (user_id, exercise_id, metric, sort_order, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (target_id, exercise_id, metric, max_order + 1, now_iso()),
+        )
+        gdb.commit()
+        return jsonify(ok=True, exercise_id=exercise_id, metric=metric), 201
+
+    @app.patch("/api/stats/tracked-exercises/<int:exercise_id>")
+    def api_stats_tracked_exercises_update(exercise_id):
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        metric = body.get("metric")
+        if metric not in VALID_EXERCISE_METRICS:
+            return jsonify(error="Invalid metric."), 400
+        gdb = get_gdb()
+        cur = gdb.execute(
+            "UPDATE user_tracked_exercises SET metric=? WHERE user_id=? AND exercise_id=?",
+            (metric, target_id, exercise_id),
+        )
+        if cur.rowcount == 0:
+            return jsonify(error="Tracked exercise not found."), 404
+        gdb.commit()
+        return jsonify(ok=True, exercise_id=exercise_id, metric=metric)
+
+    @app.delete("/api/stats/tracked-exercises/<int:exercise_id>")
+    def api_stats_tracked_exercises_delete(exercise_id):
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        gdb = get_gdb()
+        gdb.execute(
+            "DELETE FROM user_tracked_exercises WHERE user_id=? AND exercise_id=?",
+            (target_id, exercise_id),
+        )
+        gdb.commit()
+        return jsonify(ok=True)
 
     @app.get("/api/export/workouts.csv")
     def api_export_workouts_csv():
