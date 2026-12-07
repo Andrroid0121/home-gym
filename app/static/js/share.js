@@ -44,13 +44,40 @@
     return groups;
   }
 
-  function formatSetLine(ex, st, { html = false } = {}) {
+  function buildGroupRounds(items) {
+    const sections = [];
+    const warmups = [];
+    const workLists = items.map((ex) => {
+      const work = [];
+      for (const st of ex.sets || []) {
+        if (st.is_warmup) warmups.push({ ex, st });
+        else work.push(st);
+      }
+      return work;
+    });
+    if (warmups.length) {
+      sections.push({ title: "Warm-up", isWarmup: true, rows: warmups });
+    }
+    const maxRounds = Math.max(0, ...workLists.map((l) => l.length));
+    for (let r = 0; r < maxRounds; r++) {
+      const rows = [];
+      items.forEach((ex, i) => {
+        if (workLists[i][r]) rows.push({ ex, st: workLists[i][r] });
+      });
+      if (rows.length) {
+        sections.push({ title: `Round ${r + 1}`, isWarmup: false, rows });
+      }
+    }
+    return sections;
+  }
+
+  function formatSetLine(ex, st, { html = false, label = null, hideWarmupBadge = false } = {}) {
     const fmtReps = (n) => `${n} ${n === 1 ? "rep" : "reps"}`;
     const isTimed = ex.load_type === "timed";
-    const isBodyweight = ex.load_type === "bodyweight";
+    const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
     const barW = ex.bar_weight_lb || 0;
     const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
-    const wPrefix = st.is_warmup
+    const wPrefix = st.is_warmup && !hideWarmupBadge
       ? (html ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "[Warm-up] ")
       : "";
     const noteSuffix = st.notes
@@ -58,14 +85,16 @@
       : "";
 
     let body = "";
+    const isSkipped = ex.laterality === "unilateral" ? !(st.left_done || st.right_done) : !st.done;
+    const skipSuffix = isSkipped ? " (skipped)" : "";
     if (isTimed) {
       if (ex.laterality === "unilateral") {
         const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
         const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
-        body = `L ${lw}${HG.fmtDuration(st.left_reps ?? 0)} ${st.left_done ? "✓" : ""} | R ${rw}${HG.fmtDuration(st.right_reps ?? 0)} ${st.right_done ? "✓" : ""}`;
+        body = `L ${lw}${HG.fmtDuration(st.left_reps ?? 0)} | R ${rw}${HG.fmtDuration(st.right_reps ?? 0)}${skipSuffix}`;
       } else {
         const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
-        body = `${w}${HG.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}`;
+        body = `${w}${HG.fmtDuration(st.reps ?? 0)}${skipSuffix}`;
       }
     } else if (isBodyweight) {
       if (ex.laterality === "unilateral") {
@@ -76,28 +105,31 @@
         const lPart = lw > 0 ? `+${lw}lb×${lr}` : fmtReps(lr);
         const rPart = rw > 0 ? `+${rw}lb×${rr}` : fmtReps(rr);
         const volPart = (!st.is_warmup && (lw > 0 || rw > 0)) ? ` (${HG.fmtVolume(st.volume_lb)})` : "";
-        body = `L ${lPart} ${st.left_done ? "✓" : ""} | R ${rPart} ${st.right_done ? "✓" : ""}${volPart}`;
+        body = `L ${lPart} | R ${rPart}${volPart}${skipSuffix}`;
       } else {
         const w = Number(st.weight_lb || 0);
         const r = st.reps ?? 0;
         if (w > 0) {
           const volPart = st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`;
-          body = `+${w}lb × ${r} ${st.done ? "✓" : ""}${volPart}`;
+          body = `+${w}lb × ${r}${volPart}${skipSuffix}`;
         } else {
-          body = `${fmtReps(r)} ${st.done ? "✓" : ""}`;
+          body = `${fmtReps(r)}${skipSuffix}`;
         }
       }
     } else if (ex.laterality === "unilateral") {
       const lw = effW(st.left_weight_lb, st.left_done);
       const rw = effW(st.right_weight_lb, st.right_done);
       const volPart = st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`;
-      body = `L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${volPart}`;
+      body = `L ${lw}lb×${st.left_reps ?? 0} | R ${rw}lb×${st.right_reps ?? 0}${volPart}${skipSuffix}`;
     } else {
       const w = effW(st.weight_lb, st.done);
       const volPart = st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`;
-      body = `${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${volPart}`;
+      body = `${w}lb × ${st.reps ?? 0}${volPart}${skipSuffix}`;
     }
-    return `${wPrefix}Set ${st.set_number}: ${body}${noteSuffix}`;
+    const prefix = label != null
+      ? (html ? `<span style="color:var(--text);font-weight:600">${HG.escapeHtml(label)}</span>` : label)
+      : `Set ${st.set_number}`;
+    return `${wPrefix}${prefix}: ${body}${noteSuffix}`;
   }
 
   HG.renderSessionExercisesHtml = function renderSessionExercisesHtml(session) {
@@ -109,10 +141,16 @@
     return groupSessionExercises(session.exercises)
       .map((entry) => {
         if (entry.type === "group") {
-          const innerHtml = entry.items
-            .map((ex) => {
-              const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:4px">Note: ${this.escapeHtml(ex.notes)}</div>` : "";
-              return `<div class="superset-recap-ex"><h4>${this.escapeHtml(ex.exercise_name)}</h4>${exNote}${renderSetsHtml(ex)}</div>`;
+          const exNotesHtml = entry.items
+            .filter((ex) => ex.notes)
+            .map((ex) => `<div class="muted small" style="margin-bottom:4px">${this.escapeHtml(ex.exercise_name)} note: ${this.escapeHtml(ex.notes)}</div>`)
+            .join("");
+          const roundsHtml = buildGroupRounds(entry.items)
+            .map((sec) => {
+              const rowsHtml = sec.rows
+                .map(({ ex, st }) => `<div class="muted small" style="margin-bottom:3px">${formatSetLine(ex, st, { html: true, label: ex.exercise_name, hideWarmupBadge: sec.isWarmup })}</div>`)
+                .join("");
+              return `<div class="superset-recap-ex"><h4>${this.escapeHtml(sec.title)}</h4>${rowsHtml}</div>`;
             })
             .join("");
           return `<div class="panel superset-recap">
@@ -120,7 +158,8 @@
               <span class="pill blue">${this.escapeHtml(entry.label)}</span>
               <span class="muted small">${entry.rounds} round${entry.rounds === 1 ? "" : "s"}</span>
             </div>
-            ${innerHtml}
+            ${exNotesHtml}
+            ${roundsHtml}
           </div>`;
         }
         const ex = entry.ex;
@@ -212,7 +251,15 @@
 
       const exCards = groupSessionExercises(session.exercises).map((entry) => {
         if (entry.type === "group") {
-          const blocks = entry.items.map((ex) => buildExBlock(ex, INNER - 36));
+          const maxW = INNER - 36;
+          const blocks = buildGroupRounds(entry.items).map((sec) => {
+            const nameLines = wrapText(mctx, sec.title, maxW, `700 16px ${FONT}`);
+            const setLines = sec.rows.flatMap(({ ex, st }) =>
+              wrapText(mctx, formatSetLine(ex, st, { html: false, label: ex.exercise_name, hideWarmupBadge: sec.isWarmup }), maxW, `400 15px ${FONT}`)
+            );
+            const blockH = nameLines.length * 22 + (setLines.length ? 6 + setLines.length * 22 : 0);
+            return { nameLines, exNoteLines: [], setLines, blockH };
+          });
           const headerH = 26;
           const dividersH = Math.max(0, blocks.length - 1) * 18;
           const cardH = 16 + headerH + blocks.reduce((acc, b) => acc + b.blockH, 0) + dividersH + 16;

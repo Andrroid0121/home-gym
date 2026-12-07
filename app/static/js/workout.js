@@ -589,7 +589,7 @@
       }
       return "";
     }
-    if (ex.load_type === "bodyweight") {
+    if (ex.load_type !== "timed" && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight")) {
       if (ex.laterality === "unilateral") {
         if (first.left_weight_lb != null || first.left_reps != null) {
           const lr = first.left_reps ?? 0;
@@ -677,8 +677,9 @@
   function buildSetRow(sessionId, ex, st, onCompleted, workNum = null) {
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
+    const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
     let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
-    const noWeightReq = ex.load_type === "bodyweight" || isTimed || barW > 0;
+    const noWeightReq = isBodyweight || isTimed || barW > 0;
     const toPlatesVal = (totalW, isDone) => {
       if (totalW == null) return "";
       const p = Math.round(Math.max(0, Number(totalW) - barW) * 10) / 10;
@@ -692,7 +693,6 @@
     const setTitle = st.is_warmup ? "Warm-up" : `Set #${displayNum}${st.is_extra ? "+" : ""}`;
     const lpSets = ex.last_performance?.sets || [];
     const prevSet = !st.is_warmup ? (lpSets[displayNum - 1] || lpSets[lpSets.length - 1] || null) : null;
-    const isBodyweight = ex.load_type === "bodyweight";
     const prevHint = prevSet
       ? (isTimed
           ? (ex.laterality === "unilateral"
@@ -893,7 +893,7 @@
     row.className = "set-row uni-row" + (st.done ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
     const wPlaceholder = ex.load_type === "per_hand"
       ? "1 DB lbs"
-      : (ex.load_type === "bodyweight" || isTimed)
+      : (isBodyweight || isTimed)
         ? "+lbs"
         : barW > 0
           ? "Plates"

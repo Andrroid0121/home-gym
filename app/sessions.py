@@ -290,7 +290,7 @@ def finalize_session(gdb, adb, sess_row, notes=None):
         duration_sec = 0
 
     se_rows = gdb.execute(
-        "SELECT se.id, se.exercise_id, e.name AS exercise_name, e.laterality, e.load_type "
+        "SELECT se.id, se.exercise_id, e.name AS exercise_name, e.laterality, e.load_type, e.equipment_category "
         "FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
         "WHERE se.session_id = ?",
         (sess_row["id"],),
@@ -350,7 +350,7 @@ def finalize_session(gdb, adb, sess_row, notes=None):
                     "value_lb": sess_best_1rm,
                     "previous_lb": old_1rm,
                 })
-        elif se["load_type"] == "bodyweight" and sess_best_reps > 0:
+        elif (se["load_type"] == "bodyweight" or se["equipment_category"] == "bodyweight") and sess_best_reps > 0:
             old_reps = old["max_reps"] if old else 0
             if sess_best_reps > old_reps:
                 new_prs.append({

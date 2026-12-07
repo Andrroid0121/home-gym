@@ -117,7 +117,7 @@
 
       const list = panel.querySelector(".past-sets-list");
       const isTimed = ex.load_type === "timed";
-      const isBodyweight = ex.load_type === "bodyweight";
+      const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
       let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
       const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
       const wPh = (isTimed || isBodyweight) ? "+lbs" : barW > 0 ? "Plates" : "lbs";
