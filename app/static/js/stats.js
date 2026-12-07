@@ -3,10 +3,7 @@
   let currentDays = 30;
   const collapsed = { overview: false, chart: false, balance: false, exercises: false };
   const chartState = {
-    scope: "all",       // "all" | "workout_day" | "muscle"
     workoutKey: null,
-    muscle: "Chest",
-    metric: "volume_lb",
   };
 
   function getExerciseMetricOptions(loadType) {
@@ -380,16 +377,7 @@
         </div>
         <div id="statsChartWrap" ${collapsed.chart ? "hidden" : ""}>
           <div class="filter-bar">
-            <select id="chartScopeSel">
-              <option value="all" ${chartState.scope === "all" ? "selected" : ""}>All Sessions</option>
-              <option value="workout_day" ${chartState.scope === "workout_day" ? "selected" : ""}>By Workout</option>
-              <option value="muscle" ${chartState.scope === "muscle" ? "selected" : ""}>By Muscle Group</option>
-            </select>
-            <select id="chartWorkoutSel" ${chartState.scope === "workout_day" ? "" : "hidden"}></select>
-            <select id="chartMuscleSel" ${chartState.scope === "muscle" ? "" : "hidden"}>
-              ${muscles.map((m) => `<option value="${HG.escapeHtml(m.muscle)}" ${chartState.muscle === m.muscle ? "selected" : ""}>${HG.escapeHtml(m.muscle)}</option>`).join("")}
-            </select>
-            <select id="chartMetricSel"></select>
+            <select id="chartWorkoutSel"></select>
           </div>
           <div id="statsChartBody"></div>
         </div>
@@ -468,42 +456,27 @@
       });
     });
 
-    // Interactive chart wiring
-    if (!["all", "workout_day", "muscle"].includes(chartState.scope)) {
-      chartState.scope = "all";
-    }
-    const metricChoices = {
-      all: [
-        { key: "volume_lb", label: "Volume (lb)", unit: "lb" },
-        { key: "duration_min", label: "Duration (min)", unit: "min" },
-      ],
-      workout_day: [
-        { key: "volume_lb", label: "Volume (lb)", unit: "lb" },
-        { key: "duration_min", label: "Duration (min)", unit: "min" },
-        { key: "working_sets", label: "Working Sets", unit: "sets" },
-      ],
-      muscle: [
-        { key: "volume_lb", label: "Volume (lb)", unit: "lb" },
-        { key: "sets", label: "Sets", unit: "sets" },
-      ],
-    };
+    // Progress Chart: weighted workouts by Volume (lb), defaulting to most recently performed
+    const weightedWorkouts = workoutDays
+      .filter((w) => (w.points || []).some((p) => Number(p.volume_lb || 0) > 0))
+      .sort((a, b) => {
+        const la = a.points[a.points.length - 1];
+        const lb = b.points[b.points.length - 1];
+        return String(lb.date || "").localeCompare(String(la.date || "")) || (lb.id || 0) - (la.id || 0);
+      });
 
     const syncWorkoutDayDropdown = () => {
       const sel = HG.$("chartWorkoutSel");
       if (!sel) return;
-      const performed = workoutDays
-        .filter((w) => (w.points || []).length > 0)
-        .sort((a, b) => (b.points || []).length - (a.points || []).length || a.label.localeCompare(b.label));
-      if (!performed.length) {
-        sel.innerHTML = '<option value="">No workouts in this range</option>';
+      if (!weightedWorkouts.length) {
+        sel.innerHTML = '<option value="">No weighted workouts in this range</option>';
         chartState.workoutKey = null;
         return;
       }
-      if (!performed.some((w) => w.key === chartState.workoutKey)) {
-        const firstWithData = performed.find((w) => (w.points || []).length >= 2) || performed[0];
-        chartState.workoutKey = firstWithData.key;
+      if (!weightedWorkouts.some((w) => w.key === chartState.workoutKey)) {
+        chartState.workoutKey = weightedWorkouts[0].key;
       }
-      sel.innerHTML = performed
+      sel.innerHTML = weightedWorkouts
         .map((w) => {
           const cnt = (w.points || []).length;
           return `<option value="${HG.escapeHtml(w.key)}" ${chartState.workoutKey === w.key ? "selected" : ""}>${HG.escapeHtml(w.label)} (${cnt})</option>`;
@@ -511,72 +484,29 @@
         .join("");
     };
 
-    const syncMetricDropdown = () => {
-      const opts = metricChoices[chartState.scope] || metricChoices.all;
-      if (!opts.some((o) => o.key === chartState.metric)) {
-        chartState.metric = opts[0].key;
-      }
-      HG.$("chartMetricSel").innerHTML = opts
-        .map((o) => `<option value="${o.key}" ${chartState.metric === o.key ? "selected" : ""}>${o.label}</option>`)
-        .join("");
-    };
-
-    const renderChartBody = async () => {
+    const renderChartBody = () => {
       const box = HG.$("statsChartBody");
-      const opts = metricChoices[chartState.scope];
-      const curOpt = opts.find((o) => o.key === chartState.metric) || opts[0];
-
-      if (chartState.scope === "all") {
-        const pts = (overview.recent_series || []).map((p) => ({
-          ...p,
-          duration_min: Math.round((p.duration_sec || 0) / 60),
-        }));
-        box.innerHTML = HG.renderLineChart(pts, curOpt.key, curOpt.unit);
+      const hit = weightedWorkouts.find((w) => w.key === chartState.workoutKey);
+      if (!hit || !(hit.points || []).length) {
+        box.innerHTML = '<p class="muted small" style="margin:0">Complete a weighted workout to view volume trends.</p>';
         return;
       }
-
-      if (chartState.scope === "workout_day") {
-        const hit = workoutDays.find((w) => w.key === chartState.workoutKey);
-        if (!hit) {
-          box.innerHTML = '<p class="muted small">Complete a workout to view workout-day trends.</p>';
-          return;
-        }
-        box.innerHTML = HG.renderLineChart(hit.points || [], curOpt.key, curOpt.unit);
+      const pts = hit.points;
+      if (pts.length === 1) {
+        const p = pts[0];
+        box.innerHTML = `<p class="muted small" style="margin:0">1 session (${HG.escapeHtml(p.date)}): <strong style="color:var(--text)">${HG.fmtVolume(p.volume_lb)}</strong> — log 1 more for a trend chart.</p>`;
         return;
       }
-
-      if (chartState.scope === "muscle") {
-        const data = await HG.api(`api/stats/muscle/${encodeURIComponent(chartState.muscle)}?days=${currentDays}`);
-        box.innerHTML = HG.renderLineChart(data.points || [], curOpt.key, curOpt.unit);
-      }
+      box.innerHTML = HG.renderLineChart(pts, "volume_lb", "lb");
     };
 
-    HG.$("chartScopeSel").addEventListener("change", (e) => {
-      chartState.scope = e.target.value;
-      HG.$("chartWorkoutSel").hidden = chartState.scope !== "workout_day";
-      HG.$("chartMuscleSel").hidden = chartState.scope !== "muscle";
-      syncWorkoutDayDropdown();
-      syncMetricDropdown();
-      renderChartBody();
-    });
     HG.$("chartWorkoutSel").addEventListener("change", (e) => {
       chartState.workoutKey = e.target.value;
       renderChartBody();
     });
-    HG.$("chartMuscleSel").addEventListener("change", (e) => {
-      chartState.muscle = e.target.value;
-      renderChartBody();
-    });
-    HG.$("chartMetricSel").addEventListener("change", (e) => {
-      chartState.metric = e.target.value;
-      renderChartBody();
-    });
 
     syncWorkoutDayDropdown();
-    syncMetricDropdown();
-    ["chartScopeSel", "chartWorkoutSel", "chartMuscleSel", "chartMetricSel"].forEach((id) => {
-      HG.enhanceSelect(HG.$(id));
-    });
+    HG.enhanceSelect(HG.$("chartWorkoutSel"));
     renderChartBody();
 
     // Tracked Exercises section
