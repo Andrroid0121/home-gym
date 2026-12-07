@@ -94,13 +94,11 @@
     Hamstrings: "lower",
     Glutes: "lower",
     Calves: "lower",
-    Core: "core",
   };
-  const REGION_ORDER = ["upper", "lower", "core"];
+  const REGION_ORDER = ["upper", "lower"];
   const REGION_META = {
     upper: { label: "Upper", color: "#22c55e" },
     lower: { label: "Lower", color: "#fb7185" },
-    core: { label: "Core", color: "#38bdf8" },
   };
 
   function mountMuscleBalance(container, muscles) {
@@ -118,58 +116,54 @@
       return idx === -1 ? REGION_ORDER.length : idx;
     };
 
-    const slices = active
+    const allSlices = active
       .map((m, i) => {
         const val = Number(m.sets || 0);
         return {
           muscle: m.muscle,
           region: MUSCLE_REGION[m.muscle] || "other",
           sets: val,
-          pct: Math.round((val / total) * 100),
           color: MUSCLE_COLORS[m.muscle] || FALLBACK_COLORS[i % FALLBACK_COLORS.length],
         };
       })
       .sort((a, b) => regionRank(a.muscle) - regionRank(b.muscle) || b.sets - a.sets || a.muscle.localeCompare(b.muscle));
 
     const regionSums = { upper: 0, lower: 0, core: 0 };
-    for (const s of slices) {
+    for (const s of allSlices) {
       if (s.region in regionSums) regionSums[s.region] += s.sets;
+      else if (s.muscle === "Core") regionSums.core += s.sets;
     }
-    const regTotal = regionSums.upper + regionSums.lower + regionSums.core;
-    const regionPcts = { upper: 0, lower: 0, core: 0 };
-    if (regTotal > 0) {
-      regionPcts.upper = Math.round((regionSums.upper / regTotal) * 100);
-      regionPcts.lower = Math.round((regionSums.lower / regTotal) * 100);
-      regionPcts.core = Math.max(0, 100 - regionPcts.upper - regionPcts.lower);
-    }
+    const regionPcts = {
+      upper: Math.round((regionSums.upper / total) * 100),
+      lower: Math.round((regionSums.lower / total) * 100),
+      core: Math.round((regionSums.core / total) * 100),
+    };
+    const corePct = regionPcts.core;
 
-    const unworked = (muscles || [])
+    const allUnworked = (muscles || [])
       .filter((m) => Number(m.sets || 0) === 0 && m.muscle !== "Cardio")
       .map((m) => m.muscle);
-    const unworkedHtml = unworked.length
-      ? `<div class="muscle-unworked">Unworked in range: <span style="color:var(--text)">${HG.escapeHtml(unworked.join(", "))}</span></div>`
-      : "";
 
-    // sel = null | { type: "muscle", value: string } | { type: "region", value: "upper"|"lower"|"core" }
-    let sel = null;
-    const isSliceActive = (s) => {
-      if (!sel) return true;
-      return sel.type === "muscle" ? s.muscle === sel.value : s.region === sel.value;
-    };
+    let scope = "all"; // "all" | "upper" | "lower"
+    let selMuscle = null;
 
     const render = () => {
+      const visible = scope === "all" ? allSlices : allSlices.filter((s) => s.region === scope);
+      const visTotal = visible.reduce((acc, s) => acc + s.sets, 0);
       const cx = 110;
       const cy = 110;
       const r = 84;
       const sw = 28;
       const circ = 2 * Math.PI * r;
       let offset = 0;
-      const rings = slices
+
+      const rings = visible
         .map((s) => {
-          const frac = s.sets / total;
-          const len = slices.length === 1 ? circ : Math.max(0, frac * circ - 2.2);
-          const on = isSliceActive(s);
-          const boosted = sel && on;
+          const frac = visTotal > 0 ? s.sets / visTotal : 0;
+          const pct = Math.round(frac * 100);
+          const len = visible.length === 1 ? circ : Math.max(0, frac * circ - 2.2);
+          const on = !selMuscle || selMuscle === s.muscle;
+          const boosted = Boolean(selMuscle && selMuscle === s.muscle);
           const el = `<circle
             class="donut-slice"
             data-m="${HG.escapeHtml(s.muscle)}"
@@ -181,35 +175,35 @@
             stroke-dashoffset="${(-offset).toFixed(2)}"
             transform="rotate(-90 ${cx} ${cy})"
             opacity="${on ? 1 : 0.22}"
-          ><title>${HG.escapeHtml(s.muscle)}: ${fmtSets(s.sets)} sets (${s.pct}%)</title></circle>`;
+          ><title>${HG.escapeHtml(s.muscle)}: ${fmtSets(s.sets)} sets (${pct}%)</title></circle>`;
           offset += frac * circ;
           return el;
         })
         .join("");
 
-      let centerTop = "Total";
-      let centerBig = fmtSets(Math.round(total * 10) / 10);
-      let centerSub = "weighted sets";
-      if (sel && sel.type === "muscle") {
-        const hit = slices.find((s) => s.muscle === sel.value);
+      const scopeLabel = scope === "all" ? "Total" : REGION_META[scope].label;
+      let centerTop = scopeLabel;
+      let centerBig = fmtSets(Math.round(visTotal * 10) / 10);
+      let centerSub = scope === "all"
+        ? "weighted sets"
+        : `${Math.round((visTotal / total) * 100)}% of total`;
+
+      if (selMuscle) {
+        const hit = visible.find((s) => s.muscle === selMuscle);
         if (hit) {
+          const pct = visTotal > 0 ? Math.round((hit.sets / visTotal) * 100) : 0;
           centerTop = hit.muscle;
           centerBig = fmtSets(hit.sets);
-          centerSub = `${hit.pct}% of sets`;
+          centerSub = scope === "all" ? `${pct}% of sets` : `${pct}% of ${scopeLabel}`;
         }
-      } else if (sel && sel.type === "region") {
-        const rSets = regionSums[sel.value] || 0;
-        const rPct = total > 0 ? Math.round((rSets / total) * 100) : 0;
-        centerTop = REGION_META[sel.value].label;
-        centerBig = fmtSets(Math.round(rSets * 10) / 10);
-        centerSub = `${rPct}% of sets`;
       }
 
       let regionBarHtml = "";
-      if (regTotal > 0) {
+      if (regionSums.upper + regionSums.lower + regionSums.core > 0) {
+        const allBtn = `<button type="button" class="ppl-label ${scope === "all" && !selMuscle ? "active" : ""}" data-r="all">All</button>`;
         const btns = REGION_ORDER.map((rk) => {
-          const isSel = sel && sel.type === "region" && sel.value === rk;
-          const dimmed = sel && sel.type === "region" && !isSel;
+          const isSel = scope === rk;
+          const dimmed = scope !== "all" && !isSel;
           const hasData = regionSums[rk] > 0;
           return `<button type="button" class="ppl-label ${isSel ? "active" : ""}" data-r="${rk}" ${hasData ? "" : "disabled"} style="opacity:${!hasData ? 0.35 : dimmed ? 0.45 : 1}">
             <span class="muscle-swatch" style="background:${REGION_META[rk].color};width:8px;height:8px"></span>
@@ -217,33 +211,55 @@
             <strong>${regionPcts[rk]}%</strong>
           </button>`;
         }).join("");
-        const segs = REGION_ORDER.filter((rk) => regionPcts[rk] > 0)
-          .map((rk) => {
-            const dimmed = sel && sel.type === "region" && sel.value !== rk;
-            return `<button type="button" class="ppl-seg" data-r="${rk}" style="width:${regionPcts[rk]}%;background:${REGION_META[rk].color};opacity:${dimmed ? 0.25 : 1}" aria-label="Highlight ${REGION_META[rk].label}"></button>`;
-          })
-          .join("");
+        const coreBtn = regionSums.core > 0
+          ? `<button type="button" class="ppl-label ${scope === "all" && selMuscle === "Core" ? "active" : ""}" data-r="core" style="opacity:${scope !== "all" ? 0.45 : 1}">
+              <span class="muscle-swatch" style="background:${MUSCLE_COLORS.Core};width:8px;height:8px"></span>
+              <span>Core</span>
+              <strong>${corePct}%</strong>
+            </button>`
+          : "";
+        const segs = [
+          ...REGION_ORDER.filter((rk) => regionPcts[rk] > 0).map((rk) => {
+            const dimmed = scope !== "all" && scope !== rk;
+            return `<button type="button" class="ppl-seg" data-r="${rk}" style="width:${regionPcts[rk]}%;background:${REGION_META[rk].color};opacity:${dimmed ? 0.25 : 1}" aria-label="Focus ${REGION_META[rk].label}"></button>`;
+          }),
+          ...(corePct > 0
+            ? [`<button type="button" class="ppl-seg" data-r="core" style="width:${corePct}%;background:${MUSCLE_COLORS.Core};opacity:${scope !== "all" ? 0.25 : 1}" aria-label="Highlight Core"></button>`]
+            : []),
+        ].join("");
         regionBarHtml = `
           <div class="ppl-bar-wrap">
-            <div class="ppl-labels">${btns}</div>
+            <div class="ppl-labels">${allBtn}${btns}${coreBtn}</div>
             <div class="ppl-track">${segs}</div>
           </div>`;
       }
 
-      const legendHtml = slices
+      const legendHtml = visible
         .map((s) => {
-          const on = isSliceActive(s);
-          const highlighted = sel && on;
+          const pct = visTotal > 0 ? Math.round((s.sets / visTotal) * 100) : 0;
+          const on = !selMuscle || selMuscle === s.muscle;
+          const highlighted = selMuscle === s.muscle;
           return `
           <button type="button" class="muscle-legend-item ${highlighted ? "active" : ""}" data-m="${HG.escapeHtml(s.muscle)}" style="opacity:${on ? 1 : 0.4}">
             <span class="muscle-legend-left">
               <span class="muscle-swatch" style="background:${s.color}"></span>
               <span>${HG.escapeHtml(s.muscle)}</span>
             </span>
-            <span class="muted small" style="font-variant-numeric:tabular-nums">${s.pct}%</span>
+            <span class="muted small" style="font-variant-numeric:tabular-nums">${pct}%</span>
           </button>`;
         })
         .join("");
+
+      const scopedUnworked = scope === "all"
+        ? allUnworked
+        : allUnworked.filter((m) => MUSCLE_REGION[m] === scope);
+      const unworkedHtml = scopedUnworked.length
+        ? `<div class="muscle-unworked">Unworked${scope === "all" ? " in range" : ` (${scopeLabel})`}: <span style="color:var(--text)">${HG.escapeHtml(scopedUnworked.join(", "))}</span></div>`
+        : "";
+
+      const centerHit = selMuscle || scope !== "all"
+        ? `<circle class="donut-center-hit" cx="${cx}" cy="${cy}" r="58" fill="transparent" style="cursor:pointer"><title>${selMuscle ? "Clear muscle selection" : "Back to All"}</title></circle>`
+        : "";
 
       container.innerHTML = `
         <div class="muscle-pie-wrap">
@@ -252,6 +268,7 @@
             <text x="${cx}" y="${cy - 16}" text-anchor="middle" fill="#98a4b8" font-size="12">${HG.escapeHtml(centerTop)}</text>
             <text x="${cx}" y="${cy + 9}" text-anchor="middle" fill="#eef2f7" font-size="24" font-weight="700">${HG.escapeHtml(centerBig)}</text>
             <text x="${cx}" y="${cy + 27}" text-anchor="middle" fill="#98a4b8" font-size="12">${HG.escapeHtml(centerSub)}</text>
+            ${centerHit}
           </svg>
           ${regionBarHtml}
           <div class="muscle-legend">${legendHtml}</div>
@@ -261,18 +278,37 @@
       container.querySelectorAll(".donut-slice, .muscle-legend-item").forEach((el) => {
         el.addEventListener("click", () => {
           const m = el.dataset.m;
-          sel = sel && sel.type === "muscle" && sel.value === m ? null : { type: "muscle", value: m };
+          selMuscle = selMuscle === m ? null : m;
           render();
         });
       });
       container.querySelectorAll(".ppl-label, .ppl-seg").forEach((el) => {
         el.addEventListener("click", () => {
           const rk = el.dataset.r;
+          if (rk === "all") {
+            if (scope !== "all" || selMuscle) { scope = "all"; selMuscle = null; render(); }
+            return;
+          }
+          if (rk === "core") {
+            scope = "all";
+            selMuscle = selMuscle === "Core" ? null : "Core";
+            render();
+            return;
+          }
+          selMuscle = null;
           if (!regionSums[rk]) return;
-          sel = sel && sel.type === "region" && sel.value === rk ? null : { type: "region", value: rk };
+          scope = scope === rk ? "all" : rk;
           render();
         });
       });
+      const centerBtn = container.querySelector(".donut-center-hit");
+      if (centerBtn) {
+        centerBtn.addEventListener("click", () => {
+          if (selMuscle) selMuscle = null;
+          else scope = "all";
+          render();
+        });
+      }
     };
 
     render();
