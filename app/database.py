@@ -615,6 +615,8 @@ def setup_databases():
     gconn = connect(config.gym_db())
     try:
         upgrade(gconn, GYM_SCHEMA, GYM_STEPS)
+        _step_12_session_exercise_bar_weight(gconn)
+        gconn.commit()
         seed_stock_exercises(gconn)
     finally:
         gconn.close()

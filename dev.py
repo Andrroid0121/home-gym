@@ -186,9 +186,26 @@ def seed_dev_gym_data():
             ],
         }, owner_user_id=admin_id, is_template=True)
 
+        circuit_plan = create_plan_record(gdb, {
+            "name": "Full-Body Circuit",
+            "description": "4-station conditioning circuit performed in 3 rounds with rest at the end of each round.",
+            "default_sets": 3,
+            "default_rep_min": 10,
+            "default_rep_max": 15,
+            "default_rest_sec": 90,
+            "exercises": [
+                {"exercise_id": ex_id("Dumbbell Goblet Squat"), "superset_group": "A", "sets": 3, "rep_min": 10, "rep_max": 12, "rest_sec": 90},
+                {"exercise_id": ex_id("Push-Up"), "superset_group": "A", "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 90},
+                {"exercise_id": ex_id("Kettlebell Swing"), "superset_group": "A", "sets": 3, "rep_min": 12, "rep_max": 15, "rest_sec": 90},
+                {"exercise_id": ex_id("Plank"), "superset_group": "A", "sets": 3, "rep_min": 45, "rep_max": 60, "rest_sec": 90},
+            ],
+        }, owner_user_id=admin_id, is_template=True)
+
         download_plan_for_user(gdb, ppl_plan["id"], admin_id)
         download_plan_for_user(gdb, express_plan["id"], admin_id)
+        download_plan_for_user(gdb, circuit_plan["id"], admin_id)
         download_plan_for_user(gdb, ppl_plan["id"], member_id)
+        download_plan_for_user(gdb, circuit_plan["id"], member_id)
 
         # 3. Sample Past Completed Sessions (~6 weeks of progressive overload for charts, PRs & muscle usage)
         def seed_session(uid, actor_id, title, days_ago, dur_min, ex_sets):

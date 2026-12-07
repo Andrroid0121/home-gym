@@ -380,7 +380,7 @@
 
     const grp = getGroupInfo(s, activeExIndex);
     const grpBadge = grp
-      ? `<span class="pill blue">${HG.escapeHtml(grp.label)}</span> <span class="pill muted-pill">Round ${grp.currentRound}/${grp.totalRounds} · ${grp.pos + 1}/${grp.totalStations}</span> `
+      ? `<span class="pill blue">${HG.escapeHtml(grp.label)}</span> <span class="pill muted-pill">Round ${grp.currentRound} of ${grp.totalRounds}</span> `
       : (ex.superset_group ? `<span class="pill blue">Superset ${HG.escapeHtml(ex.superset_group)}</span> ` : "");
     const lastText = formatLastHint(ex);
     card.innerHTML = `
@@ -391,7 +391,7 @@
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
           <button type="button" class="btn small-btn swap-ex-btn" title="Swap exercise">Swap</button>
-          <button type="button" class="btn small-btn add-set-btn">+ Add Set</button>
+          <button type="button" class="btn small-btn add-set-btn">${grp ? "+ Add Round" : "+ Add Set"}</button>
         </div>
       </div>
       <div class="muted small" style="margin-bottom:${lastText ? "2px" : "8px"}">
@@ -403,7 +403,14 @@
 
     card.querySelector(".swap-ex-btn").addEventListener("click", () => openSwapExerciseModal(ex));
     card.querySelector(".add-set-btn").addEventListener("click", async () => {
-      activeSession = await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
+      if (grp) {
+        for (const idx of grp.indices) {
+          const item = s.exercises[idx];
+          activeSession = await HG.api(`api/sessions/${s.id}/exercises/${item.id}/sets`, { method: "POST" });
+        }
+      } else {
+        activeSession = await HG.api(`api/sessions/${s.id}/exercises/${ex.id}/sets`, { method: "POST" });
+      }
       activeSession._syncedAtMs = Date.now();
       renderActiveSession(root);
     });
