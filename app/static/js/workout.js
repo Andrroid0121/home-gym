@@ -134,6 +134,11 @@
     return idx >= 0 ? idx : 0;
   }
 
+  async function flushSetSaves() {
+    if (!setSaveQueues.size) return;
+    await Promise.allSettled([...setSaveQueues.values()]);
+  }
+
   function stopHoldTimer() {
     if (activeHoldTimer) {
       clearInterval(activeHoldTimer.intervalId);
@@ -143,6 +148,16 @@
       }
       activeHoldTimer = null;
     }
+  }
+
+  function commitActiveHoldTimer(btn = null) {
+    if (!activeHoldTimer) return null;
+    if (btn && activeHoldTimer.btn !== btn) return null;
+    const { targetInput, startMs } = activeHoldTimer;
+    const secs = Math.max(1, Math.round((Date.now() - startMs) / 1000));
+    stopHoldTimer();
+    if (targetInput) targetInput.value = String(secs);
+    return secs;
   }
 
   function stopElapsedClock() {
@@ -246,6 +261,8 @@
     const syncedAtMs = s._syncedAtMs;
     const isPaused = Boolean(s.is_paused);
 
+    const liveSetCounts = countWorkingSets(s);
+    const hasLiveVol = Number(s.total_volume_lb || 0) > 0;
     root.innerHTML = `
       <div class="session-banner${isPaused ? " paused" : ""}">
         <div>
@@ -255,7 +272,8 @@
           </div>
           <div class="session-stats">
             <span>Elapsed: <strong id="liveElapsed">00:00</strong></span>
-            <span>Volume: <strong id="liveVolume">${HG.fmtVolume(s.total_volume_lb)}</strong></span>
+            <span>Sets: <strong id="liveSets">${liveSetCounts.done} / ${liveSetCounts.total}</strong></span>
+            <span id="liveVolumeWrap"${hasLiveVol ? "" : " hidden"}>Volume: <strong id="liveVolume">${HG.fmtVolume(s.total_volume_lb)}</strong></span>
           </div>
         </div>
         <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -281,6 +299,7 @@
 
     HG.$("addSessionExBtn").addEventListener("click", openAddExerciseModal);
     HG.$("pauseSessionBtn").addEventListener("click", async () => {
+      await flushSetSaves();
       const action = s.is_paused ? "resume" : "pause";
       activeSession = await HG.api(`api/sessions/${s.id}/${action}`, { method: "POST" });
       activeSession._syncedAtMs = Date.now();
@@ -570,6 +589,22 @@
       }
       return "";
     }
+    if (ex.load_type === "bodyweight") {
+      if (ex.laterality === "unilateral") {
+        if (first.left_weight_lb != null || first.left_reps != null) {
+          const lr = first.left_reps ?? 0;
+          const rr = first.right_reps ?? 0;
+          const lStr = first.left_weight_lb ? `+${first.left_weight_lb}lb×${lr}` : `${lr} ${lr === 1 ? "rep" : "reps"}`;
+          const rStr = first.right_weight_lb ? `+${first.right_weight_lb}lb×${rr}` : `${rr} ${rr === 1 ? "rep" : "reps"}`;
+          return `${lp.date}: L ${lStr} / R ${rStr}`;
+        }
+      } else if (first.weight_lb != null || first.reps != null) {
+        const r = first.reps ?? 0;
+        const setStr = first.weight_lb ? `+${first.weight_lb}lb × ${r}` : `${r} ${r === 1 ? "rep" : "reps"}`;
+        return `${lp.date}: ${setStr} (${lp.sets.length} sets)`;
+      }
+      return "";
+    }
     if (ex.laterality === "unilateral") {
       if (first.left_weight_lb != null || first.left_reps != null) {
         return `${lp.date}: L ${first.left_weight_lb ?? 0}lb×${first.left_reps ?? 0} / R ${first.right_weight_lb ?? 0}lb×${first.right_reps ?? 0}`;
@@ -580,6 +615,19 @@
     return "";
   }
 
+  function countWorkingSets(session) {
+    let done = 0;
+    let total = 0;
+    for (const ex of session?.exercises || []) {
+      for (const st of ex.sets || []) {
+        if (st.is_warmup) continue;
+        total += 1;
+        if (isSetComplete(ex, st)) done += 1;
+      }
+    }
+    return { done, total };
+  }
+
   function refreshVolumeDisplay() {
     let total = 0;
     for (const ex of activeSession.exercises) {
@@ -588,18 +636,23 @@
       }
     }
     activeSession.total_volume_lb = Math.round(total * 10) / 10;
+    const setsEl = HG.$("liveSets");
+    if (setsEl) {
+      const c = countWorkingSets(activeSession);
+      setsEl.textContent = `${c.done} / ${c.total}`;
+    }
     const el = HG.$("liveVolume");
     if (el) el.textContent = HG.fmtVolume(activeSession.total_volume_lb);
+    const wrap = HG.$("liveVolumeWrap");
+    if (wrap) wrap.hidden = activeSession.total_volume_lb <= 0;
   }
 
-  function bindHoldTimerBtn(btn, targetInput, targetMinSec, onFinish) {
+  function bindHoldTimerBtn(btn, targetInput, targetMinSec, onFinish, onCommit = null) {
     if (!btn) return;
     btn.addEventListener("click", () => {
       if (activeHoldTimer && activeHoldTimer.btn === btn) {
-        const secs = Math.max(1, Math.round((Date.now() - activeHoldTimer.startMs) / 1000));
-        stopHoldTimer();
-        targetInput.value = String(secs);
-        onFinish(secs);
+        const secs = commitActiveHoldTimer(btn);
+        if (secs != null) onFinish(secs);
         return;
       }
       stopHoldTimer();
@@ -607,15 +660,17 @@
       let chimed = false;
       btn.classList.add("running");
       btn.textContent = "⏹ 00:00";
+      if (targetInput) targetInput.value = "0";
       const intervalId = setInterval(() => {
         const elapsed = Math.floor((Date.now() - startMs) / 1000);
         btn.textContent = `⏹ ${HG.fmtClock(elapsed)}`;
+        if (targetInput) targetInput.value = String(elapsed);
         if (!chimed && targetMinSec > 0 && elapsed >= targetMinSec) {
           chimed = true;
           playRestChime();
         }
       }, 250);
-      activeHoldTimer = { btn, startMs, intervalId };
+      activeHoldTimer = { btn, targetInput, startMs, intervalId, onCommit: onCommit || onFinish };
     });
   }
 
@@ -637,14 +692,19 @@
     const setTitle = st.is_warmup ? "Warm-up" : `Set #${displayNum}${st.is_extra ? "+" : ""}`;
     const lpSets = ex.last_performance?.sets || [];
     const prevSet = !st.is_warmup ? (lpSets[displayNum - 1] || lpSets[lpSets.length - 1] || null) : null;
+    const isBodyweight = ex.load_type === "bodyweight";
     const prevHint = prevSet
       ? (isTimed
           ? (ex.laterality === "unilateral"
               ? (prevSet.left_reps != null ? `Last: ${prevSet.left_reps}s` : "")
               : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ? `+${prevSet.weight_lb}lb · ` : ""}${prevSet.reps}s` : ""))
-          : (ex.laterality === "unilateral"
-              ? (prevSet.left_reps != null ? `Last: ${prevSet.left_weight_lb ?? 0}×${prevSet.left_reps}` : "")
-              : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ?? 0}×${prevSet.reps}` : "")))
+          : isBodyweight
+            ? (ex.laterality === "unilateral"
+                ? (prevSet.left_reps != null ? `Last: ${prevSet.left_weight_lb ? `+${prevSet.left_weight_lb}×` : ""}${prevSet.left_reps}${prevSet.left_weight_lb ? "" : (prevSet.left_reps === 1 ? " rep" : " reps")}` : "")
+                : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ? `+${prevSet.weight_lb}×` : ""}${prevSet.reps}${prevSet.weight_lb ? "" : (prevSet.reps === 1 ? " rep" : " reps")}` : ""))
+            : (ex.laterality === "unilateral"
+                ? (prevSet.left_reps != null ? `Last: ${prevSet.left_weight_lb ?? 0}×${prevSet.left_reps}` : "")
+                : (prevSet.reps != null ? `Last: ${prevSet.weight_lb ?? 0}×${prevSet.reps}` : "")))
       : "";
 
     if (ex.laterality === "unilateral") {
@@ -652,7 +712,7 @@
       const tab = bothDone ? ' tabindex="-1"' : "";
       row.className = "set-row uni-row" + (bothDone ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
       const sideCls = isTimed ? "uni-side timed-uni-side" : "uni-side";
-      const uwPh = isTimed ? "+lbs" : "lbs";
+      const uwPh = (isTimed || isBodyweight) ? "+lbs" : "lbs";
       const urPh = isTimed ? "Sec" : "Reps";
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
@@ -722,17 +782,45 @@
         }
       };
 
+      const lTimerBtn = row.querySelector(".l-timer");
+      const rTimerBtn = row.querySelector(".r-timer");
       if (isTimed) {
-        bindHoldTimerBtn(row.querySelector(".l-timer"), lr, ex.target_rep_min || 0, () => {
-          st.left_done = true;
-          lBtn.classList.add("checked");
-          save(true);
-        });
-        bindHoldTimerBtn(row.querySelector(".r-timer"), rr, ex.target_rep_min || 0, () => {
-          st.right_done = true;
-          rBtn.classList.add("checked");
-          save(true);
-        });
+        bindHoldTimerBtn(
+          lTimerBtn,
+          lr,
+          ex.target_rep_min || 0,
+          (secs) => {
+            lr.value = String(secs);
+            st.left_reps = secs;
+            st.left_done = true;
+            lBtn.classList.add("checked");
+            save(true);
+          },
+          (secs) => {
+            lr.value = String(secs);
+            st.left_reps = secs;
+            st.left_done = true;
+            save(false);
+          }
+        );
+        bindHoldTimerBtn(
+          rTimerBtn,
+          rr,
+          ex.target_rep_min || 0,
+          (secs) => {
+            rr.value = String(secs);
+            st.right_reps = secs;
+            st.right_done = true;
+            rBtn.classList.add("checked");
+            save(true);
+          },
+          (secs) => {
+            rr.value = String(secs);
+            st.right_reps = secs;
+            st.right_done = true;
+            save(false);
+          }
+        );
       }
 
       let skipChange = false;
@@ -761,12 +849,26 @@
         }
       });
       lBtn.addEventListener("click", () => {
-        st.left_done = !st.left_done;
+        const timedSecs = isTimed ? commitActiveHoldTimer(lTimerBtn) : null;
+        if (timedSecs != null) {
+          lr.value = String(timedSecs);
+          st.left_reps = timedSecs;
+          st.left_done = true;
+        } else {
+          st.left_done = !st.left_done;
+        }
         lBtn.classList.toggle("checked", st.left_done);
         save(st.left_done);
       });
       rBtn.addEventListener("click", () => {
-        st.right_done = !st.right_done;
+        const timedSecs = isTimed ? commitActiveHoldTimer(rTimerBtn) : null;
+        if (timedSecs != null) {
+          rr.value = String(timedSecs);
+          st.right_reps = timedSecs;
+          st.right_done = true;
+        } else {
+          st.right_done = !st.right_done;
+        }
         rBtn.classList.toggle("checked", st.right_done);
         save(st.right_done);
       });
@@ -904,12 +1006,26 @@
       }
     };
 
+    const bTimerBtn = row.querySelector(".b-timer");
     if (isTimed) {
-      bindHoldTimerBtn(row.querySelector(".b-timer"), rInp, ex.target_rep_min || 0, () => {
-        st.done = true;
-        dBtn.classList.add("checked");
-        save(true);
-      });
+      bindHoldTimerBtn(
+        bTimerBtn,
+        rInp,
+        ex.target_rep_min || 0,
+        (secs) => {
+          rInp.value = String(secs);
+          st.reps = secs;
+          st.done = true;
+          dBtn.classList.add("checked");
+          save(true);
+        },
+        (secs) => {
+          rInp.value = String(secs);
+          st.reps = secs;
+          st.done = true;
+          save(false);
+        }
+      );
     }
 
     let skipChange = false;
@@ -929,7 +1045,14 @@
       }
     });
     dBtn.addEventListener("click", () => {
-      st.done = !st.done;
+      const timedSecs = isTimed ? commitActiveHoldTimer(bTimerBtn) : null;
+      if (timedSecs != null) {
+        rInp.value = String(timedSecs);
+        st.reps = timedSecs;
+        st.done = true;
+      } else {
+        st.done = !st.done;
+      }
       dBtn.classList.toggle("checked", st.done);
       if (pickerEl) pickerEl.hidden = st.done;
       if (!st.done) {
@@ -1060,10 +1183,16 @@
   async function handleEndSession(prefilledNotes) {
     const s = activeSession;
     if (!s) return;
+    if (activeHoldTimer) {
+      const { onCommit } = activeHoldTimer;
+      const secs = commitActiveHoldTimer();
+      if (secs != null && onCommit) onCommit(secs);
+    }
     const notes = prefilledNotes !== undefined
       ? prefilledNotes
       : await HG.promptDialog("Workout notes (optional)", { title: "End Session", defaultValue: s.notes || "", placeholder: "How did the session feel?", confirmLabel: "Finish Session", multiline: true, maxLength: 500 });
     if (notes === null) return;
+    await flushSetSaves();
     const res = await HG.api(`api/sessions/${s.id}/end`, {
       method: "POST",
       body: { notes },
@@ -1084,7 +1213,9 @@
                    <span class="pill">${
                      p.type === "longest_hold"
                        ? `Longest Hold: ${HG.fmtDuration(p.value_sec)}`
-                       : `${p.type === "max_weight" ? "Max Weight" : "Est. 1RM"}: ${p.value_lb} lb`
+                       : p.type === "max_reps"
+                         ? `Most Reps: ${p.value_reps}`
+                         : `${p.type === "max_weight" ? "Max Weight" : "Est. 1RM"}: ${p.value_lb} lb`
                    }</span></div>`
               )
               .join("")}
@@ -1093,12 +1224,24 @@
       : "";
 
     const exHtml = HG.renderSessionExercisesHtml(fin);
+    const totalSets = (fin.exercises || []).reduce(
+      (acc, ex) =>
+        acc +
+        (ex.sets || []).filter(
+          (st) => !st.is_warmup && (ex.laterality === "unilateral" ? st.left_done || st.right_done : st.done)
+        ).length,
+      0
+    );
+    const hasVolume = Number(fin.total_volume_lb || 0) > 0;
+    const secondKpi = hasVolume
+      ? `<div class="kpi"><div class="kpi-label">Total Volume</div><div class="kpi-val">${HG.fmtVolume(fin.total_volume_lb)}</div></div>`
+      : `<div class="kpi"><div class="kpi-label">Sets</div><div class="kpi-val">${totalSets}</div></div>`;
 
     HG.openModal(
       "Workout Complete!",
       `<div class="kpi-grid">
         <div class="kpi"><div class="kpi-label">Duration</div><div class="kpi-val">${HG.fmtDuration(fin.duration_sec)}</div></div>
-        <div class="kpi"><div class="kpi-label">Total Volume</div><div class="kpi-val">${HG.fmtVolume(fin.total_volume_lb)}</div></div>
+        ${secondKpi}
       </div>
       ${fin.notes ? `<p class="small">${HG.escapeHtml(fin.notes)}</p>` : ""}
       ${prHtml}

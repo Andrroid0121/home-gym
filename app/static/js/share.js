@@ -1,36 +1,131 @@
 (() => {
   const HG = window.HG;
 
+  function groupSessionExercises(exercises) {
+    const list = exercises || [];
+    const byTag = new Map();
+    for (const ex of list) {
+      const tag = (ex.superset_group || "").trim().toUpperCase();
+      if (!tag) continue;
+      if (!byTag.has(tag)) byTag.set(tag, []);
+      byTag.get(tag).push(ex);
+    }
+    const seenTags = new Set();
+    const groups = [];
+    for (const ex of list) {
+      const tag = (ex.superset_group || "").trim().toUpperCase();
+      if (tag && byTag.get(tag).length >= 2) {
+        if (seenTags.has(tag)) continue;
+        seenTags.add(tag);
+        const items = byTag.get(tag);
+        const isCircuit = items.length >= 3;
+        const doneWorkCounts = items.map((item) =>
+          (item.sets || []).filter(
+            (st) => !st.is_warmup && (item.laterality === "unilateral" ? st.left_done || st.right_done : st.done)
+          ).length
+        );
+        const totalWorkCounts = items.map((item) =>
+          (item.sets || []).filter((st) => !st.is_warmup).length
+        );
+        const maxDone = Math.max(0, ...doneWorkCounts);
+        const rounds = maxDone > 0 ? maxDone : Math.max(1, ...totalWorkCounts);
+        groups.push({
+          type: "group",
+          tag,
+          isCircuit,
+          label: `${isCircuit ? "Circuit" : "Superset"} ${tag}`,
+          rounds,
+          items,
+        });
+      } else {
+        groups.push({ type: "single", ex });
+      }
+    }
+    return groups;
+  }
+
+  function formatSetLine(ex, st, { html = false } = {}) {
+    const fmtReps = (n) => `${n} ${n === 1 ? "rep" : "reps"}`;
+    const isTimed = ex.load_type === "timed";
+    const isBodyweight = ex.load_type === "bodyweight";
+    const barW = ex.bar_weight_lb || 0;
+    const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
+    const wPrefix = st.is_warmup
+      ? (html ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "[Warm-up] ")
+      : "";
+    const noteSuffix = st.notes
+      ? (html ? ` — <em>${HG.escapeHtml(st.notes)}</em>` : ` — ${st.notes}`)
+      : "";
+
+    let body = "";
+    if (isTimed) {
+      if (ex.laterality === "unilateral") {
+        const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
+        const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
+        body = `L ${lw}${HG.fmtDuration(st.left_reps ?? 0)} ${st.left_done ? "✓" : ""} | R ${rw}${HG.fmtDuration(st.right_reps ?? 0)} ${st.right_done ? "✓" : ""}`;
+      } else {
+        const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
+        body = `${w}${HG.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}`;
+      }
+    } else if (isBodyweight) {
+      if (ex.laterality === "unilateral") {
+        const lw = Number(st.left_weight_lb || 0);
+        const rw = Number(st.right_weight_lb || 0);
+        const lr = st.left_reps ?? 0;
+        const rr = st.right_reps ?? 0;
+        const lPart = lw > 0 ? `+${lw}lb×${lr}` : fmtReps(lr);
+        const rPart = rw > 0 ? `+${rw}lb×${rr}` : fmtReps(rr);
+        const volPart = (!st.is_warmup && (lw > 0 || rw > 0)) ? ` (${HG.fmtVolume(st.volume_lb)})` : "";
+        body = `L ${lPart} ${st.left_done ? "✓" : ""} | R ${rPart} ${st.right_done ? "✓" : ""}${volPart}`;
+      } else {
+        const w = Number(st.weight_lb || 0);
+        const r = st.reps ?? 0;
+        if (w > 0) {
+          const volPart = st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`;
+          body = `+${w}lb × ${r} ${st.done ? "✓" : ""}${volPart}`;
+        } else {
+          body = `${fmtReps(r)} ${st.done ? "✓" : ""}`;
+        }
+      }
+    } else if (ex.laterality === "unilateral") {
+      const lw = effW(st.left_weight_lb, st.left_done);
+      const rw = effW(st.right_weight_lb, st.right_done);
+      const volPart = st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`;
+      body = `L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${volPart}`;
+    } else {
+      const w = effW(st.weight_lb, st.done);
+      const volPart = st.is_warmup ? "" : ` (${HG.fmtVolume(st.volume_lb)})`;
+      body = `${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${volPart}`;
+    }
+    return `${wPrefix}Set ${st.set_number}: ${body}${noteSuffix}`;
+  }
+
   HG.renderSessionExercisesHtml = function renderSessionExercisesHtml(session) {
-    return (session.exercises || [])
-      .map((ex) => {
-        const isTimed = ex.load_type === "timed";
-        const barW = ex.bar_weight_lb || 0;
-        const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
-        const setsHtml = (ex.sets || [])
-          .map((st) => {
-            const wTag = st.is_warmup ? '<span class="pill amber" style="margin-right:4px">Warm-up</span>' : "";
-            const noteSuffix = st.notes ? ` — <em>${this.escapeHtml(st.notes)}</em>` : "";
-            if (isTimed) {
-              if (ex.laterality === "unilateral") {
-                const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
-                const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
-                return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${lw}${this.fmtDuration(st.left_reps ?? 0)} ${st.left_done ? "✓" : ""} | R ${rw}${this.fmtDuration(st.right_reps ?? 0)} ${st.right_done ? "✓" : ""}${noteSuffix}</div>`;
-              }
-              const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
-              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${w}${this.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}${noteSuffix}</div>`;
-            }
-            if (ex.laterality === "unilateral") {
-              const lw = effW(st.left_weight_lb, st.left_done);
-              const rw = effW(st.right_weight_lb, st.right_done);
-              return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
-            }
-            const w = effW(st.weight_lb, st.done);
-            return `<div class="muted small" style="margin-bottom:3px">${wTag}Set ${st.set_number}: ${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`}${noteSuffix}</div>`;
-          })
-          .join("");
+    const renderSetsHtml = (ex) =>
+      (ex.sets || [])
+        .map((st) => `<div class="muted small" style="margin-bottom:3px">${formatSetLine(ex, st, { html: true })}</div>`)
+        .join("");
+
+    return groupSessionExercises(session.exercises)
+      .map((entry) => {
+        if (entry.type === "group") {
+          const innerHtml = entry.items
+            .map((ex) => {
+              const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:4px">Note: ${this.escapeHtml(ex.notes)}</div>` : "";
+              return `<div class="superset-recap-ex"><h4>${this.escapeHtml(ex.exercise_name)}</h4>${exNote}${renderSetsHtml(ex)}</div>`;
+            })
+            .join("");
+          return `<div class="panel superset-recap">
+            <div class="superset-recap-head">
+              <span class="pill blue">${this.escapeHtml(entry.label)}</span>
+              <span class="muted small">${entry.rounds} round${entry.rounds === 1 ? "" : "s"}</span>
+            </div>
+            ${innerHtml}
+          </div>`;
+        }
+        const ex = entry.ex;
         const exNote = ex.notes ? `<div class="muted small" style="margin-bottom:6px">Note: ${this.escapeHtml(ex.notes)}</div>` : "";
-        return `<div class="panel"><h3>${this.escapeHtml(ex.exercise_name)}</h3>${exNote}${setsHtml}</div>`;
+        return `<div class="panel"><h3>${this.escapeHtml(ex.exercise_name)}</h3>${exNote}${renderSetsHtml(ex)}</div>`;
       })
       .join("");
   };
@@ -96,48 +191,40 @@
         const val =
           p.type === "longest_hold"
             ? `Longest Hold: ${this.fmtDuration(p.value_sec)}`
-            : `${p.type === "max_weight" ? "Max Weight" : "Est. 1RM"}: ${p.value_lb} lb`;
+            : p.type === "max_reps"
+              ? `Most Reps: ${p.value_reps}`
+              : `${p.type === "max_weight" ? "Max Weight" : "Est. 1RM"}: ${p.value_lb} lb`;
         return { name: p.exercise_name, val };
       });
 
-      const exCards = (session.exercises || []).map((ex) => {
-        const isTimed = ex.load_type === "timed";
-        const barW = ex.bar_weight_lb || 0;
-        const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
-        const nameLines = wrapText(mctx, ex.exercise_name, INNER - 32, `700 18px ${FONT}`);
-        const exNoteLines = ex.notes ? wrapText(mctx, `Note: ${ex.notes}`, INNER - 32, `400 14px ${FONT}`) : [];
-        const setLines = (ex.sets || []).flatMap((st) => {
-          const wPrefix = st.is_warmup ? "[Warm-up] " : "";
-          const noteSuffix = st.notes ? ` — ${st.notes}` : "";
-          let txt = "";
-          if (isTimed) {
-            if (ex.laterality === "unilateral") {
-              const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
-              const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
-              txt = `${wPrefix}Set ${st.set_number}: L ${lw}${this.fmtDuration(st.left_reps ?? 0)} ${st.left_done ? "✓" : ""} | R ${rw}${this.fmtDuration(st.right_reps ?? 0)} ${st.right_done ? "✓" : ""}${noteSuffix}`;
-            } else {
-              const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
-              txt = `${wPrefix}Set ${st.set_number}: ${w}${this.fmtDuration(st.reps ?? 0)} ${st.done ? "✓" : ""}${noteSuffix}`;
-            }
-          } else if (ex.laterality === "unilateral") {
-            const volStr = st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`;
-            const lw = effW(st.left_weight_lb, st.left_done);
-            const rw = effW(st.right_weight_lb, st.right_done);
-            txt = `${wPrefix}Set ${st.set_number}: L ${lw}lb×${st.left_reps ?? 0} ${st.left_done ? "✓" : ""} | R ${rw}lb×${st.right_reps ?? 0} ${st.right_done ? "✓" : ""}${volStr}${noteSuffix}`;
-          } else {
-            const volStr = st.is_warmup ? "" : ` (${this.fmtVolume(st.volume_lb)})`;
-            const w = effW(st.weight_lb, st.done);
-            txt = `${wPrefix}Set ${st.set_number}: ${w}lb × ${st.reps ?? 0} ${st.done ? "✓" : ""}${volStr}${noteSuffix}`;
-          }
-          return wrapText(mctx, txt, INNER - 32, `400 15px ${FONT}`);
-        });
-        const cardH =
-          16 +
+      const buildExBlock = (ex, maxW) => {
+        const nameLines = wrapText(mctx, ex.exercise_name, maxW, `700 18px ${FONT}`);
+        const exNoteLines = ex.notes ? wrapText(mctx, `Note: ${ex.notes}`, maxW, `400 14px ${FONT}`) : [];
+        const setLines = (ex.sets || []).flatMap((st) =>
+          wrapText(mctx, formatSetLine(ex, st, { html: false }), maxW, `400 15px ${FONT}`)
+        );
+        const blockH =
           nameLines.length * 24 +
           (exNoteLines.length ? 4 + exNoteLines.length * 20 : 0) +
-          (setLines.length ? 8 + setLines.length * 22 : 0) +
-          16;
-        return { nameLines, exNoteLines, setLines, cardH };
+          (setLines.length ? 8 + setLines.length * 22 : 0);
+        return { nameLines, exNoteLines, setLines, blockH };
+      };
+
+      const exCards = groupSessionExercises(session.exercises).map((entry) => {
+        if (entry.type === "group") {
+          const blocks = entry.items.map((ex) => buildExBlock(ex, INNER - 36));
+          const headerH = 26;
+          const dividersH = Math.max(0, blocks.length - 1) * 18;
+          const cardH = 16 + headerH + blocks.reduce((acc, b) => acc + b.blockH, 0) + dividersH + 16;
+          return {
+            isGroup: true,
+            header: `${entry.label} · ${entry.rounds} round${entry.rounds === 1 ? "" : "s"}`,
+            blocks,
+            cardH,
+          };
+        }
+        const b = buildExBlock(entry.ex, INNER - 32);
+        return { isGroup: false, blocks: [b], cardH: 16 + b.blockH + 16 };
       });
 
       let totalH = PAD + 26 + 10 + titleLines.length * 34 + 18 + 76 + 18;
@@ -177,11 +264,18 @@
       }
       y += 14;
 
-      const kpis = [
-        { label: "DURATION", val: this.fmtDuration(session.duration_sec) },
-        { label: "SETS", val: `${totalSets}` },
-        { label: "VOLUME", val: this.fmtVolume(session.total_volume_lb) },
-      ];
+      const hasVolume = Number(session.total_volume_lb || 0) > 0;
+      const kpis = hasVolume
+        ? [
+            { label: "DURATION", val: this.fmtDuration(session.duration_sec) },
+            { label: "SETS", val: `${totalSets}` },
+            { label: "VOLUME", val: this.fmtVolume(session.total_volume_lb) },
+          ]
+        : [
+            { label: "DURATION", val: this.fmtDuration(session.duration_sec) },
+            { label: "EXERCISES", val: `${(session.exercises || []).length}` },
+            { label: "SETS", val: `${totalSets}` },
+          ];
       const gap = 12;
       const kpiW = (INNER - gap * 2) / 3;
       kpis.forEach((k, idx) => {
@@ -255,31 +349,58 @@
         ctx.lineWidth = 1;
         ctx.stroke();
 
+        const xText = PAD + (c.isGroup ? 20 : 16);
         let cy = y + 28;
-        ctx.font = `700 18px ${FONT}`;
-        ctx.fillStyle = "#eef2f7";
-        for (const line of c.nameLines) {
-          ctx.fillText(line, PAD + 16, cy);
-          cy += 24;
+        if (c.isGroup) {
+          ctx.save();
+          roundRect(ctx, PAD, y, INNER, c.cardH, 10);
+          ctx.clip();
+          ctx.fillStyle = "#60a5fa";
+          ctx.fillRect(PAD, y, 4, c.cardH);
+          ctx.restore();
+
+          ctx.font = `700 13px ${FONT}`;
+          ctx.fillStyle = "#60a5fa";
+          ctx.fillText(c.header.toUpperCase(), xText, y + 24);
+          cy = y + 28 + 26;
         }
-        if (c.exNoteLines.length) {
-          cy += 2;
-          ctx.font = `400 14px ${FONT}`;
-          ctx.fillStyle = "#98a4b8";
-          for (const line of c.exNoteLines) {
-            ctx.fillText(line, PAD + 16, cy);
-            cy += 20;
+
+        c.blocks.forEach((b, bIdx) => {
+          if (bIdx > 0) {
+            ctx.strokeStyle = "#262e3b";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(xText, cy - 16);
+            ctx.lineTo(W - PAD - 16, cy - 16);
+            ctx.stroke();
+            cy += 6;
           }
-        }
-        if (c.setLines.length) {
-          cy += 6;
-          ctx.font = `400 15px ${FONT}`;
-          ctx.fillStyle = "#cbd5e1";
-          for (const line of c.setLines) {
-            ctx.fillText(line, PAD + 16, cy);
-            cy += 22;
+          ctx.font = `700 18px ${FONT}`;
+          ctx.fillStyle = "#eef2f7";
+          for (const line of b.nameLines) {
+            ctx.fillText(line, xText, cy);
+            cy += 24;
           }
-        }
+          if (b.exNoteLines.length) {
+            cy += 2;
+            ctx.font = `400 14px ${FONT}`;
+            ctx.fillStyle = "#98a4b8";
+            for (const line of b.exNoteLines) {
+              ctx.fillText(line, xText, cy);
+              cy += 20;
+            }
+          }
+          if (b.setLines.length) {
+            cy += 6;
+            ctx.font = `400 15px ${FONT}`;
+            ctx.fillStyle = "#cbd5e1";
+            for (const line of b.setLines) {
+              ctx.fillText(line, xText, cy);
+              cy += 22;
+            }
+          }
+          if (bIdx < c.blocks.length - 1) cy += 12;
+        });
         y += c.cardH + 12;
       }
 

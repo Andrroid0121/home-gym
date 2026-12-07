@@ -13,6 +13,7 @@ from app.stats import (
     set_is_warmup,
     set_peak_duration_sec,
     set_peak_weight_and_1rm,
+    set_reps_peak_and_total,
 )
 from core.accounts import resolve_target_user
 from core.db import now_iso
@@ -306,6 +307,7 @@ def finalize_session(gdb, adb, sess_row, notes=None):
         sess_best_w = 0.0
         sess_best_1rm = 0.0
         sess_best_dur = 0
+        sess_best_reps = 0
         for s in s_rows:
             if set_is_warmup(s) or not set_is_completed(se["laterality"], s):
                 continue
@@ -315,6 +317,8 @@ def finalize_session(gdb, adb, sess_row, notes=None):
             sess_best_1rm = max(sess_best_1rm, est)
             if se["load_type"] == "timed":
                 sess_best_dur = max(sess_best_dur, set_peak_duration_sec(se["laterality"], s))
+            else:
+                sess_best_reps = max(sess_best_reps, set_reps_peak_and_total(se["laterality"], s)[0])
 
         old = prev_prs.get(se["exercise_id"])
         if se["load_type"] == "timed":
@@ -345,6 +349,16 @@ def finalize_session(gdb, adb, sess_row, notes=None):
                     "type": "est_1rm",
                     "value_lb": sess_best_1rm,
                     "previous_lb": old_1rm,
+                })
+        elif se["load_type"] == "bodyweight" and sess_best_reps > 0:
+            old_reps = old["max_reps"] if old else 0
+            if sess_best_reps > old_reps:
+                new_prs.append({
+                    "exercise_id": se["exercise_id"],
+                    "exercise_name": se["exercise_name"],
+                    "type": "max_reps",
+                    "value_reps": sess_best_reps,
+                    "previous_reps": old_reps,
                 })
 
     total_volume = round(total_volume, 1)

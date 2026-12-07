@@ -15,10 +15,17 @@
         0
       );
 
+      const metaParts = [
+        HG.escapeHtml(s.started_at.replace("T", " ")),
+        HG.fmtDuration(s.duration_sec),
+        `${totalSets} set${totalSets === 1 ? "" : "s"}`,
+      ];
+      if (Number(s.total_volume_lb || 0) > 0) metaParts.push(HG.fmtVolume(s.total_volume_lb));
+
       HG.openModal(
         s.title,
         `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <span class="muted small">${HG.escapeHtml(s.started_at.replace("T", " "))} · ${HG.fmtDuration(s.duration_sec)} · ${totalSets} set${totalSets === 1 ? "" : "s"} · ${HG.fmtVolume(s.total_volume_lb)}</span>
+          <span class="muted small">${metaParts.join(" · ")}</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="btn blue small-btn" id="histShareBtn">Share</button>
             <button type="button" class="btn small-btn" id="editSessBtn">Edit</button>
@@ -110,9 +117,10 @@
 
       const list = panel.querySelector(".past-sets-list");
       const isTimed = ex.load_type === "timed";
+      const isBodyweight = ex.load_type === "bodyweight";
       let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
       const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
-      const wPh = isTimed ? "+lbs" : barW > 0 ? "Plates" : "lbs";
+      const wPh = (isTimed || isBodyweight) ? "+lbs" : barW > 0 ? "Plates" : "lbs";
       const rPh = isTimed ? "Sec" : "Reps";
       const toPlatesVal = (totalW) => {
         if (totalW == null) return "";

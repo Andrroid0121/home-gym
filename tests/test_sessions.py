@@ -347,3 +347,35 @@ def test_barbell_switch_persists_and_warmups_excluded_from_set_counts(app_ctx):
     assert row["set_count"] == 2
     detail = member.get(f"/api/sessions/{sid}").get_json()
     assert detail["exercises"][0]["bar_weight_lb"] == 15.0
+
+
+def test_bodyweight_max_reps_pr(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    pushup = next(e for e in exs if e["name"] == "Push-Up")
+    assert pushup["load_type"] == "bodyweight"
+
+    # First unweighted Push-Up session: 12 reps -> triggers max_reps PR
+    s1 = member.post("/api/sessions/start", json={"title": "BW 1"}).get_json()
+    s1 = member.post(f"/api/sessions/{s1['id']}/exercises", json={"exercise_id": pushup["id"], "sets": 1}).get_json()
+    st1 = s1["exercises"][0]["sets"][0]
+    member.patch(f"/api/sessions/{s1['id']}/sets/{st1['id']}", json={"weight_lb": None, "reps": 12, "done": True})
+    end1 = member.post(f"/api/sessions/{s1['id']}/end", json={}).get_json()
+    assert end1["session"]["total_volume_lb"] == 0.0
+    assert any(p["type"] == "max_reps" and p["value_reps"] == 12 and p["previous_reps"] == 0 for p in end1["new_prs"])
+
+    # Second session: 10 reps (below 12) -> no PR
+    s2 = member.post("/api/sessions/start", json={"title": "BW 2"}).get_json()
+    s2 = member.post(f"/api/sessions/{s2['id']}/exercises", json={"exercise_id": pushup["id"], "sets": 1}).get_json()
+    st2 = s2["exercises"][0]["sets"][0]
+    member.patch(f"/api/sessions/{s2['id']}/sets/{st2['id']}", json={"weight_lb": 0, "reps": 10, "done": True})
+    end2 = member.post(f"/api/sessions/{s2['id']}/end", json={}).get_json()
+    assert end2["new_prs"] == []
+
+    # Third session: 15 reps -> new max_reps PR with previous_reps=12
+    s3 = member.post("/api/sessions/start", json={"title": "BW 3"}).get_json()
+    s3 = member.post(f"/api/sessions/{s3['id']}/exercises", json={"exercise_id": pushup["id"], "sets": 1}).get_json()
+    st3 = s3["exercises"][0]["sets"][0]
+    member.patch(f"/api/sessions/{s3['id']}/sets/{st3['id']}", json={"weight_lb": None, "reps": 15, "done": True})
+    end3 = member.post(f"/api/sessions/{s3['id']}/end", json={}).get_json()
+    assert any(p["type"] == "max_reps" and p["value_reps"] == 15 and p["previous_reps"] == 12 for p in end3["new_prs"])

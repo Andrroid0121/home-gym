@@ -63,7 +63,7 @@
             .map(
               (s) => `<div class="list-item">
                 <div class="info"><strong>${HG.escapeHtml(s.title)}</strong>
-                <span class="muted small">${HG.escapeHtml(iso)} · ${HG.fmtDuration(s.duration_sec)} · ${HG.fmtVolume(s.total_volume_lb)}</span></div>
+                <span class="muted small">${HG.escapeHtml(iso)} · ${HG.fmtDuration(s.duration_sec)}${Number(s.total_volume_lb || 0) > 0 ? ` · ${HG.fmtVolume(s.total_volume_lb)}` : ""}</span></div>
                 <button type="button" class="btn small-btn open-cal-sess" data-sid="${s.id}">Details</button>
               </div>`
             )
@@ -103,9 +103,10 @@
           s.logged_by_user_id && s.logged_by_name && s.logged_by_user_id !== (HG.actAsUserId || HG.user.id)
             ? ` · Logged by ${HG.escapeHtml(s.logged_by_name)}`
             : "";
+        const volTag = Number(s.total_volume_lb || 0) > 0 ? ` · ${HG.fmtVolume(s.total_volume_lb)}` : "";
         row.innerHTML = `<div class="info">
           <strong>${HG.escapeHtml(s.title)}</strong>
-          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${s.set_count ?? 0} set${s.set_count === 1 ? "" : "s"} · ${HG.fmtVolume(s.total_volume_lb)} · ${s.exercise_count} ex${coachTag}</span>
+          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${s.set_count ?? 0} set${s.set_count === 1 ? "" : "s"}${volTag} · ${s.exercise_count} ex${coachTag}</span>
         </div>`;
         const acts = document.createElement("div");
         acts.className = "actions";

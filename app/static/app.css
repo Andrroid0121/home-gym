@@ -684,6 +684,28 @@ textarea {
   border-left: 4px solid var(--blue);
 }
 
+.panel.superset-recap {
+  border-left: 4px solid var(--blue);
+}
+
+.superset-recap-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.superset-recap-ex + .superset-recap-ex {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.superset-recap-ex h4 {
+  margin: 0 0 6px;
+  font-size: 0.96rem;
+}
+
 .set-table {
   display: flex;
   flex-direction: column;
