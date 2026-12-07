@@ -77,7 +77,8 @@ def test_live_session_bilateral_unilateral_volume_extra_sets_and_prs(app_ctx):
 
     muscles = {m["muscle"]: m["sets"] for m in admin.get("/api/stats/muscles?days=30").get_json()["muscles"]}
     assert muscles["Chest"] == 2.0        # 2 primary sets
-    assert muscles["Core"] == 1.0         # 1 primary set (woodchop)
+    assert muscles["Obliques"] == 1.0     # 1 primary set (woodchop)
+    assert muscles["Abs"] == 0.5          # 0.5 secondary set (woodchop)
     assert muscles["Triceps"] == 1.0      # 2 secondary sets * 0.5
 
     hist = admin.get(f"/api/stats/exercise/{db_bench_id}").get_json()

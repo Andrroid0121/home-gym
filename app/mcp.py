@@ -419,8 +419,8 @@ TOOLS = [
                 "equipment_category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES), "description": "Single category fallback if required_equipment and required_equipment_ids are omitted."},
                 "laterality": {"type": "string", "enum": list(LATERALITIES), "description": "'bilateral' or 'unilateral' (logs Left & Right separately)."},
                 "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/pulley), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), 'bodyweight', or 'timed' (isometric/duration hold in seconds)."},
-                "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
-                "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
+                "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}, "description": "Primary muscle groups worked (core muscles are tracked individually as Abs, Obliques, Lower Back)."},
+                "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}, "description": "Secondary muscle groups worked (0.5x set credit)."},
                 "url": {"type": "string", "description": "Optional http(s) reference/form video URL."},
                 "notes": {"type": "string", "description": "Optional form cues or setup notes."},
             },
@@ -430,7 +430,7 @@ TOOLS = [
     {
         "name": "update_exercise",
         "admin_only": True,
-        "description": "[Admin] Update an existing exercise's name, equipment types (required_equipment), optional accessories (required_equipment_ids), URL, notes, laterality, load_type, or muscle groups.",
+        "description": "[Admin] Update an existing exercise's name, equipment types (required_equipment), optional accessories (required_equipment_ids), URL, notes, laterality, load_type, or muscle groups (core muscles are tracked individually as Abs, Obliques, Lower Back).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -451,8 +451,8 @@ TOOLS = [
                 "notes": {"type": "string"},
                 "laterality": {"type": "string", "enum": list(LATERALITIES)},
                 "load_type": {"type": "string", "enum": list(LOAD_TYPES)},
-                "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
-                "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}},
+                "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}, "description": "Primary muscle groups worked (core muscles are tracked individually as Abs, Obliques, Lower Back)."},
+                "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}, "description": "Secondary muscle groups worked (0.5x set credit)."},
             },
         },
     },

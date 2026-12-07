@@ -66,7 +66,7 @@
 
   const MUSCLE_COLORS = {
     Chest: "#22c55e",
-    Back: "#60a5fa",
+    "Upper Back": "#60a5fa",
     Shoulders: "#f59e0b",
     Biceps: "#a78bfa",
     Triceps: "#f472b6",
@@ -74,7 +74,9 @@
     Hamstrings: "#2dd4bf",
     Glutes: "#fb923c",
     Calves: "#a3e635",
-    Core: "#38bdf8",
+    Abs: "#38bdf8",
+    Obliques: "#06b6d4",
+    "Lower Back": "#818cf8",
     Forearms: "#c084fc",
     Cardio: "#facc15",
   };
@@ -82,7 +84,7 @@
 
   const MUSCLE_REGION = {
     Chest: "upper",
-    Back: "upper",
+    "Upper Back": "upper",
     Shoulders: "upper",
     Biceps: "upper",
     Triceps: "upper",
@@ -91,11 +93,15 @@
     Hamstrings: "lower",
     Glutes: "lower",
     Calves: "lower",
+    Abs: "core",
+    Obliques: "core",
+    "Lower Back": "core",
   };
-  const REGION_ORDER = ["upper", "lower"];
+  const REGION_ORDER = ["upper", "lower", "core"];
   const REGION_META = {
     upper: { label: "Upper", color: "#22c55e" },
     lower: { label: "Lower", color: "#fb7185" },
+    core: { label: "Core", color: "#38bdf8" },
   };
 
   function mountMuscleBalance(container, muscles) {
@@ -128,14 +134,13 @@
     const regionSums = { upper: 0, lower: 0, core: 0 };
     for (const s of allSlices) {
       if (s.region in regionSums) regionSums[s.region] += s.sets;
-      else if (s.muscle === "Core") regionSums.core += s.sets;
     }
     const regionPcts = {
       upper: Math.round((regionSums.upper / total) * 100),
       lower: Math.round((regionSums.lower / total) * 100),
-      core: Math.round((regionSums.core / total) * 100),
+      core: 0,
     };
-    const corePct = regionPcts.core;
+    regionPcts.core = Math.max(0, 100 - regionPcts.upper - regionPcts.lower);
 
     const allUnworked = (muscles || [])
       .filter((m) => Number(m.sets || 0) === 0 && m.muscle !== "Cardio")
@@ -208,25 +213,15 @@
             <strong>${regionPcts[rk]}%</strong>
           </button>`;
         }).join("");
-        const coreBtn = regionSums.core > 0
-          ? `<button type="button" class="ppl-label ${scope === "all" && selMuscle === "Core" ? "active" : ""}" data-r="core" style="opacity:${scope !== "all" ? 0.45 : 1}">
-              <span class="muscle-swatch" style="background:${MUSCLE_COLORS.Core};width:8px;height:8px"></span>
-              <span>Core</span>
-              <strong>${corePct}%</strong>
-            </button>`
-          : "";
-        const segs = [
-          ...REGION_ORDER.filter((rk) => regionPcts[rk] > 0).map((rk) => {
+        const segs = REGION_ORDER.filter((rk) => regionPcts[rk] > 0)
+          .map((rk) => {
             const dimmed = scope !== "all" && scope !== rk;
             return `<button type="button" class="ppl-seg" data-r="${rk}" style="width:${regionPcts[rk]}%;background:${REGION_META[rk].color};opacity:${dimmed ? 0.25 : 1}" aria-label="Focus ${REGION_META[rk].label}"></button>`;
-          }),
-          ...(corePct > 0
-            ? [`<button type="button" class="ppl-seg" data-r="core" style="width:${corePct}%;background:${MUSCLE_COLORS.Core};opacity:${scope !== "all" ? 0.25 : 1}" aria-label="Highlight Core"></button>`]
-            : []),
-        ].join("");
+          })
+          .join("");
         regionBarHtml = `
           <div class="ppl-bar-wrap">
-            <div class="ppl-labels">${allBtn}${btns}${coreBtn}</div>
+            <div class="ppl-labels">${allBtn}${btns}</div>
             <div class="ppl-track">${segs}</div>
           </div>`;
       }
@@ -284,12 +279,6 @@
           const rk = el.dataset.r;
           if (rk === "all") {
             if (scope !== "all" || selMuscle) { scope = "all"; selMuscle = null; render(); }
-            return;
-          }
-          if (rk === "core") {
-            scope = "all";
-            selMuscle = selMuscle === "Core" ? null : "Core";
-            render();
             return;
           }
           selMuscle = null;

@@ -122,7 +122,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
             "required_equipment_ids": [rope_id],
             "laterality": "unilateral",
             "load_type": "per_side",
-            "primary_muscles": ["Core"],
+            "primary_muscles": ["Abs"],
             "url": "https://example.com/cable-chop",
             "notes": "Keep arms straight",
         },
@@ -146,7 +146,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
             "equipment_category": "pulley",
             "laterality": "bilateral",
             "load_type": "total",
-            "primary_muscles": ["Core"],
+            "primary_muscles": ["Abs"],
             "url": "javascript:alert(1)",
         },
     ).status_code == 400

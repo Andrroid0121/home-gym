@@ -174,7 +174,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
                     "required_equipment_ids": [pulley_eq["id"], rope_eq["id"]],
                     "laterality": "bilateral",
                     "load_type": "total",
-                    "primary_muscles": ["Shoulders", "Back"],
+                    "primary_muscles": ["Shoulders", "Upper Back"],
                 },
             },
         ).get_json()["result"]["content"][0]["text"]

@@ -21,7 +21,7 @@ EQUIPMENT_CATEGORIES = (
 
 MUSCLE_GROUPS = (
     "Chest",
-    "Back",
+    "Upper Back",
     "Shoulders",
     "Biceps",
     "Triceps",
@@ -29,7 +29,9 @@ MUSCLE_GROUPS = (
     "Hamstrings",
     "Glutes",
     "Calves",
-    "Core",
+    "Abs",
+    "Obliques",
+    "Lower Back",
 )
 
 LATERALITIES = ("bilateral", "unilateral")
