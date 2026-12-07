@@ -12,15 +12,17 @@
 
     root.innerHTML = `
       <div class="card">
-        <div class="card-head" style="margin-bottom:12px">
-          <h2>${isLibrary ? "Gym Plans" : "My Plans"}</h2>
-          ${(!isLibrary || HG.user.admin) ? '<button type="button" class="btn primary small-btn" id="newPlanBtn">+ Add Plan</button>' : ""}
-        </div>
         ${isLibrary ? '<p class="muted small" style="margin:0 0 10px">Pre-built plans you can copy into your personal plans to run or customize.</p>' : ""}
         <div class="list" id="plansActiveList" style="margin-top:0"></div>
       </div>
     `;
 
+    const acts = HG.$("subviewActions");
+    if (acts) {
+      acts.innerHTML = (!isLibrary || HG.user.admin)
+        ? '<button type="button" class="btn primary small-btn" id="newPlanBtn">+ Add</button>'
+        : "";
+    }
     const addBtn = HG.$("newPlanBtn");
     if (addBtn) {
       addBtn.addEventListener("click", () => openPlanBuilder(null, isLibrary));

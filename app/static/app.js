@@ -98,6 +98,8 @@
     if (subBar) {
       const isSub = name === "plans" || name === "gym";
       subBar.hidden = !isSub;
+      const acts = HG.$("subviewActions");
+      if (acts) acts.innerHTML = "";
       if (isSub) {
         const mode = opts.mode || (name === "plans" ? "my" : "equipment");
         const labels = { my: "My Plans", library: "Gym Plans", equipment: "Equipment", exercises: "Exercises" };

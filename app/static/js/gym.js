@@ -78,20 +78,23 @@
     availEquipment = exData.available_equipment || [];
     allEqItems = eqData.equipment || [];
 
+    const acts = HG.$("subviewActions");
+
     if (isEquip) {
       root.innerHTML = `
         <div class="card">
-          <div class="card-head" style="margin-bottom:12px">
-            <h2>Equipment</h2>
-            ${HG.user.admin ? '<button type="button" class="btn primary gym-add-btn" id="addEquipBtn">+ Add Equipment</button>' : ""}
-          </div>
           <div class="filter-bar">
             <input id="equipSearchInp" type="search" placeholder="Search equipment..." value="${HG.escapeHtml(equipSearch)}">
           </div>
           <div class="list" id="gymEquipList" style="margin-top:0"></div>
         </div>
       `;
-      if (HG.user.admin) {
+      if (acts) {
+        acts.innerHTML = HG.user.admin
+          ? '<button type="button" class="btn primary small-btn" id="addEquipBtn">+ Add</button>'
+          : "";
+      }
+      if (HG.user.admin && HG.$("addEquipBtn")) {
         HG.$("addEquipBtn").addEventListener("click", () => openEquipmentModal(null, eqCategories, "Add Equipment"));
       }
       HG.$("equipSearchInp").addEventListener("input", (e) => {
@@ -109,10 +112,6 @@
 
     root.innerHTML = `
       <div class="card">
-        <div class="card-head" style="margin-bottom:12px">
-          <h2>Exercises</h2>
-          ${HG.user.admin ? '<button type="button" class="btn primary gym-add-btn" id="addExBtn">+ Add Exercise</button>' : ""}
-        </div>
         <div class="filter-bar">
           <input id="exSearchInp" type="search" placeholder="Search exercises..." value="${HG.escapeHtml(searchQ)}">
           <select id="exEqSel">
@@ -125,7 +124,12 @@
       </div>
     `;
 
-    if (HG.user.admin) {
+    if (acts) {
+      acts.innerHTML = HG.user.admin
+        ? '<button type="button" class="btn primary small-btn" id="addExBtn">+ Add</button>'
+        : "";
+    }
+    if (HG.user.admin && HG.$("addExBtn")) {
       HG.$("addExBtn").addEventListener("click", () => openExerciseModal(null));
     }
     HG.$("exSearchInp").addEventListener("input", (e) => { searchQ = e.target.value; loadExerciseList(); });

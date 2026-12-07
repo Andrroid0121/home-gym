@@ -110,8 +110,11 @@
 
   <main class="container">
     <div class="subview-bar" id="subviewBar" hidden>
-      <button type="button" class="btn small-btn" id="subviewBackBtn">← Settings</button>
-      <span class="muted small" id="subviewTitle"></span>
+      <div class="subview-left">
+        <button type="button" class="btn small-btn" id="subviewBackBtn">← Settings</button>
+        <strong id="subviewTitle"></strong>
+      </div>
+      <div id="subviewActions"></div>
     </div>
     <section id="view-workout" class="main-view"></section>
     <section id="view-history" class="main-view" hidden></section>
@@ -120,8 +123,10 @@
     <section id="view-gym" class="main-view" hidden></section>
     <section id="view-settings" class="main-view" hidden>
       <div class="subview-bar" id="settingsHeaderBar" hidden>
-        <button type="button" class="btn small-btn" id="settingsBackBtn">← Settings</button>
-        <span class="muted small" id="settingsTitle"></span>
+        <div class="subview-left">
+          <button type="button" class="btn small-btn" id="settingsBackBtn">← Settings</button>
+          <strong id="settingsTitle"></strong>
+        </div>
       </div>
 
       <div id="settingsMenu" class="settings-menu">
