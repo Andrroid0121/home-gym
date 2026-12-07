@@ -111,7 +111,7 @@ def seed_dev_gym_data():
         })
         create_equipment_record(gdb, {
             "name": "Cable Pulley",
-            "category": "pulley",
+            "category": "attachments",
             "config": {"plate_loaded": True, "ratio": "1:1"},
         })
         create_equipment_record(gdb, {

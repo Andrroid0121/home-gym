@@ -11,10 +11,11 @@ EQUIPMENT_CATEGORIES = (
     "dumbbells",
     "barbell",
     "plates",
-    "pulley",
+    "attachments",
     "kettlebells",
     "bench",
     "rack",
+    "anchors",
     "bodyweight",
     "accessory",
 )
@@ -90,7 +91,7 @@ def summarize_equipment_config(category, cfg):
                 total += w * 2 * c
         if parts:
             return f"Pairs: {', '.join(parts)} ({_fmt_w(total)} lb total plates)"
-    elif category == "pulley":
+    elif category == "attachments":
         bits = []
         if cfg.get("plate_loaded", True):
             bits.append("Plate-loaded")

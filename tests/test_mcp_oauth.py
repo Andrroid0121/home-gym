@@ -152,7 +152,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
             "tools/call",
             {
                 "name": "add_equipment",
-                "arguments": {"name": "Home Pulley", "category": "pulley", "config": {"plate_loaded": True, "ratio": "1:1"}},
+                "arguments": {"name": "Home Pulley", "category": "attachments", "config": {"plate_loaded": True, "ratio": "1:1"}},
             },
         ).get_json()["result"]["content"][0]["text"]
     )
@@ -180,7 +180,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
         ).get_json()["result"]["content"][0]["text"]
     )
     assert added_ex["required_equipment_ids"] == [pulley_eq["id"], rope_eq["id"]]
-    assert added_ex["equipment_names"] == ["Pulley", "Tricep Rope"]
+    assert added_ex["equipment_names"] == ["Attachments", "Tricep Rope"]
 
     # Update exercise equipment_ids via MCP
     upd_ex = json.loads(
@@ -194,7 +194,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
         ).get_json()["result"]["content"][0]["text"]
     )
     assert upd_ex["required_equipment_ids"] == [pulley_eq["id"]]
-    assert upd_ex["equipment_names"] == ["Pulley"]
+    assert upd_ex["equipment_names"] == ["Attachments"]
 
     # Delete exercise via MCP (blocked for non-admin, allowed for admin)
     assert rpc(

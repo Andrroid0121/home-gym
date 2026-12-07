@@ -543,7 +543,7 @@
           renderPlateRows();
         });
         renderPlateRows();
-      } else if (c === "pulley") {
+      } else if (c === "attachments") {
         const isPlateLoaded = cfg.plate_loaded !== undefined ? Boolean(cfg.plate_loaded) : (cfg.min === undefined);
         box.innerHTML = `
           <label class="field"><span>Weight Source</span>
@@ -557,7 +557,7 @@
             <label class="field"><span>Max (lb)</span><input id="cfgMax" type="number" value="${cfg.max ?? 200}"></label>
             <label class="field"><span>Increment</span><input id="cfgInc" type="number" value="${cfg.increment ?? 10}"></label>
           </div>
-          <label class="field"><span>Pulley Ratio (optional)</span><input id="cfgRatio" value="${HG.escapeHtml(cfg.ratio || "")}" placeholder="e.g. 1:1 or 2:1"></label>`;
+          <label class="field"><span>Ratio (optional)</span><input id="cfgRatio" value="${HG.escapeHtml(cfg.ratio || "")}" placeholder="e.g. 1:1 or 2:1"></label>`;
         HG.$("cfgWeightSrc").addEventListener("change", (e) => {
           HG.$("cfgStackFields").hidden = e.target.value === "plates";
         });
@@ -610,7 +610,7 @@
           }
         });
         newCfg.pairs = pairs;
-      } else if (c === "pulley") {
+      } else if (c === "attachments") {
         const src = HG.$("cfgWeightSrc")?.value || "plates";
         if (src === "plates") {
           newCfg.plate_loaded = true;

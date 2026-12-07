@@ -133,7 +133,7 @@
 
     picker.innerHTML = `
       <div class="bar-btn-wrap" style="position:relative">
-        <button type="button" class="bar-icon-btn" ${!hasMultiBar ? 'tabindex="-1" style="cursor:default"' : ""} title="${isBarbell ? (hasMultiBar ? "Select barbell" : `Barbell (${initBar} lb)`) : "Pulley pin"}">
+        <button type="button" class="bar-icon-btn" ${!hasMultiBar ? 'tabindex="-1" style="cursor:default"' : ""} title="${isBarbell ? (hasMultiBar ? "Select barbell" : `Barbell (${initBar} lb)`) : "Loading pin"}">
           ${isBarbell ? `${barSvg}<span class="bar-icon-val">${hasMultiBar ? `${initBar} ▾` : `${initBar}`}</span>` : `${pinSvg}<span>Pin</span>`}
         </button>
         ${hasMultiBar ? `<div class="bar-menu" hidden>

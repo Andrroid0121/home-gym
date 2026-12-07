@@ -907,7 +907,7 @@
           <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
         </div>`
       : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
-    const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
+    const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "attachments";
     const hasPlatePicker = barW > 0 || isPulleyPlates;
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">

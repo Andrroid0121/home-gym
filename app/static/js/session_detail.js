@@ -120,7 +120,7 @@
       const isTimed = ex.load_type === "timed";
       const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
       let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
-      const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "pulley";
+      const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "attachments";
       const wPh = (isTimed || isBodyweight) ? "+lbs" : barW > 0 ? "Plates" : "lbs";
       const rPh = isTimed ? "Sec" : "Reps";
       const toPlatesVal = (totalW) => {

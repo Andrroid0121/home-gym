@@ -73,7 +73,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/equipment",
         json={
             "name": "Cable Pulley",
-            "category": "pulley",
+            "category": "attachments",
             "config": {"plate_loaded": True, "ratio": "1:1"},
         },
     )
@@ -81,7 +81,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
 
     avail_after = member.get("/api/exercises").get_json()["exercises"]
     cats = {e["equipment_category"] for e in avail_after}
-    assert {"bodyweight", "dumbbells", "pulley"}.issubset(cats)
+    assert {"bodyweight", "dumbbells", "attachments"}.issubset(cats)
     assert "barbell" not in cats
 
     # Multi-equipment check: adding barbell + plates unlocks Barbell Deadlift, but NOT Barbell Bench Press (needs bench + rack)
@@ -118,7 +118,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/exercises",
         json={
             "name": "High-to-Low Cable Chop",
-            "required_equipment": ["pulley"],
+            "required_equipment": ["attachments"],
             "required_equipment_ids": [rope_id],
             "laterality": "unilateral",
             "load_type": "per_side",
@@ -130,9 +130,9 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert r_ok_ex.status_code == 201
     ex_id = r_ok_ex.get_json()["id"]
     assert r_ok_ex.get_json()["url"] == "https://example.com/cable-chop"
-    assert r_ok_ex.get_json()["required_equipment"] == ["pulley", "accessory"]
+    assert r_ok_ex.get_json()["required_equipment"] == ["attachments", "accessory"]
     assert r_ok_ex.get_json()["required_equipment_ids"] == [rope_id]
-    assert r_ok_ex.get_json()["equipment_names"] == ["Pulley", "Tricep Rope"]
+    assert r_ok_ex.get_json()["equipment_names"] == ["Attachments", "Tricep Rope"]
 
     # Member can see the exercise, but cannot edit or delete it
     assert member.put(f"/api/admin/exercises/{ex_id}", json={"name": "Hacked"}).status_code == 403
@@ -143,7 +143,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/exercises",
         json={
             "name": "Bad URL Exercise",
-            "equipment_category": "pulley",
+            "equipment_category": "attachments",
             "laterality": "bilateral",
             "load_type": "total",
             "primary_muscles": ["Abs"],
