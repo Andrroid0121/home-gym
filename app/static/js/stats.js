@@ -83,62 +83,199 @@
   };
   const FALLBACK_COLORS = ["#22c55e", "#60a5fa", "#f59e0b", "#a78bfa", "#fb7185", "#2dd4bf", "#f472b6", "#fb923c", "#a3e635", "#38bdf8"];
 
-  function renderMusclePieChart(muscles) {
+  const MUSCLE_REGION = {
+    Chest: "upper",
+    Back: "upper",
+    Shoulders: "upper",
+    Biceps: "upper",
+    Triceps: "upper",
+    Forearms: "upper",
+    Quads: "lower",
+    Hamstrings: "lower",
+    Glutes: "lower",
+    Calves: "lower",
+    Core: "core",
+  };
+  const REGION_ORDER = ["upper", "lower", "core"];
+  const REGION_META = {
+    upper: { label: "Upper", color: "#22c55e" },
+    lower: { label: "Lower", color: "#fb7185" },
+    core: { label: "Core", color: "#38bdf8" },
+  };
+
+  function mountMuscleBalance(container, muscles) {
+    if (!container) return;
     const active = (muscles || []).filter((m) => Number(m.sets || 0) > 0);
     const total = active.reduce((acc, m) => acc + Number(m.sets || 0), 0);
     if (!active.length || total <= 0) {
-      return '<p class="muted small" style="margin:0">Complete a workout in this range to view muscle balance.</p>';
+      container.innerHTML = '<p class="muted small" style="margin:0">Complete a workout in this range to view muscle balance.</p>';
+      return;
     }
 
-    const cx = 110;
-    const cy = 110;
-    const r = 98;
-    let angle = -Math.PI / 2;
-    const slices = active.map((m, i) => {
-      const val = Number(m.sets || 0);
-      const frac = val / total;
-      const pct = Math.round(frac * 100);
-      const color = MUSCLE_COLORS[m.muscle] || FALLBACK_COLORS[i % FALLBACK_COLORS.length];
-      const startAngle = angle;
-      const endAngle = angle + frac * Math.PI * 2;
-      angle = endAngle;
-      return { muscle: m.muscle, sets: val, pct, color, startAngle, endAngle, frac };
-    });
+    const fmtSets = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+    const regionRank = (m) => {
+      const idx = REGION_ORDER.indexOf(MUSCLE_REGION[m]);
+      return idx === -1 ? REGION_ORDER.length : idx;
+    };
 
-    const pathsHtml = slices.length === 1
-      ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${slices[0].color}"><title>${HG.escapeHtml(slices[0].muscle)}: ${slices[0].sets} sets (100%)</title></circle>`
-      : slices
-          .map((s) => {
-            const x1 = cx + r * Math.cos(s.startAngle);
-            const y1 = cy + r * Math.sin(s.startAngle);
-            const x2 = cx + r * Math.cos(s.endAngle);
-            const y2 = cy + r * Math.sin(s.endAngle);
-            const largeArc = s.endAngle - s.startAngle > Math.PI ? 1 : 0;
-            const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
-            return `<path d="${d}" fill="${s.color}" stroke="#191d24" stroke-width="2"><title>${HG.escapeHtml(s.muscle)}: ${s.sets} sets (${s.pct}%)</title></path>`;
+    const slices = active
+      .map((m, i) => {
+        const val = Number(m.sets || 0);
+        return {
+          muscle: m.muscle,
+          region: MUSCLE_REGION[m.muscle] || "other",
+          sets: val,
+          pct: Math.round((val / total) * 100),
+          color: MUSCLE_COLORS[m.muscle] || FALLBACK_COLORS[i % FALLBACK_COLORS.length],
+        };
+      })
+      .sort((a, b) => regionRank(a.muscle) - regionRank(b.muscle) || b.sets - a.sets || a.muscle.localeCompare(b.muscle));
+
+    const regionSums = { upper: 0, lower: 0, core: 0 };
+    for (const s of slices) {
+      if (s.region in regionSums) regionSums[s.region] += s.sets;
+    }
+    const regTotal = regionSums.upper + regionSums.lower + regionSums.core;
+    const regionPcts = { upper: 0, lower: 0, core: 0 };
+    if (regTotal > 0) {
+      regionPcts.upper = Math.round((regionSums.upper / regTotal) * 100);
+      regionPcts.lower = Math.round((regionSums.lower / regTotal) * 100);
+      regionPcts.core = Math.max(0, 100 - regionPcts.upper - regionPcts.lower);
+    }
+
+    const unworked = (muscles || [])
+      .filter((m) => Number(m.sets || 0) === 0 && m.muscle !== "Cardio")
+      .map((m) => m.muscle);
+    const unworkedHtml = unworked.length
+      ? `<div class="muscle-unworked">Unworked in range: <span style="color:var(--text)">${HG.escapeHtml(unworked.join(", "))}</span></div>`
+      : "";
+
+    // sel = null | { type: "muscle", value: string } | { type: "region", value: "upper"|"lower"|"core" }
+    let sel = null;
+    const isSliceActive = (s) => {
+      if (!sel) return true;
+      return sel.type === "muscle" ? s.muscle === sel.value : s.region === sel.value;
+    };
+
+    const render = () => {
+      const cx = 110;
+      const cy = 110;
+      const r = 84;
+      const sw = 28;
+      const circ = 2 * Math.PI * r;
+      let offset = 0;
+      const rings = slices
+        .map((s) => {
+          const frac = s.sets / total;
+          const len = slices.length === 1 ? circ : Math.max(0, frac * circ - 2.2);
+          const on = isSliceActive(s);
+          const boosted = sel && on;
+          const el = `<circle
+            class="donut-slice"
+            data-m="${HG.escapeHtml(s.muscle)}"
+            cx="${cx}" cy="${cy}" r="${r}"
+            fill="none"
+            stroke="${s.color}"
+            stroke-width="${boosted ? sw + 4 : sw}"
+            stroke-dasharray="${len.toFixed(2)} ${circ.toFixed(2)}"
+            stroke-dashoffset="${(-offset).toFixed(2)}"
+            transform="rotate(-90 ${cx} ${cy})"
+            opacity="${on ? 1 : 0.22}"
+          ><title>${HG.escapeHtml(s.muscle)}: ${fmtSets(s.sets)} sets (${s.pct}%)</title></circle>`;
+          offset += frac * circ;
+          return el;
+        })
+        .join("");
+
+      let centerTop = "Total";
+      let centerBig = fmtSets(Math.round(total * 10) / 10);
+      let centerSub = "weighted sets";
+      if (sel && sel.type === "muscle") {
+        const hit = slices.find((s) => s.muscle === sel.value);
+        if (hit) {
+          centerTop = hit.muscle;
+          centerBig = fmtSets(hit.sets);
+          centerSub = `${hit.pct}% of sets`;
+        }
+      } else if (sel && sel.type === "region") {
+        const rSets = regionSums[sel.value] || 0;
+        const rPct = total > 0 ? Math.round((rSets / total) * 100) : 0;
+        centerTop = REGION_META[sel.value].label;
+        centerBig = fmtSets(Math.round(rSets * 10) / 10);
+        centerSub = `${rPct}% of sets`;
+      }
+
+      let regionBarHtml = "";
+      if (regTotal > 0) {
+        const btns = REGION_ORDER.map((rk) => {
+          const isSel = sel && sel.type === "region" && sel.value === rk;
+          const dimmed = sel && sel.type === "region" && !isSel;
+          const hasData = regionSums[rk] > 0;
+          return `<button type="button" class="ppl-label ${isSel ? "active" : ""}" data-r="${rk}" ${hasData ? "" : "disabled"} style="opacity:${!hasData ? 0.35 : dimmed ? 0.45 : 1}">
+            <span class="muscle-swatch" style="background:${REGION_META[rk].color};width:8px;height:8px"></span>
+            <span>${REGION_META[rk].label}</span>
+            <strong>${regionPcts[rk]}%</strong>
+          </button>`;
+        }).join("");
+        const segs = REGION_ORDER.filter((rk) => regionPcts[rk] > 0)
+          .map((rk) => {
+            const dimmed = sel && sel.type === "region" && sel.value !== rk;
+            return `<button type="button" class="ppl-seg" data-r="${rk}" style="width:${regionPcts[rk]}%;background:${REGION_META[rk].color};opacity:${dimmed ? 0.25 : 1}" aria-label="Highlight ${REGION_META[rk].label}"></button>`;
           })
           .join("");
+        regionBarHtml = `
+          <div class="ppl-bar-wrap">
+            <div class="ppl-labels">${btns}</div>
+            <div class="ppl-track">${segs}</div>
+          </div>`;
+      }
 
-    const legendHtml = slices
-      .map(
-        (s) => `
-      <div class="muscle-legend-item">
-        <span class="muscle-legend-left">
-          <span class="muscle-swatch" style="background:${s.color}"></span>
-          <span>${HG.escapeHtml(s.muscle)}</span>
-        </span>
-        <span class="muted small" style="font-variant-numeric:tabular-nums">${s.sets} (${s.pct}%)</span>
-      </div>`
-      )
-      .join("");
+      const legendHtml = slices
+        .map((s) => {
+          const on = isSliceActive(s);
+          const highlighted = sel && on;
+          return `
+          <button type="button" class="muscle-legend-item ${highlighted ? "active" : ""}" data-m="${HG.escapeHtml(s.muscle)}" style="opacity:${on ? 1 : 0.4}">
+            <span class="muscle-legend-left">
+              <span class="muscle-swatch" style="background:${s.color}"></span>
+              <span>${HG.escapeHtml(s.muscle)}</span>
+            </span>
+            <span class="muted small" style="font-variant-numeric:tabular-nums">${s.pct}%</span>
+          </button>`;
+        })
+        .join("");
 
-    return `
-      <div class="muscle-pie-wrap">
-        <svg class="muscle-pie-svg" viewBox="0 0 220 220" role="img" aria-label="Muscle balance pie chart">
-          ${pathsHtml}
-        </svg>
-        <div class="muscle-legend">${legendHtml}</div>
-      </div>`;
+      container.innerHTML = `
+        <div class="muscle-pie-wrap">
+          <svg class="muscle-pie-svg" viewBox="0 0 220 220" role="img" aria-label="Muscle balance donut chart">
+            ${rings}
+            <text x="${cx}" y="${cy - 16}" text-anchor="middle" fill="#98a4b8" font-size="12">${HG.escapeHtml(centerTop)}</text>
+            <text x="${cx}" y="${cy + 9}" text-anchor="middle" fill="#eef2f7" font-size="24" font-weight="700">${HG.escapeHtml(centerBig)}</text>
+            <text x="${cx}" y="${cy + 27}" text-anchor="middle" fill="#98a4b8" font-size="12">${HG.escapeHtml(centerSub)}</text>
+          </svg>
+          ${regionBarHtml}
+          <div class="muscle-legend">${legendHtml}</div>
+          ${unworkedHtml}
+        </div>`;
+
+      container.querySelectorAll(".donut-slice, .muscle-legend-item").forEach((el) => {
+        el.addEventListener("click", () => {
+          const m = el.dataset.m;
+          sel = sel && sel.type === "muscle" && sel.value === m ? null : { type: "muscle", value: m };
+          render();
+        });
+      });
+      container.querySelectorAll(".ppl-label, .ppl-seg").forEach((el) => {
+        el.addEventListener("click", () => {
+          const rk = el.dataset.r;
+          if (!regionSums[rk]) return;
+          sel = sel && sel.type === "region" && sel.value === rk ? null : { type: "region", value: rk };
+          render();
+        });
+      });
+    };
+
+    render();
   }
 
   async function renderStatsView() {
@@ -251,9 +388,7 @@
             <span>Muscle Balance</span>
           </button>
         </div>
-        <div id="statsBalanceBody" ${collapsed.balance ? "hidden" : ""}>
-          ${renderMusclePieChart(muscles)}
-        </div>
+        <div id="statsBalanceBody" ${collapsed.balance ? "hidden" : ""}></div>
       </div>
 
       <div class="card">
@@ -361,6 +496,7 @@
       HG.$("statsBalanceBody").hidden = collapsed.balance;
       HG.$("toggleBalanceSection").parentElement.style.marginBottom = collapsed.balance ? "0" : "12px";
     });
+    mountMuscleBalance(HG.$("statsBalanceBody"), muscles);
 
     HG.$("toggleExercisesSection").addEventListener("click", () => {
       collapsed.exercises = !collapsed.exercises;
