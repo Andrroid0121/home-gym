@@ -1017,6 +1017,9 @@ textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .tracked-ex-head {
@@ -1024,8 +1027,6 @@ textarea {
   justify-content: space-between;
   align-items: flex-start;
   gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
 }
 
 .tracked-ex-title {
@@ -1035,15 +1036,109 @@ textarea {
   min-width: 0;
 }
 
-.tracked-ex-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.tracked-ex-menu-wrap {
+  position: relative;
   flex-shrink: 0;
 }
 
-.tracked-ex-controls .hg-select {
-  min-width: 155px;
+.tracked-ex-more-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 1rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.tracked-ex-more-btn:hover,
+.tracked-ex-more-btn[aria-expanded="true"] {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+
+.tracked-ex-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 142px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  padding: 4px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tracked-ex-menu[hidden] {
+  display: none;
+}
+
+.tracked-ex-menu-item {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  text-align: left;
+  font-size: 0.84rem;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tracked-ex-menu-item:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.tracked-ex-menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.tracked-ex-menu-item.danger {
+  color: var(--danger);
+}
+
+.tracked-ex-menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 3px 4px;
+}
+
+.metric-seg {
+  display: grid;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.metric-seg-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 7px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.metric-seg-btn:hover {
+  color: var(--text);
+}
+
+.metric-seg-btn.active {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
 }
 
 .ex-picker-list {

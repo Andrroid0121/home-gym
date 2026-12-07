@@ -441,7 +441,12 @@ def test_tracked_exercises_crud_metrics_and_pr_summaries(app_ctx):
     data2 = member.get("/api/stats/tracked-exercises?days=30").get_json()
     assert next(e for e in data2["exercises"] if e["exercise_id"] == bench_id)["metric"] == "total_volume_lb"
 
+    # Reorder tracked exercises via PUT
+    assert member.put("/api/stats/tracked-exercises/order", json={"exercise_ids": [plank_id, pullup_id, bench_id]}).status_code == 200
+    reordered = member.get("/api/stats/tracked-exercises?days=30").get_json()
+    assert [e["exercise_id"] for e in reordered["exercises"]] == [plank_id, pullup_id, bench_id]
+
     # Remove tracked exercise via DELETE
     assert member.delete(f"/api/stats/tracked-exercises/{pullup_id}").status_code == 200
     data3 = member.get("/api/stats/tracked-exercises?days=30").get_json()
-    assert [e["exercise_id"] for e in data3["exercises"]] == [bench_id, plank_id]
+    assert [e["exercise_id"] for e in data3["exercises"]] == [plank_id, bench_id]

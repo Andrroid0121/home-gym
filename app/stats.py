@@ -159,19 +159,26 @@ def compute_stats_overview(gdb, user_id, days=30):
     avg_duration_sec = int(total_duration_sec / total_sessions) if total_sessions else 0
     avg_volume_per_session = round(total_volume_lb / total_sessions, 1) if total_sessions else 0.0
 
-    # Count completed working sets (excluding warm-ups) across sessions in this window
+    # Count completed working sets (excluding warm-ups) & exercises across sessions in this window
     if rows:
         sids = [r["id"] for r in rows]
         ph = ",".join("?" for _ in sids)
-        total_working_sets = gdb.execute(
-            f"SELECT COUNT(*) FROM session_sets ss "
+        row_counts = gdb.execute(
+            f"SELECT COUNT(*) AS sets_cnt, COUNT(DISTINCT se.id) AS ex_cnt "
+            f"FROM session_sets ss "
             f"JOIN session_exercises se ON se.id = ss.session_exercise_id "
             f"WHERE se.session_id IN ({ph}) AND COALESCE(ss.is_warmup, 0) = 0 "
             f"AND (ss.done = 1 OR ss.left_done = 1 OR ss.right_done = 1)",
             sids,
-        ).fetchone()[0]
+        ).fetchone()
+        total_working_sets = int(row_counts["sets_cnt"] or 0)
+        total_working_exercises = int(row_counts["ex_cnt"] or 0)
     else:
         total_working_sets = 0
+        total_working_exercises = 0
+
+    sets_per_session = round(total_working_sets / total_sessions, 1) if total_sessions else 0.0
+    exercises_per_session = round(total_working_exercises / total_sessions, 1) if total_sessions else 0.0
 
     # Average per-week & per-month pacing over the selected window
     if not rows:
@@ -213,6 +220,8 @@ def compute_stats_overview(gdb, user_id, days=30):
         "avg_duration_sec": avg_duration_sec,
         "total_working_sets": total_working_sets,
         "sets_per_week": sets_per_week,
+        "sets_per_session": sets_per_session,
+        "exercises_per_session": exercises_per_session,
         "total_volume_lb": total_volume_lb,
         "avg_volume_per_session": avg_volume_per_session,
         "avg_hours_per_week": avg_hours_per_week,
@@ -901,6 +910,28 @@ def register_stats_routes(app):
             "DELETE FROM user_tracked_exercises WHERE user_id=? AND exercise_id=?",
             (target_id, exercise_id),
         )
+        gdb.commit()
+        return jsonify(ok=True)
+
+    @app.put("/api/stats/tracked-exercises/order")
+    def api_stats_tracked_exercises_reorder():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        raw_ids = body.get("exercise_ids")
+        if not isinstance(raw_ids, list):
+            return jsonify(error="exercise_ids list is required."), 400
+        gdb = get_gdb()
+        for idx, raw_eid in enumerate(raw_ids):
+            try:
+                eid = int(raw_eid)
+            except (TypeError, ValueError):
+                continue
+            gdb.execute(
+                "UPDATE user_tracked_exercises SET sort_order=? WHERE user_id=? AND exercise_id=?",
+                (idx, target_id, eid),
+            )
         gdb.commit()
         return jsonify(ok=True)
 
