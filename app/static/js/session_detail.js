@@ -36,7 +36,8 @@
         if (!(await HG.confirmDialog(`Delete session "${s.title}"?`, { title: "Delete Session", confirmLabel: "Delete", danger: true }))) return;
         await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
         HG.closeModal();
-        if (HG.renderStatsView) await HG.renderStatsView();
+        if (HG.activeView === "history" && HG.renderHistoryView) await HG.renderHistoryView();
+        else if (HG.activeView === "stats" && HG.renderStatsView) await HG.renderStatsView();
       });
       const spBtn = HG.$("histSavePlanBtn");
       if (spBtn) {
@@ -83,7 +84,8 @@
     HG.$("doneEditSessBtn").addEventListener("click", async () => {
       await saveMeta();
       HG.closeModal();
-      if (HG.renderStatsView) await HG.renderStatsView();
+      if (HG.activeView === "history" && HG.renderHistoryView) await HG.renderHistoryView();
+      else if (HG.activeView === "stats" && HG.renderStatsView) await HG.renderStatsView();
     });
 
     const wrap = HG.$("editSessExWrap");

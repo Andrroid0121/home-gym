@@ -91,7 +91,7 @@
       b.classList.toggle("active", b.dataset.view === navTarget);
     });
 
-    for (const v of ["workout", "plans", "stats", "gym", "settings"]) {
+    for (const v of ["workout", "history", "plans", "stats", "gym", "settings"]) {
       HG.$(`view-${v}`).hidden = v !== name;
     }
     const subBar = HG.$("subviewBar");
@@ -105,6 +105,7 @@
       }
     }
     if (name === "workout") await HG.renderWorkoutView();
+    if (name === "history") await HG.renderHistoryView();
     if (name === "plans") await HG.renderPlansView(opts.mode);
     if (name === "stats") await HG.renderStatsView();
     if (name === "gym") await HG.renderGymView(opts.mode);
@@ -116,7 +117,7 @@
     switchView("settings");
   });
 
-  const TAB_ORDER = ["workout", "stats", "settings"];
+  const TAB_ORDER = ["workout", "history", "stats", "settings"];
 
   document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));

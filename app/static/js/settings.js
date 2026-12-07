@@ -9,8 +9,7 @@
 
   function showSettingsMenu() {
     HG.$("settingsMenu").hidden = false;
-    HG.$("settingsBackBtn").hidden = true;
-    HG.$("settingsTitle").textContent = "Settings";
+    HG.$("settingsHeaderBar").hidden = true;
     HG.$("tempSecretBox").hidden = true;
     HG.$("mcpSecretBox").hidden = true;
     HG.$("pwErr").textContent = "";
@@ -28,9 +27,9 @@
 
   function selectSettingsTab(name, title = null) {
     HG.$("settingsMenu").hidden = true;
-    HG.$("settingsBackBtn").hidden = false;
+    HG.$("settingsHeaderBar").hidden = false;
     const titles = { account: "Account", mcp: "AI / MCP", users: "Users", backups: "Backups" };
-    HG.$("settingsTitle").textContent = title || titles[name] || "Settings";
+    HG.$("settingsTitle").textContent = title || titles[name] || "";
     for (const pane of ["account", "mcp", "users", "backups"]) {
       HG.$(`pane-${pane}`).hidden = pane !== name;
     }

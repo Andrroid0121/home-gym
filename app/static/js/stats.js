@@ -1,10 +1,7 @@
 (() => {
   const HG = window.HG;
   let currentDays = 30;
-  const collapsed = { overview: true, calendar: true, chart: true, balance: true, exercises: true };
-  const todayDt = new Date();
-  const calState = { year: todayDt.getFullYear(), month: todayDt.getMonth() + 1 };
-  const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const collapsed = { overview: true, chart: true, balance: true, exercises: true };
   const chartState = {
     scope: "all",       // "all" | "workout_day" | "muscle"
     workoutKey: null,
@@ -314,9 +311,14 @@
     render();
   }
 
+  let statsRenderSeq = 0;
+
   async function renderStatsView() {
     const root = HG.$("view-stats");
-    root.innerHTML = '<div class="muted small">Loading stats...</div>';
+    const seq = ++statsRenderSeq;
+    if (!root.children.length) {
+      root.innerHTML = '<div class="muted small">Loading stats...</div>';
+    }
 
     const [overview, trackedData, musclesData, workoutDaysData] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
@@ -324,6 +326,7 @@
       HG.api(`api/stats/muscles?days=${currentDays}`),
       HG.api(`api/stats/workout-days?days=${currentDays}`),
     ]);
+    if (seq !== statsRenderSeq) return;
 
     let trackedExercises = trackedData.exercises || [];
     const loggedCounts = trackedData.logged_counts || {};
@@ -331,15 +334,23 @@
     const workoutDays = workoutDaysData.workouts || [];
     const activePlanName = workoutDaysData.active_plan_name || null;
 
+    const rangeOpts = [
+      { days: 7, label: "7D" },
+      { days: 30, label: "30D" },
+      { days: 90, label: "90D" },
+      { days: 0, label: "All" },
+    ];
+
     root.innerHTML = `
-      <div class="card-head" style="margin-bottom:12px">
-        <h2>Training Stats</h2>
-        <select id="statsRangeSel" style="width:auto">
-          <option value="7" ${currentDays === 7 ? "selected" : ""}>Last 7 days</option>
-          <option value="30" ${currentDays === 30 ? "selected" : ""}>Last 30 days</option>
-          <option value="90" ${currentDays === 90 ? "selected" : ""}>Last 90 days</option>
-          <option value="0" ${currentDays === 0 ? "selected" : ""}>All time</option>
-        </select>
+      <div class="stats-range-sticky">
+        <div class="stats-range-bar" id="statsRangeBar" role="tablist" aria-label="Date range">
+          ${rangeOpts
+            .map(
+              (r) =>
+                `<button type="button" class="stats-range-btn ${currentDays === r.days ? "active" : ""}" data-days="${r.days}" role="tab" aria-selected="${currentDays === r.days}">${r.label}</button>`
+            )
+            .join("")}
+        </div>
       </div>
 
       <div class="card">
@@ -372,24 +383,6 @@
               <div class="kpi-sub">${overview.exercises_per_session ?? 0} exercises / session</div>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head" style="margin-bottom:${collapsed.calendar ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${collapsed.calendar ? "collapsed" : ""}" id="toggleCalSection" aria-expanded="${!collapsed.calendar}">
-            <span class="caret">▾</span>
-            <span>Workout Calendar</span>
-          </button>
-        </div>
-        <div id="statsCalWrap" ${collapsed.calendar ? "hidden" : ""}>
-          <div class="cal-nav">
-            <button type="button" class="btn small-btn" id="calPrevBtn">‹</button>
-            <strong id="calMonthTitle"></strong>
-            <button type="button" class="btn small-btn" id="calNextBtn">›</button>
-          </div>
-          <div id="statsCalGrid"></div>
-          <div id="calDaySessions" style="margin-top:10px"></div>
         </div>
       </div>
 
@@ -451,72 +444,6 @@
       HG.$("toggleOverviewSection").parentElement.style.marginBottom = collapsed.overview ? "0" : "12px";
     });
 
-    HG.$("toggleCalSection").addEventListener("click", () => {
-      collapsed.calendar = !collapsed.calendar;
-      HG.$("toggleCalSection").classList.toggle("collapsed", collapsed.calendar);
-      HG.$("toggleCalSection").setAttribute("aria-expanded", String(!collapsed.calendar));
-      HG.$("statsCalWrap").hidden = collapsed.calendar;
-      HG.$("toggleCalSection").parentElement.style.marginBottom = collapsed.calendar ? "0" : "12px";
-      if (!collapsed.calendar) loadCalendar();
-    });
-
-    const loadCalendar = async () => {
-      const data = await HG.api(`api/stats/calendar?year=${calState.year}&month=${calState.month}`);
-      HG.$("calMonthTitle").textContent = `${MONTH_NAMES[data.month - 1]} ${data.year}`;
-      const grid = HG.$("statsCalGrid");
-      const dayList = HG.$("calDaySessions");
-      dayList.innerHTML = "";
-      const dows = ["S", "M", "T", "W", "T", "F", "S"];
-      const todayIso = new Date().toISOString().slice(0, 10);
-      let html = '<div class="cal-grid">';
-      for (const d of dows) html += `<div class="cal-dow">${d}</div>`;
-      for (let i = 0; i < data.start_dow; i++) html += '<div class="cal-cell empty"></div>';
-      for (let day = 1; day <= data.num_days; day++) {
-        const iso = `${data.year}-${String(data.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        const list = data.days[iso] || [];
-        const cls = ["cal-cell", list.length ? "trained" : "", iso === todayIso ? "today" : ""].filter(Boolean).join(" ");
-        html += `<button type="button" class="${cls}" data-day="${iso}" ${list.length ? "" : "disabled"}>${day}</button>`;
-      }
-      html += "</div>";
-      html += `<div class="muted small" style="margin-top:8px">${data.sessions_in_month} workout${data.sessions_in_month === 1 ? "" : "s"} across ${data.trained_days_in_month} day${data.trained_days_in_month === 1 ? "" : "s"}</div>`;
-      grid.innerHTML = html;
-
-      grid.querySelectorAll(".cal-cell.trained").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const iso = btn.dataset.day;
-          const list = data.days[iso] || [];
-          if (list.length === 1) {
-            HG.openSessionDetailModal(list[0].id);
-            return;
-          }
-          dayList.innerHTML = `<div class="list">${list
-            .map(
-              (s) => `<div class="list-item">
-                <div class="info"><strong>${HG.escapeHtml(s.title)}</strong>
-                <span class="muted small">${HG.escapeHtml(iso)} · ${HG.fmtDuration(s.duration_sec)} · ${HG.fmtVolume(s.total_volume_lb)}</span></div>
-                <button type="button" class="btn small-btn open-cal-sess" data-sid="${s.id}">Details</button>
-              </div>`
-            )
-            .join("")}</div>`;
-          dayList.querySelectorAll(".open-cal-sess").forEach((b) => {
-            b.addEventListener("click", () => HG.openSessionDetailModal(parseInt(b.dataset.sid, 10)));
-          });
-        });
-      });
-    };
-
-    HG.$("calPrevBtn").addEventListener("click", () => {
-      calState.month -= 1;
-      if (calState.month < 1) { calState.month = 12; calState.year -= 1; }
-      loadCalendar();
-    });
-    HG.$("calNextBtn").addEventListener("click", () => {
-      calState.month += 1;
-      if (calState.month > 12) { calState.month = 1; calState.year += 1; }
-      loadCalendar();
-    });
-    if (!collapsed.calendar) loadCalendar();
-
     HG.$("toggleChartSection").addEventListener("click", () => {
       collapsed.chart = !collapsed.chart;
       HG.$("toggleChartSection").classList.toggle("collapsed", collapsed.chart);
@@ -542,11 +469,19 @@
       HG.$("toggleExercisesSection").parentElement.style.marginBottom = collapsed.exercises ? "0" : "12px";
     });
 
-    HG.$("statsRangeSel").addEventListener("change", (e) => {
-      currentDays = parseInt(e.target.value, 10);
-      renderStatsView();
+    HG.$("statsRangeBar").querySelectorAll(".stats-range-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextDays = parseInt(btn.dataset.days, 10);
+        if (nextDays === currentDays) return;
+        currentDays = nextDays;
+        HG.$("statsRangeBar").querySelectorAll(".stats-range-btn").forEach((b) => {
+          const on = parseInt(b.dataset.days, 10) === currentDays;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", String(on));
+        });
+        renderStatsView();
+      });
     });
-    HG.enhanceSelect(HG.$("statsRangeSel"));
 
     // Interactive chart wiring
     if (!["all", "workout_day", "muscle"].includes(chartState.scope)) {
