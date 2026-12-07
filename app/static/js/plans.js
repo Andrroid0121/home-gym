@@ -276,7 +276,7 @@
       const wrap = HG.$("pbItemsList");
       wrap.innerHTML = "";
       if (!items.length) {
-        wrap.innerHTML = '<div class="muted small">Add exercises above. Use Superset (A, B, C) to group exercises into supersets.</div>';
+        wrap.innerHTML = '<div class="muted small">Add exercises above. Use Group (A, B, C) to link 2 exercises into a superset or 3+ into a circuit.</div>';
         return;
       }
       items.forEach((it, idx) => {
@@ -296,7 +296,7 @@
             </div>
           </div>
           <div class="pb-ex-grid">
-            <label class="field"><span>Superset</span><input class="it-ss" maxlength="4" placeholder="A" value="${HG.escapeHtml(it.superset_group)}"></label>
+            <label class="field"><span>Group</span><input class="it-ss" maxlength="4" placeholder="A" value="${HG.escapeHtml(it.superset_group)}"></label>
             <label class="field"><span>Sets</span><input class="it-sets" type="number" min="1" max="20" value="${mSets ? HG.$("pbDefSets").value : it.sets}" ${mSets ? "disabled" : ""}></label>
             <label class="field"><span>${ex?.load_type === "timed" ? "Sec Min" : "Rep Min"}</span><input class="it-rmin" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMin").value : it.rep_min}" ${mReps ? "disabled" : ""}></label>
             <label class="field"><span>${ex?.load_type === "timed" ? "Sec Max" : "Rep Max"}</span><input class="it-rmax" type="number" min="1" max="3600" value="${mReps ? HG.$("pbDefRMax").value : it.rep_max}" ${mReps ? "disabled" : ""}></label>

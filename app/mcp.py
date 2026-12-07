@@ -107,7 +107,7 @@ TOOLS = [
                                     "properties": {
                                         "exercise_id": {"type": "integer"},
                                         "exercise_name": {"type": "string"},
-                                        "superset_group": {"type": "string"},
+                                        "superset_group": {"type": "string", "description": "Optional group label (e.g. 'A', 'B'). Sharing a label groups 2 exercises into a Superset or 3+ into a Circuit (auto-advancing per round, resting at end of round)."},
                                         "sets": {"type": "integer"},
                                         "rep_min": {"type": "integer"},
                                         "rep_max": {"type": "integer"},
@@ -128,7 +128,7 @@ TOOLS = [
                         "properties": {
                             "exercise_id": {"type": "integer"},
                             "exercise_name": {"type": "string"},
-                            "superset_group": {"type": "string"},
+                            "superset_group": {"type": "string", "description": "Optional group label (e.g. 'A', 'B'). Sharing a label groups 2 exercises into a Superset or 3+ into a Circuit (auto-advancing per round, resting at end of round)."},
                             "sets": {"type": "integer"},
                             "rep_min": {"type": "integer"},
                             "rep_max": {"type": "integer"},
@@ -176,7 +176,7 @@ TOOLS = [
                         "properties": {
                             "exercise_id": {"type": "integer"},
                             "exercise_name": {"type": "string"},
-                            "superset_group": {"type": "string"},
+                            "superset_group": {"type": "string", "description": "Optional group label (e.g. 'A', 'B'). Sharing a label groups 2 exercises into a Superset or 3+ into a Circuit (auto-advancing per round, resting at end of round)."},
                             "sets": {"type": "integer"},
                             "rep_min": {"type": "integer"},
                             "rep_max": {"type": "integer"},

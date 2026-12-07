@@ -378,12 +378,15 @@
     const card = document.createElement("div");
     card.className = "ex-card" + (ex.superset_group ? " superset" : "");
 
+    const grp = getGroupInfo(s, activeExIndex);
+    const grpBadge = grp
+      ? `<span class="pill blue">${HG.escapeHtml(grp.label)}</span> <span class="pill muted-pill">Round ${grp.currentRound}/${grp.totalRounds} · ${grp.pos + 1}/${grp.totalStations}</span> `
+      : (ex.superset_group ? `<span class="pill blue">Superset ${HG.escapeHtml(ex.superset_group)}</span> ` : "");
     const lastText = formatLastHint(ex);
     card.innerHTML = `
       <div class="card-head" style="margin-bottom:4px;flex-wrap:nowrap;align-items:flex-start">
         <div style="min-width:0">
-          ${ex.superset_group ? `<span class="pill blue">Superset ${HG.escapeHtml(ex.superset_group)}</span> ` : ""}
-          <strong>${HG.escapeHtml(ex.exercise_name)}</strong>
+          ${grpBadge}<strong>${HG.escapeHtml(ex.exercise_name)}</strong>
           ${ex.exercise_url ? ` <a class="pill blue" href="${HG.escapeHtml(ex.exercise_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Link ↗</a>` : ""}
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
@@ -392,7 +395,7 @@
         </div>
       </div>
       <div class="muted small" style="margin-bottom:${lastText ? "2px" : "8px"}">
-        Target: ${ex.target_sets} sets × ${ex.target_rep_min === ex.target_rep_max ? ex.target_rep_min : `${ex.target_rep_min}-${ex.target_rep_max}`}${ex.load_type === "timed" ? "s hold" : " reps"} · Rest ${ex.target_rest_sec}s
+        Target: ${ex.target_sets} sets × ${ex.target_rep_min === ex.target_rep_max ? ex.target_rep_min : `${ex.target_rep_min}-${ex.target_rep_max}`}${ex.load_type === "timed" ? "s hold" : " reps"} · Rest ${ex.target_rest_sec}s${grp ? " (end of round)" : ""}
       </div>
       ${lastText ? `<div class="muted small" style="margin-bottom:8px">Last time: ${HG.escapeHtml(lastText)}</div>` : ""}
       <div class="set-table"></div>
@@ -406,7 +409,22 @@
     });
 
     const table = card.querySelector(".set-table");
-    const onSetStateChanged = (fromKeyboard = false) => {
+    const onSetStateChanged = (fromKeyboard = false, completedSet = null) => {
+      // Superset / Circuit round progression for working sets
+      if (completedSet && !completedSet.is_warmup) {
+        const step = resolveGroupStep(s, activeExIndex);
+        if (step && step.nextIndex >= 0 && step.nextIndex !== activeExIndex) {
+          const targetIdx = step.nextIndex;
+          const delay = step.shouldRest ? 450 : 320;
+          setTimeout(() => {
+            if (activeSession && activeSession.id === s.id) {
+              activeExIndex = targetIdx;
+              renderActiveSession(root);
+            }
+          }, delay);
+          return;
+        }
+      }
       if (isExerciseComplete(ex)) {
         const nextIdx = s.exercises.findIndex((item, i) => i > activeExIndex && !isExerciseComplete(item));
         const fallbackIdx = nextIdx >= 0 ? nextIdx : s.exercises.findIndex((item, i) => i !== activeExIndex && !isExerciseComplete(item));
@@ -474,6 +492,60 @@
     }
     stage.appendChild(card);
     wrap.appendChild(stage);
+  }
+
+  function getGroupInfo(session, exIndex) {
+    if (!session || !session.exercises || exIndex < 0 || exIndex >= session.exercises.length) return null;
+    const ex = session.exercises[exIndex];
+    const tag = (ex.superset_group || "").trim().toUpperCase();
+    if (!tag) return null;
+    const indices = [];
+    session.exercises.forEach((item, idx) => {
+      if ((item.superset_group || "").trim().toUpperCase() === tag) indices.push(idx);
+    });
+    if (indices.length < 2) return null;
+    const pos = indices.indexOf(exIndex);
+    const workingCount = (item) => (item.sets || []).filter((st) => !st.is_warmup).length;
+    const doneWorkingCount = (item) => (item.sets || []).filter((st) => !st.is_warmup && isSetComplete(item, st)).length;
+    const totalRounds = Math.max(1, ...indices.map((i) => workingCount(session.exercises[i])));
+    const curDone = doneWorkingCount(ex);
+    const currentRound = Math.min(totalRounds, curDone + 1);
+    const isCircuit = indices.length >= 3;
+    return {
+      tag,
+      isCircuit,
+      label: `${isCircuit ? "Circuit" : "Superset"} ${tag}`,
+      indices,
+      pos,
+      totalStations: indices.length,
+      totalRounds,
+      currentRound,
+    };
+  }
+
+  /**
+   * Decide next exercise index & whether to trigger rest timer after completing a working set
+   * in a Superset/Circuit group. Returns { nextIndex, shouldRest } or null if not in a group.
+   */
+  function resolveGroupStep(session, exIndex) {
+    const g = getGroupInfo(session, exIndex);
+    if (!g) return null;
+    // 1. Mid-round: find next incomplete station after current position in the group
+    for (let k = g.pos + 1; k < g.indices.length; k++) {
+      const idx = g.indices[k];
+      if (!isExerciseComplete(session.exercises[idx])) {
+        return { nextIndex: idx, shouldRest: false };
+      }
+    }
+    // 2. End of round: loop back to the first incomplete station in the group (with rest)
+    for (let k = 0; k <= g.pos; k++) {
+      const idx = g.indices[k];
+      if (!isExerciseComplete(session.exercises[idx])) {
+        return { nextIndex: idx, shouldRest: true };
+      }
+    }
+    // 3. Entire group finished: rest and let normal next-exercise / session-complete logic run
+    return { nextIndex: -1, shouldRest: true };
   }
 
   function formatLastHint(ex) {
@@ -632,12 +704,14 @@
         row.classList.toggle("done-row", st.left_done && st.right_done);
         refreshVolumeDisplay();
         if (triggerRest && st.left_done && st.right_done) {
+          const step = st.is_warmup ? null : resolveGroupStep(activeSession, activeExIndex);
+          const shouldRest = step ? step.shouldRest : true;
           if (isSessionComplete(activeSession)) {
             stopRestTimer();
-          } else if (ex.target_rest_sec > 0) {
+          } else if (shouldRest && ex.target_rest_sec > 0) {
             startRestTimer(ex.target_rest_sec);
           }
-          if (onCompleted) onCompleted(fromKeyboard);
+          if (onCompleted) onCompleted(fromKeyboard, st);
         }
       };
 
@@ -812,12 +886,14 @@
       row.classList.toggle("done-row", st.done);
       refreshVolumeDisplay();
       if (triggerRest && st.done) {
+        const step = st.is_warmup ? null : resolveGroupStep(activeSession, activeExIndex);
+        const shouldRest = step ? step.shouldRest : true;
         if (isSessionComplete(activeSession)) {
           stopRestTimer();
-        } else if (ex.target_rest_sec > 0) {
+        } else if (shouldRest && ex.target_rest_sec > 0) {
           startRestTimer(ex.target_rest_sec);
         }
-        if (onCompleted) onCompleted(fromKeyboard);
+        if (onCompleted) onCompleted(fromKeyboard, st);
       }
     };
 
@@ -925,7 +1001,7 @@
         <div class="grid-3">
           <label class="field"><span>Sets</span><input id="pickSessSets" type="number" min="1" max="20" value="3"></label>
           <label class="field"><span>Rest (sec)</span><input id="pickSessRest" type="number" min="0" max="600" value="90"></label>
-          <label class="field"><span>Superset (opt)</span><input id="pickSessSS" maxlength="4" placeholder="A, B..."></label>
+          <label class="field"><span>Group (opt)</span><input id="pickSessSS" maxlength="4" placeholder="A, B..."></label>
         </div>
         <button class="btn primary full" type="submit">Add to Workout</button>
       </form>`
