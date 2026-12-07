@@ -319,6 +319,11 @@ def seed_dev_gym_data():
             ("Bulgarian Split Squat", [(30, 10), (30, 10), (35, 8)]),
             ("Standing Calf Raise", [(40, 15), (40, 15), (40, 15)]),
         ])
+        seed_session(admin_id, admin_id, "Core & Bodyweight Finisher", 1, 14, [
+            ("Push-Up", [(0, 15), (0, 12), (0, 10)]),
+            ("Plank", [(0, 60), (0, 50), (0, 45)]),
+            ("Hanging Leg Raise", [(0, 12), (0, 10), (0, 10)]),
+        ])
 
         # Member: 8 progressive sessions across ~5 weeks (mix of self-logged and coached by Admin)
         seed_session(member_id, admin_id, "Coached Push Day", 32, 34, [

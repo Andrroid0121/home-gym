@@ -423,9 +423,24 @@ body.modal-open { overflow: hidden; }
   font-size: 0.84rem;
   font-weight: 600;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
+  line-height: 1;
   padding: 0;
+}
+.cal-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.cal-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.9;
 }
 .cal-cell.empty {
   background: transparent;

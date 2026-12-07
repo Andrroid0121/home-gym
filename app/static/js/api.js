@@ -95,7 +95,8 @@ window.HG = {
     document.body.classList.toggle("modal-open", anyOpen);
   },
 
-  openModal(title, html) {
+  openModal(title, html, { onClose = null } = {}) {
+    this._modalOnClose = onClose;
     this.$("appModalTitle").textContent = title;
     const body = this.$("appModalBody");
     body.innerHTML = html;
@@ -104,7 +105,13 @@ window.HG = {
     this.syncBodyScrollLock();
   },
 
-  closeModal() {
+  closeModal(runOnClose = true) {
+    const cb = this._modalOnClose;
+    this._modalOnClose = null;
+    if (runOnClose && typeof cb === "function") {
+      cb();
+      return;
+    }
     this.$("appModal").hidden = true;
     this.$("appModalBody").innerHTML = "";
     this.syncBodyScrollLock();

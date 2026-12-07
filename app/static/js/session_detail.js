@@ -1,7 +1,7 @@
 (() => {
   const HG = window.HG;
 
-  async function openSessionDetailModal(sessionId, editMode = false) {
+  async function openSessionDetailModal(sessionId, editMode = false, opts = {}) {
     const s = await HG.api(`api/sessions/${sessionId}`);
 
     if (!editMode) {
@@ -35,14 +35,15 @@
         </div>
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
-        ${exHtml}`
+        ${exHtml}`,
+        { onClose: opts.onBack || null }
       );
       HG.$("histShareBtn").addEventListener("click", (e) => HG.shareSessionImage(s, [], e.currentTarget));
-      HG.$("editSessBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true));
+      HG.$("editSessBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true, opts));
       HG.$("delSessBtn").addEventListener("click", async () => {
         if (!(await HG.confirmDialog(`Delete session "${s.title}"?`, { title: "Delete Session", confirmLabel: "Delete", danger: true }))) return;
         await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
-        HG.closeModal();
+        HG.closeModal(false);
         if (HG.activeView === "history" && HG.renderHistoryView) await HG.renderHistoryView();
         else if (HG.activeView === "stats" && HG.renderStatsView) await HG.renderStatsView();
       });
@@ -90,7 +91,7 @@
     HG.$("editSessNotes").addEventListener("change", saveMeta);
     HG.$("doneEditSessBtn").addEventListener("click", async () => {
       await saveMeta();
-      HG.closeModal();
+      HG.closeModal(false);
       if (HG.activeView === "history" && HG.renderHistoryView) await HG.renderHistoryView();
       else if (HG.activeView === "stats" && HG.renderStatsView) await HG.renderStatsView();
     });

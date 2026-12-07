@@ -21,7 +21,6 @@
           <button type="button" class="btn small-btn" id="calNextBtn">›</button>
         </div>
         <div id="statsCalGrid"></div>
-        <div id="calDaySessions" style="margin-top:10px"></div>
       </div>
 
       <div class="card">
@@ -35,8 +34,6 @@
     const paintCalendar = (data) => {
       HG.$("calMonthTitle").textContent = `${MONTH_NAMES[data.month - 1]} ${data.year}`;
       const grid = HG.$("statsCalGrid");
-      const dayList = HG.$("calDaySessions");
-      dayList.innerHTML = "";
       const dows = ["S", "M", "T", "W", "T", "F", "S"];
       const todayIso = new Date().toISOString().slice(0, 10);
       let html = '<div class="cal-grid">';
@@ -45,8 +42,13 @@
       for (let day = 1; day <= data.num_days; day++) {
         const iso = `${data.year}-${String(data.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
         const list = data.days[iso] || [];
-        const cls = ["cal-cell", list.length ? "trained" : "", iso === todayIso ? "today" : ""].filter(Boolean).join(" ");
-        html += `<button type="button" class="${cls}" data-day="${iso}" ${list.length ? "" : "disabled"}>${day}</button>`;
+        const isMulti = list.length >= 2;
+        const cls = ["cal-cell", list.length ? "trained" : "", isMulti ? "multi" : "", iso === todayIso ? "today" : ""].filter(Boolean).join(" ");
+        const dotsHtml = isMulti
+          ? `<span class="cal-dots" aria-hidden="true">${'<span class="cal-dot"></span>'.repeat(Math.min(3, list.length))}</span>`
+          : "";
+        const titleAttr = list.length ? ` title="${list.length} workout${list.length === 1 ? "" : "s"}"` : "";
+        html += `<button type="button" class="${cls}" data-day="${iso}"${titleAttr} ${list.length ? "" : "disabled"}><span>${day}</span>${dotsHtml}</button>`;
       }
       html += "</div>";
       grid.innerHTML = html;
@@ -59,18 +61,38 @@
             HG.openSessionDetailModal(list[0].id);
             return;
           }
-          dayList.innerHTML = `<div class="list">${list
-            .map(
-              (s) => `<div class="list-item">
-                <div class="info"><strong>${HG.escapeHtml(s.title)}</strong>
-                <span class="muted small">${HG.escapeHtml(iso)} · ${HG.fmtDuration(s.duration_sec)}${Number(s.total_volume_lb || 0) > 0 ? ` · ${HG.fmtVolume(s.total_volume_lb)}` : ""}</span></div>
-                <button type="button" class="btn small-btn open-cal-sess" data-sid="${s.id}">Details</button>
-              </div>`
-            )
-            .join("")}</div>`;
-          dayList.querySelectorAll(".open-cal-sess").forEach((b) => {
-            b.addEventListener("click", () => HG.openSessionDetailModal(parseInt(b.dataset.sid, 10)));
-          });
+          const dayNum = parseInt(iso.slice(8, 10), 10);
+          const dateLabel = `${MONTH_NAMES[data.month - 1].slice(0, 3)} ${dayNum}, ${data.year}`;
+          const rowsHtml = list
+            .map((s) => {
+              const meta = [
+                HG.fmtDuration(s.duration_sec),
+                ...(Number(s.total_volume_lb || 0) > 0 ? [HG.fmtVolume(s.total_volume_lb)] : []),
+              ].join(" · ");
+              return `<button type="button" class="settings-menu-row open-cal-sess" data-sid="${s.id}">
+                <div class="info">
+                  <strong>${HG.escapeHtml(s.title)}</strong>
+                  <span class="muted small">${meta}</span>
+                </div>
+                <span class="settings-chevron">›</span>
+              </button>`;
+            })
+            .join("");
+          const openDayPicker = () => {
+            HG.openModal(
+              dateLabel,
+              `<p class="muted small" style="margin:0 0 10px">${list.length} workouts logged — select one to view details.</p>
+              <div class="settings-group-list">${rowsHtml}</div>`
+            );
+            HG.$("appModalBody")
+              .querySelectorAll(".open-cal-sess")
+              .forEach((b) => {
+                b.addEventListener("click", () =>
+                  HG.openSessionDetailModal(parseInt(b.dataset.sid, 10), false, { onBack: openDayPicker })
+                );
+              });
+          };
+          openDayPicker();
         });
       });
     };
