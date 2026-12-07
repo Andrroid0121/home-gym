@@ -358,7 +358,19 @@ def seed_dev_gym_data():
             ("Single-Arm Dumbbell Row", [(25, 12), (30, 10), (30, 9)]),
             ("Cable Woodchop", [(20, 12), (25, 12), (25, 10)]),
         ])
-        print("Seeded sample gym equipment, 3 library plans, and 20 progressive sessions.", flush=True)
+
+        # Pin a few core lifts for Admin so Exercise Trends is populated out of the box
+        now_str = datetime.now().isoformat(timespec="seconds")
+        for order_idx, ex_name in enumerate(("Barbell Back Squat", "Dumbbell Bench Press", "Single-Arm Dumbbell Row")):
+            ex_row = gdb.execute("SELECT id FROM exercises WHERE name=? COLLATE NOCASE", (ex_name,)).fetchone()
+            if ex_row:
+                gdb.execute(
+                    "INSERT OR IGNORE INTO user_tracked_exercises (user_id, exercise_id, metric, sort_order, created_at) "
+                    "VALUES (?, ?, NULL, ?, ?)",
+                    (admin_id, ex_row["id"], order_idx, now_str),
+                )
+        gdb.commit()
+        print("Seeded sample gym equipment, 3 library plans, and 21 progressive sessions.", flush=True)
     finally:
         gdb.close()
         adb.close()

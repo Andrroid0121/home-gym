@@ -369,10 +369,20 @@
       </div>
 
       <div class="card">
+        <div class="card-head" style="margin-bottom:${collapsed.balance ? "0" : "12px"}">
+          <button type="button" class="section-toggle ${collapsed.balance ? "collapsed" : ""}" id="toggleBalanceSection" aria-expanded="${!collapsed.balance}">
+            <span class="caret">▾</span>
+            <span>Muscle Balance</span>
+          </button>
+        </div>
+        <div id="statsBalanceBody" ${collapsed.balance ? "hidden" : ""}></div>
+      </div>
+
+      <div class="card">
         <div class="card-head" style="margin-bottom:${collapsed.chart ? "0" : "12px"}">
           <button type="button" class="section-toggle ${collapsed.chart ? "collapsed" : ""}" id="toggleChartSection" aria-expanded="${!collapsed.chart}">
             <span class="caret">▾</span>
-            <span>Progress Chart</span>
+            <span>Workout Trends</span>
           </button>
         </div>
         <div id="statsChartWrap" ${collapsed.chart ? "hidden" : ""}>
@@ -384,20 +394,10 @@
       </div>
 
       <div class="card">
-        <div class="card-head" style="margin-bottom:${collapsed.balance ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${collapsed.balance ? "collapsed" : ""}" id="toggleBalanceSection" aria-expanded="${!collapsed.balance}">
-            <span class="caret">▾</span>
-            <span>Muscle Balance</span>
-          </button>
-        </div>
-        <div id="statsBalanceBody" ${collapsed.balance ? "hidden" : ""}></div>
-      </div>
-
-      <div class="card">
         <div class="card-head" style="margin-bottom:${collapsed.exercises ? "0" : "12px"}">
           <button type="button" class="section-toggle ${collapsed.exercises ? "collapsed" : ""}" id="toggleExercisesSection" aria-expanded="${!collapsed.exercises}">
             <span class="caret">▾</span>
-            <span>Exercises</span>
+            <span>Exercise Trends</span>
           </button>
         </div>
         <div id="statsExercisesBody" ${collapsed.exercises ? "hidden" : ""}>

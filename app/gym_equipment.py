@@ -25,6 +25,7 @@ MUSCLE_GROUPS = (
     "Shoulders",
     "Biceps",
     "Triceps",
+    "Forearms",
     "Quads",
     "Hamstrings",
     "Glutes",
