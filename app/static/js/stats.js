@@ -318,7 +318,6 @@
     const loggedCounts = trackedData.logged_counts || {};
     const muscles = musclesData.muscles || [];
     const workoutDays = workoutDaysData.workouts || [];
-    const activePlanName = workoutDaysData.active_plan_name || null;
 
     const rangeOpts = [
       { days: 7, label: "7D" },
@@ -383,7 +382,7 @@
           <div class="filter-bar">
             <select id="chartScopeSel">
               <option value="all" ${chartState.scope === "all" ? "selected" : ""}>All Sessions</option>
-              <option value="workout_day" ${chartState.scope === "workout_day" ? "selected" : ""}>By Workout Day</option>
+              <option value="workout_day" ${chartState.scope === "workout_day" ? "selected" : ""}>By Workout</option>
               <option value="muscle" ${chartState.scope === "muscle" ? "selected" : ""}>By Muscle Group</option>
             </select>
             <select id="chartWorkoutSel" ${chartState.scope === "workout_day" ? "" : "hidden"}></select>
@@ -492,31 +491,24 @@
     const syncWorkoutDayDropdown = () => {
       const sel = HG.$("chartWorkoutSel");
       if (!sel) return;
-      if (!workoutDays.length) {
-        sel.innerHTML = '<option value="">No logged workouts</option>';
+      const performed = workoutDays
+        .filter((w) => (w.points || []).length > 0)
+        .sort((a, b) => (b.points || []).length - (a.points || []).length || a.label.localeCompare(b.label));
+      if (!performed.length) {
+        sel.innerHTML = '<option value="">No workouts in this range</option>';
         chartState.workoutKey = null;
         return;
       }
-      if (!workoutDays.some((w) => w.key === chartState.workoutKey)) {
-        const firstWithData = workoutDays.find((w) => (w.points || []).length >= 2) || workoutDays[0];
+      if (!performed.some((w) => w.key === chartState.workoutKey)) {
+        const firstWithData = performed.find((w) => (w.points || []).length >= 2) || performed[0];
         chartState.workoutKey = firstWithData.key;
       }
-      const activeList = workoutDays.filter((w) => w.group === "active");
-      const otherList = workoutDays.filter((w) => w.group !== "active");
-      const optHtml = (w) => {
-        const cnt = (w.points || []).length;
-        return `<option value="${HG.escapeHtml(w.key)}" ${chartState.workoutKey === w.key ? "selected" : ""}>${HG.escapeHtml(w.label)} (${cnt})</option>`;
-      };
-      let html = "";
-      if (activeList.length) {
-        html += `<optgroup label="${HG.escapeHtml(activePlanName ? `Active Plan: ${activePlanName}` : "Active Plan")}">${activeList.map(optHtml).join("")}</optgroup>`;
-      }
-      if (otherList.length) {
-        html += activeList.length
-          ? `<optgroup label="Other Workouts">${otherList.map(optHtml).join("")}</optgroup>`
-          : otherList.map(optHtml).join("");
-      }
-      sel.innerHTML = html;
+      sel.innerHTML = performed
+        .map((w) => {
+          const cnt = (w.points || []).length;
+          return `<option value="${HG.escapeHtml(w.key)}" ${chartState.workoutKey === w.key ? "selected" : ""}>${HG.escapeHtml(w.label)} (${cnt})</option>`;
+        })
+        .join("");
     };
 
     const syncMetricDropdown = () => {
