@@ -192,20 +192,19 @@
 
       const top = document.createElement("div");
       top.style.display = "flex";
-      top.style.justifyContent = "space-between";
-      top.style.alignItems = "center";
-      top.style.flexWrap = "wrap";
+      top.style.flexDirection = "column";
       top.style.gap = "8px";
 
       const info = document.createElement("div");
       info.className = "info";
-      info.innerHTML = `<div><strong>${HG.escapeHtml(u.display_name)}</strong>
+      info.innerHTML = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>${HG.escapeHtml(u.display_name)}</strong>
         ${u.admin ? '<span class="pill">Admin</span>' : ""}
         ${u.is_trainer ? '<span class="pill amber">Trainer</span>' : ""}</div>
         <span class="muted small">Created ${HG.escapeHtml((u.created_at || "").slice(0, 10))}</span>`;
 
       const acts = document.createElement("div");
       acts.className = "actions";
+      acts.style.flexShrink = "1";
 
       const trBtn = document.createElement("button");
       trBtn.type = "button";

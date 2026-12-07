@@ -6,7 +6,6 @@
     if (mode === "my" || mode === "library") activeMode = mode;
     const isLibrary = activeMode === "library";
     const root = HG.$("view-plans");
-    root.innerHTML = '<div class="muted small">Loading plans...</div>';
     const data = await HG.api("api/plans");
     const plans = isLibrary ? (data.library || []) : (data.my_plans || []);
 

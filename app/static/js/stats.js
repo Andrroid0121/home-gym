@@ -1,7 +1,7 @@
 (() => {
   const HG = window.HG;
   let currentDays = 30;
-  const collapsed = { overview: true, chart: true, balance: true, exercises: true };
+  const collapsed = { overview: false, chart: false, balance: false, exercises: false };
   const chartState = {
     scope: "all",       // "all" | "workout_day" | "muscle"
     workoutKey: null,
@@ -316,9 +316,6 @@
   async function renderStatsView() {
     const root = HG.$("view-stats");
     const seq = ++statsRenderSeq;
-    if (!root.children.length) {
-      root.innerHTML = '<div class="muted small">Loading stats...</div>';
-    }
 
     const [overview, trackedData, musclesData, workoutDaysData] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
@@ -568,7 +565,6 @@
       }
 
       if (chartState.scope === "muscle") {
-        box.innerHTML = '<div class="muted small">Loading muscle trend...</div>';
         const data = await HG.api(`api/stats/muscle/${encodeURIComponent(chartState.muscle)}?days=${currentDays}`);
         box.innerHTML = HG.renderLineChart(data.points || [], curOpt.key, curOpt.unit);
       }

@@ -187,6 +187,10 @@
     document.querySelectorAll(".admin-only").forEach((el) => {
       el.hidden = !HG.user.admin;
     });
+    const exSub = HG.$("settingsExSub");
+    if (exSub) {
+      exSub.textContent = HG.user.admin ? "Browse & manage the exercise library" : "Browse the exercise library";
+    }
 
     renderCoachSwitcher();
     requestAnimationFrame(syncHeaderHeight);

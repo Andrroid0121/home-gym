@@ -183,7 +183,28 @@ body.modal-open { overflow: hidden; }
   text-overflow: ellipsis;
 }
 
+.subview-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1;
+}
+
+.subview-back-btn .back-ico {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex-shrink: 0;
+}
+
 .settings-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-group-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1061,9 +1082,8 @@ textarea {
   top: calc(var(--header-h, 88px) - 1px);
   z-index: 18;
   background: var(--bg);
-  margin: -18px -14px 14px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+  margin: -18px -14px 0;
+  padding: 18px 14px 14px;
 }
 
 .stats-range-bar {

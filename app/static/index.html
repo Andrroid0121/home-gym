@@ -111,7 +111,7 @@
   <main class="container">
     <div class="subview-bar" id="subviewBar" hidden>
       <div class="subview-left">
-        <button type="button" class="btn small-btn" id="subviewBackBtn">← Settings</button>
+        <button type="button" class="btn small-btn subview-back-btn" id="subviewBackBtn"><svg class="back-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg><span>Settings</span></button>
         <strong id="subviewTitle"></strong>
       </div>
       <div id="subviewActions"></div>
@@ -124,71 +124,79 @@
     <section id="view-settings" class="main-view" hidden>
       <div class="subview-bar" id="settingsHeaderBar" hidden>
         <div class="subview-left">
-          <button type="button" class="btn small-btn" id="settingsBackBtn">← Settings</button>
+          <button type="button" class="btn small-btn subview-back-btn" id="settingsBackBtn"><svg class="back-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg><span>Settings</span></button>
           <strong id="settingsTitle"></strong>
         </div>
       </div>
 
       <div id="settingsMenu" class="settings-menu">
-        <div class="settings-group-label">Training Setup</div>
-        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="plans" data-mode="my">
-          <div class="info">
-            <strong>My Plans</strong>
-            <span class="muted small">Create, edit &amp; set your Active Plan</span>
+        <div class="card" style="margin-bottom:0">
+          <div class="settings-group-label" style="margin-bottom:10px">Training Setup</div>
+          <div class="settings-group-list">
+            <button type="button" class="settings-menu-row" data-settings-action="view" data-target="plans" data-mode="my">
+              <div class="info">
+                <strong>My Plans</strong>
+                <span class="muted small">Create, edit &amp; set your Active Plan</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
+            <button type="button" class="settings-menu-row" data-settings-action="view" data-target="plans" data-mode="library">
+              <div class="info">
+                <strong>Gym Plans</strong>
+                <span class="muted small">Pre-built templates to copy &amp; customize</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
+            <button type="button" class="settings-menu-row" data-settings-action="view" data-target="gym" data-mode="equipment">
+              <div class="info">
+                <strong>Equipment</strong>
+                <span class="muted small">Barbells, plates, dumbbells &amp; gym gear</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
+            <button type="button" class="settings-menu-row" data-settings-action="view" data-target="gym" data-mode="exercises">
+              <div class="info">
+                <strong>Exercises</strong>
+                <span class="muted small" id="settingsExSub">Browse the exercise library</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
           </div>
-          <span class="settings-chevron">›</span>
-        </button>
-        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="plans" data-mode="library">
-          <div class="info">
-            <strong>Gym Plans</strong>
-            <span class="muted small">Pre-built templates to copy &amp; customize</span>
-          </div>
-          <span class="settings-chevron">›</span>
-        </button>
-        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="gym" data-mode="equipment">
-          <div class="info">
-            <strong>Equipment</strong>
-            <span class="muted small">Barbells, plates, dumbbells &amp; gym gear</span>
-          </div>
-          <span class="settings-chevron">›</span>
-        </button>
-        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="gym" data-mode="exercises">
-          <div class="info">
-            <strong>Exercises</strong>
-            <span class="muted small">Browse &amp; manage the exercise library</span>
-          </div>
-          <span class="settings-chevron">›</span>
-        </button>
+        </div>
 
-        <div class="settings-group-label" style="margin-top:8px">App &amp; Account</div>
-        <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="account" data-title="Account">
-          <div class="info">
-            <strong>Account</strong>
-            <span class="muted small">Password, CSV export &amp; sign out</span>
+        <div class="card" style="margin-bottom:0">
+          <div class="settings-group-label" style="margin-bottom:10px">App &amp; Account</div>
+          <div class="settings-group-list">
+            <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="account" data-title="Account">
+              <div class="info">
+                <strong>Account</strong>
+                <span class="muted small">Password, CSV export &amp; sign out</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
+            <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="mcp" data-title="AI / MCP">
+              <div class="info">
+                <strong>AI / MCP</strong>
+                <span class="muted small">Connect MCP-compatible AI assistants</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
+            <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="users" data-title="Users" hidden>
+              <div class="info">
+                <strong>Users</strong>
+                <span class="muted small">Invites, accounts &amp; trainer assignments</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
+            <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="backups" data-title="Backups" hidden>
+              <div class="info">
+                <strong>Backups</strong>
+                <span class="muted small">Automatic &amp; manual database backups</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
           </div>
-          <span class="settings-chevron">›</span>
-        </button>
-        <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="mcp" data-title="AI / MCP">
-          <div class="info">
-            <strong>AI / MCP</strong>
-            <span class="muted small">Connect Claude or other AI assistants</span>
-          </div>
-          <span class="settings-chevron">›</span>
-        </button>
-        <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="users" data-title="Users" hidden>
-          <div class="info">
-            <strong>Users</strong>
-            <span class="muted small">Invites, accounts &amp; trainer assignments</span>
-          </div>
-          <span class="settings-chevron">›</span>
-        </button>
-        <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="backups" data-title="Backups" hidden>
-          <div class="info">
-            <strong>Backups</strong>
-            <span class="muted small">Automatic &amp; manual database backups</span>
-          </div>
-          <span class="settings-chevron">›</span>
-        </button>
+        </div>
       </div>
 
       <section class="tab-pane" id="pane-account" hidden>
@@ -247,7 +255,7 @@
           <div class="panel-body">
             <p class="muted small">Create a token to get your private Connector URL for any MCP-compatible AI assistant.</p>
             <form id="createMcpTokenForm" class="inline-form" autocomplete="off">
-              <input id="mcpTokenLabel" required placeholder="Assistant name (e.g. Claude, ChatGPT)" maxlength="40">
+              <input id="mcpTokenLabel" required placeholder="Assistant name (e.g. My AI Assistant)" maxlength="40">
               <button class="btn primary small-btn" type="submit">Create Token</button>
             </form>
             <div class="err" id="mcpErr"></div>

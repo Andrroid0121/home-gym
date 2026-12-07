@@ -217,7 +217,6 @@
 
   async function renderWorkoutView() {
     const root = HG.$("view-workout");
-    root.innerHTML = '<div class="muted small">Loading workout...</div>';
     stopElapsedClock();
 
     const data = await HG.api("api/sessions/active");

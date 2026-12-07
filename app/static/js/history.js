@@ -6,9 +6,6 @@
 
   async function renderHistoryView() {
     const root = HG.$("view-history");
-    if (!root.children.length) {
-      root.innerHTML = '<div class="muted small">Loading history...</div>';
-    }
 
     const [calData, histData] = await Promise.all([
       HG.api(`api/stats/calendar?year=${calState.year}&month=${calState.month}`),

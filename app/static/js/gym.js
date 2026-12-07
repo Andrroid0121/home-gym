@@ -66,7 +66,6 @@
     if (mode === "equipment" || mode === "exercises") activeMode = mode;
     const isEquip = activeMode === "equipment";
     const root = HG.$("view-gym");
-    root.innerHTML = `<div class="muted small">Loading ${isEquip ? "equipment" : "exercises"}...</div>`;
 
     const [eqData, exData] = await Promise.all([
       HG.api("api/equipment"),

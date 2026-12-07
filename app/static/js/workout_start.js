@@ -1,11 +1,10 @@
 (() => {
   const HG = window.HG;
-  const startCollapsed = { my: true, lib: true };
+  const startCollapsed = { my: false };
 
   async function renderStartView(root) {
     const plansData = await HG.api("api/plans");
     const myPlans = plansData.my_plans || [];
-    const library = plansData.library || [];
     const suggested = plansData.suggested || null;
     const activePlanId = plansData.active_plan_id ?? null;
 
@@ -59,27 +58,12 @@
           <button type="button" class="section-toggle ${startCollapsed.my ? "collapsed" : ""}" id="toggleStartMy" aria-expanded="${!startCollapsed.my}">
             <span class="caret">▾</span>
             <span>My Plans</span>
-            <span class="pill muted-pill">${myPlans.length}</span>
           </button>
         </div>
         <div id="startMyBody" ${startCollapsed.my ? "hidden" : ""}>
           <div class="list" id="startMyPlansList" style="margin-top:0"></div>
         </div>
       </div>
-
-      ${library.length ? `
-      <div class="card">
-        <div class="card-head" style="margin-bottom:${startCollapsed.lib ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${startCollapsed.lib ? "collapsed" : ""}" id="toggleStartLib" aria-expanded="${!startCollapsed.lib}">
-            <span class="caret">▾</span>
-            <span>Gym Plans</span>
-            <span class="pill muted-pill">${library.length}</span>
-          </button>
-        </div>
-        <div id="startLibBody" ${startCollapsed.lib ? "hidden" : ""}>
-          <div class="list" id="startLibPlansList" style="margin-top:0"></div>
-        </div>
-      </div>` : ""}
 
       <div class="card">
         <div class="list-item start-row">
@@ -117,16 +101,6 @@
       HG.$("startMyBody").hidden = startCollapsed.my;
       HG.$("toggleStartMy").parentElement.style.marginBottom = startCollapsed.my ? "0" : "12px";
     });
-
-    if (HG.$("toggleStartLib")) {
-      HG.$("toggleStartLib").addEventListener("click", () => {
-        startCollapsed.lib = !startCollapsed.lib;
-        HG.$("toggleStartLib").classList.toggle("collapsed", startCollapsed.lib);
-        HG.$("toggleStartLib").setAttribute("aria-expanded", String(!startCollapsed.lib));
-        HG.$("startLibBody").hidden = startCollapsed.lib;
-        HG.$("toggleStartLib").parentElement.style.marginBottom = startCollapsed.lib ? "0" : "12px";
-      });
-    }
 
     HG.$("startCustomBtn").addEventListener("click", async () => {
       await HG.api("api/sessions/start", { method: "POST", body: { title: "Custom Workout" } });
@@ -269,17 +243,10 @@
     };
 
     if (!myPlans.length) {
-      myEl.innerHTML = '<div class="muted small">No personal plans yet. Copy one from Gym Plans or create one in the Plans tab.</div>';
+      myEl.innerHTML = '<div class="muted small">No personal plans yet. Create one or copy a template in Settings.</div>';
     } else {
       for (const p of myPlans) {
         myEl.appendChild(buildStartPlanCard(p));
-      }
-    }
-
-    const libEl = HG.$("startLibPlansList");
-    if (libEl) {
-      for (const p of library) {
-        libEl.appendChild(buildStartPlanCard(p));
       }
     }
   }
