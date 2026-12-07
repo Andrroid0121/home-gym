@@ -7,25 +7,30 @@
     return base.endsWith("/") ? base : base + "/";
   }
 
-  function openSettings() {
-    HG.$("settingsModal").hidden = false;
-    HG.syncBodyScrollLock();
-    selectSettingsTab("account");
-  }
-
-  function closeSettings() {
-    HG.$("settingsModal").hidden = true;
-    HG.syncBodyScrollLock();
+  function showSettingsMenu() {
+    HG.$("settingsMenu").hidden = false;
+    HG.$("settingsBackBtn").hidden = true;
+    HG.$("settingsTitle").textContent = "Settings";
     HG.$("tempSecretBox").hidden = true;
     HG.$("mcpSecretBox").hidden = true;
     HG.$("pwErr").textContent = "";
     HG.$("pwOk").textContent = "";
+    for (const pane of ["account", "mcp", "users", "backups"]) {
+      HG.$(`pane-${pane}`).hidden = true;
+    }
   }
+  HG.showSettingsMenu = showSettingsMenu;
 
-  function selectSettingsTab(name) {
-    document.querySelectorAll("#settingsTabs .tab").forEach((t) => {
-      t.classList.toggle("active", t.dataset.tab === name);
-    });
+  function openSettings() {
+    HG.switchView("settings");
+  }
+  HG.openSettings = openSettings;
+
+  function selectSettingsTab(name, title = null) {
+    HG.$("settingsMenu").hidden = true;
+    HG.$("settingsBackBtn").hidden = false;
+    const titles = { account: "Account", mcp: "AI / MCP", users: "Users", backups: "Backups" };
+    HG.$("settingsTitle").textContent = title || titles[name] || "Settings";
     for (const pane of ["account", "mcp", "users", "backups"]) {
       HG.$(`pane-${pane}`).hidden = pane !== name;
     }
@@ -34,17 +39,21 @@
     if (name === "backups" && HG.user?.admin) loadBackups();
   }
 
-  HG.$("settingsBtn").addEventListener("click", openSettings);
-  HG.$("closeSettingsBtn").addEventListener("click", closeSettings);
-  HG.$("settingsModal").addEventListener("click", (e) => {
-    if (e.target === HG.$("settingsModal")) closeSettings();
-  });
-  document.querySelectorAll("#settingsTabs .tab").forEach((btn) => {
-    btn.addEventListener("click", () => selectSettingsTab(btn.dataset.tab));
+  HG.$("settingsBackBtn").addEventListener("click", showSettingsMenu);
+  document.querySelectorAll("#settingsMenu .settings-menu-row").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const action = btn.dataset.settingsAction;
+      const target = btn.dataset.target;
+      if (action === "view") {
+        HG.switchView(target, { mode: btn.dataset.mode });
+      } else if (action === "pane") {
+        selectSettingsTab(target, btn.dataset.title);
+      }
+    });
   });
 
   // Collapsible sections inside Settings
-  document.querySelectorAll("#settingsModal .settings-toggle").forEach((btn) => {
+  document.querySelectorAll("#view-settings .settings-toggle").forEach((btn) => {
     btn.addEventListener("click", () => {
       const panel = btn.closest(".panel");
       const body = panel?.querySelector(".panel-body");
@@ -103,7 +112,7 @@
 
   HG.$("logoutBtn").addEventListener("click", async () => {
     await HG.api("api/logout", { method: "POST" });
-    closeSettings();
+    HG.activeView = "workout";
     await HG.loadSession();
   });
 

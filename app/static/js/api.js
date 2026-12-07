@@ -91,7 +91,6 @@ window.HG = {
   syncBodyScrollLock() {
     const anyOpen =
       !this.$("appModal").hidden ||
-      !this.$("settingsModal").hidden ||
       Boolean(document.querySelector(".dialog-backdrop"));
     document.body.classList.toggle("modal-open", anyOpen);
   },

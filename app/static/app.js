@@ -84,22 +84,39 @@
     HG.switchView(HG.activeView);
   });
 
-  async function switchView(name) {
+  async function switchView(name, opts = {}) {
     HG.activeView = name;
+    const navTarget = (name === "plans" || name === "gym") ? "settings" : name;
     document.querySelectorAll("#mainNav .nav-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.view === name);
+      b.classList.toggle("active", b.dataset.view === navTarget);
     });
-    for (const v of ["workout", "plans", "stats", "gym"]) {
+
+    for (const v of ["workout", "plans", "stats", "gym", "settings"]) {
       HG.$(`view-${v}`).hidden = v !== name;
     }
+    const subBar = HG.$("subviewBar");
+    if (subBar) {
+      const isSub = name === "plans" || name === "gym";
+      subBar.hidden = !isSub;
+      if (isSub) {
+        const mode = opts.mode || (name === "plans" ? "my" : "equipment");
+        const labels = { my: "My Plans", library: "Gym Plans", equipment: "Equipment", exercises: "Exercises" };
+        HG.$("subviewTitle").textContent = labels[mode] || "";
+      }
+    }
     if (name === "workout") await HG.renderWorkoutView();
-    if (name === "plans") await HG.renderPlansView();
+    if (name === "plans") await HG.renderPlansView(opts.mode);
     if (name === "stats") await HG.renderStatsView();
-    if (name === "gym") await HG.renderGymView();
+    if (name === "gym") await HG.renderGymView(opts.mode);
+    if (name === "settings" && HG.showSettingsMenu) HG.showSettingsMenu();
   }
   HG.switchView = switchView;
 
-  const TAB_ORDER = ["workout", "plans", "gym", "stats"];
+  HG.$("subviewBackBtn")?.addEventListener("click", () => {
+    switchView("settings");
+  });
+
+  const TAB_ORDER = ["workout", "stats", "settings"];
 
   document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
@@ -112,7 +129,7 @@
     let tabTouchY = null;
     mainContainer.addEventListener("touchstart", (ev) => {
       if (ev.touches.length !== 1) return;
-      if (!HG.$("appModal").hidden || !HG.$("settingsModal").hidden) return;
+      if (!HG.$("appModal").hidden) return;
       if (ev.target.closest(".ex-slide-stage, .ex-dots, .chart-wrap, input, select, textarea")) return;
       tabTouchX = ev.touches[0].clientX;
       tabTouchY = ev.touches[0].clientY;

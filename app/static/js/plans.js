@@ -1,68 +1,32 @@
 (() => {
   const HG = window.HG;
-  const collapsed = { my: true, lib: true };
+  let activeMode = "my"; // "my" | "library"
 
-  async function renderPlansView() {
+  async function renderPlansView(mode) {
+    if (mode === "my" || mode === "library") activeMode = mode;
+    const isLibrary = activeMode === "library";
     const root = HG.$("view-plans");
     root.innerHTML = '<div class="muted small">Loading plans...</div>';
     const data = await HG.api("api/plans");
-    const myPlans = data.my_plans || [];
-    const library = data.library || [];
+    const plans = isLibrary ? (data.library || []) : (data.my_plans || []);
 
     root.innerHTML = `
       <div class="card">
-        <div class="card-head" style="margin-bottom:${collapsed.my ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${collapsed.my ? "collapsed" : ""}" id="toggleMyPlans" aria-expanded="${!collapsed.my}">
-            <span class="caret">▾</span>
-            <span>My Plans</span>
-            <span class="pill muted-pill">${myPlans.length}</span>
-          </button>
-          <button type="button" class="btn primary small-btn" id="newMyPlanBtn">+ Add Plan</button>
+        <div class="card-head" style="margin-bottom:12px">
+          <h2>${isLibrary ? "Gym Plans" : "My Plans"}</h2>
+          ${(!isLibrary || HG.user.admin) ? '<button type="button" class="btn primary small-btn" id="newPlanBtn">+ Add Plan</button>' : ""}
         </div>
-        <div id="plansMyBody" ${collapsed.my ? "hidden" : ""}>
-          <div class="list" id="plansMyList" style="margin-top:0"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head" style="margin-bottom:${collapsed.lib ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${collapsed.lib ? "collapsed" : ""}" id="toggleLibPlans" aria-expanded="${!collapsed.lib}">
-            <span class="caret">▾</span>
-            <span>Gym Plans</span>
-            <span class="pill muted-pill">${library.length}</span>
-          </button>
-          ${HG.user.admin ? '<button type="button" class="btn primary small-btn" id="newLibPlanBtn">+ Add Plan</button>' : ""}
-        </div>
-        <div id="plansLibBody" ${collapsed.lib ? "hidden" : ""}>
-          <p class="muted small" style="margin:0 0 10px">Pre-built plans you can copy into your personal plans to run or customize.</p>
-          <div class="list" id="plansLibList" style="margin-top:0"></div>
-        </div>
+        ${isLibrary ? '<p class="muted small" style="margin:0 0 10px">Pre-built plans you can copy into your personal plans to run or customize.</p>' : ""}
+        <div class="list" id="plansActiveList" style="margin-top:0"></div>
       </div>
     `;
 
-    HG.$("toggleMyPlans").addEventListener("click", () => {
-      collapsed.my = !collapsed.my;
-      HG.$("toggleMyPlans").classList.toggle("collapsed", collapsed.my);
-      HG.$("toggleMyPlans").setAttribute("aria-expanded", String(!collapsed.my));
-      HG.$("plansMyBody").hidden = collapsed.my;
-      HG.$("toggleMyPlans").parentElement.style.marginBottom = collapsed.my ? "0" : "12px";
-    });
-
-    HG.$("toggleLibPlans").addEventListener("click", () => {
-      collapsed.lib = !collapsed.lib;
-      HG.$("toggleLibPlans").classList.toggle("collapsed", collapsed.lib);
-      HG.$("toggleLibPlans").setAttribute("aria-expanded", String(!collapsed.lib));
-      HG.$("plansLibBody").hidden = collapsed.lib;
-      HG.$("toggleLibPlans").parentElement.style.marginBottom = collapsed.lib ? "0" : "12px";
-    });
-
-    HG.$("newMyPlanBtn").addEventListener("click", () => openPlanBuilder(null, false));
-    if (HG.user.admin) {
-      HG.$("newLibPlanBtn").addEventListener("click", () => openPlanBuilder(null, true));
+    const addBtn = HG.$("newPlanBtn");
+    if (addBtn) {
+      addBtn.addEventListener("click", () => openPlanBuilder(null, isLibrary));
     }
 
-    renderPlanList(HG.$("plansMyList"), myPlans, false);
-    renderPlanList(HG.$("plansLibList"), library, true);
+    renderPlanList(HG.$("plansActiveList"), plans, isLibrary);
   }
 
   function renderPlanList(container, plans, isLibrary) {

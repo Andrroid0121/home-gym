@@ -12,7 +12,7 @@
 
   let equipSearch = "";
 
-  const sectionCollapsed = { equipment: true, exercises: true };
+  let activeMode = "equipment"; // "equipment" | "exercises"
   const openEqGroups = new Set();
   const openAccItems = new Set();
   const openExGroups = new Set();
@@ -62,9 +62,11 @@
     return [];
   }
 
-  async function renderGymView() {
+  async function renderGymView(mode) {
+    if (mode === "equipment" || mode === "exercises") activeMode = mode;
+    const isEquip = activeMode === "equipment";
     const root = HG.$("view-gym");
-    root.innerHTML = '<div class="muted small">Loading gym...</div>';
+    root.innerHTML = `<div class="muted small">Loading ${isEquip ? "equipment" : "exercises"}...</div>`;
 
     const [eqData, exData] = await Promise.all([
       HG.api("api/equipment"),
@@ -76,6 +78,30 @@
     availEquipment = exData.available_equipment || [];
     allEqItems = eqData.equipment || [];
 
+    if (isEquip) {
+      root.innerHTML = `
+        <div class="card">
+          <div class="card-head" style="margin-bottom:12px">
+            <h2>Equipment</h2>
+            ${HG.user.admin ? '<button type="button" class="btn primary gym-add-btn" id="addEquipBtn">+ Add Equipment</button>' : ""}
+          </div>
+          <div class="filter-bar">
+            <input id="equipSearchInp" type="search" placeholder="Search equipment..." value="${HG.escapeHtml(equipSearch)}">
+          </div>
+          <div class="list" id="gymEquipList" style="margin-top:0"></div>
+        </div>
+      `;
+      if (HG.user.admin) {
+        HG.$("addEquipBtn").addEventListener("click", () => openEquipmentModal(null, eqCategories, "Add Equipment"));
+      }
+      HG.$("equipSearchInp").addEventListener("input", (e) => {
+        equipSearch = e.target.value;
+        renderEquipmentList();
+      });
+      renderEquipmentList();
+      return;
+    }
+
     const filterTypeCats = eqCategories.filter((c) => c !== "plates" && c !== "accessory" && availCategories.includes(c));
     const filterAccessories = availEquipment
       .filter((eq) => eq.category === "accessory")
@@ -83,72 +109,25 @@
 
     root.innerHTML = `
       <div class="card">
-        <div class="card-head" style="margin-bottom:${sectionCollapsed.equipment ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${sectionCollapsed.equipment ? "collapsed" : ""}" id="toggleEquipSection" aria-expanded="${!sectionCollapsed.equipment}">
-            <span class="caret">▾</span>
-            <span>Equipment</span>
-            <span class="pill muted-pill" id="eqTotalCount">${allEqItems.length}</span>
-          </button>
-          ${HG.user.admin ? '<button type="button" class="btn primary gym-add-btn" id="addEquipBtn">+ Add Equipment</button>' : ""}
-        </div>
-        <div id="gymEquipBody" ${sectionCollapsed.equipment ? "hidden" : ""}>
-          <div class="filter-bar">
-            <input id="equipSearchInp" type="search" placeholder="Search equipment..." value="${HG.escapeHtml(equipSearch)}">
-          </div>
-          <div class="list" id="gymEquipList" style="margin-top:0"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head" style="margin-bottom:${sectionCollapsed.exercises ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${sectionCollapsed.exercises ? "collapsed" : ""}" id="toggleExSection" aria-expanded="${!sectionCollapsed.exercises}">
-            <span class="caret">▾</span>
-            <span>Exercises</span>
-            <span class="pill muted-pill" id="exTotalCount">${(exData.exercises || []).length}</span>
-          </button>
+        <div class="card-head" style="margin-bottom:12px">
+          <h2>Exercises</h2>
           ${HG.user.admin ? '<button type="button" class="btn primary gym-add-btn" id="addExBtn">+ Add Exercise</button>' : ""}
         </div>
-        <div id="gymExBody" ${sectionCollapsed.exercises ? "hidden" : ""}>
-          <div class="filter-bar">
-            <input id="exSearchInp" type="search" placeholder="Search exercises..." value="${HG.escapeHtml(searchQ)}">
-            <select id="exEqSel">
-              <option value="">All equipment</option>
-              ${filterTypeCats.map((c) => `<option value="${c}" ${filterEq === c ? "selected" : ""}>${fmtCat(c)}</option>`).join("")}
-              ${filterAccessories.length ? `<optgroup label="Accessories">${filterAccessories.map((eq) => `<option value="${HG.escapeHtml(eq.name)}" ${filterEq === eq.name ? "selected" : ""}>${HG.escapeHtml(eq.name)}</option>`).join("")}</optgroup>` : ""}
-            </select>
-          </div>
-          <div class="list" id="gymExList" style="margin-top:0"></div>
+        <div class="filter-bar">
+          <input id="exSearchInp" type="search" placeholder="Search exercises..." value="${HG.escapeHtml(searchQ)}">
+          <select id="exEqSel">
+            <option value="">All equipment</option>
+            ${filterTypeCats.map((c) => `<option value="${c}" ${filterEq === c ? "selected" : ""}>${fmtCat(c)}</option>`).join("")}
+            ${filterAccessories.length ? `<optgroup label="Accessories">${filterAccessories.map((eq) => `<option value="${HG.escapeHtml(eq.name)}" ${filterEq === eq.name ? "selected" : ""}>${HG.escapeHtml(eq.name)}</option>`).join("")}</optgroup>` : ""}
+          </select>
         </div>
+        <div class="list" id="gymExList" style="margin-top:0"></div>
       </div>
     `;
 
-    const bindOuterToggle = (btnId, bodyId, key) => {
-      const btn = HG.$(btnId);
-      if (!btn) return;
-      btn.addEventListener("click", () => {
-        sectionCollapsed[key] = !sectionCollapsed[key];
-        btn.classList.toggle("collapsed", sectionCollapsed[key]);
-        btn.setAttribute("aria-expanded", String(!sectionCollapsed[key]));
-        HG.$(bodyId).hidden = sectionCollapsed[key];
-        btn.parentElement.style.marginBottom = sectionCollapsed[key] ? "0" : "12px";
-      });
-    };
-
-    bindOuterToggle("toggleEquipSection", "gymEquipBody", "equipment");
-    bindOuterToggle("toggleExSection", "gymExBody", "exercises");
-
     if (HG.user.admin) {
-      HG.$("addEquipBtn").addEventListener("click", () => openEquipmentModal(null, eqCategories, "Add Equipment"));
       HG.$("addExBtn").addEventListener("click", () => openExerciseModal(null));
     }
-
-    HG.$("equipSearchInp").addEventListener("input", (e) => {
-      equipSearch = e.target.value;
-      renderEquipmentList();
-    });
-
-    renderEquipmentList();
-
     HG.$("exSearchInp").addEventListener("input", (e) => { searchQ = e.target.value; loadExerciseList(); });
     HG.$("exEqSel").addEventListener("change", (e) => { filterEq = e.target.value; loadExerciseList(); });
     HG.enhanceSelect(HG.$("exEqSel"));

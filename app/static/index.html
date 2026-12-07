@@ -100,7 +100,6 @@
       <div class="header-right">
         <select id="coachSelect" class="coach-select" hidden aria-label="Coaching user switcher"></select>
         <span class="user-badge" id="userBadge"></span>
-        <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" title="Settings">⚙︎</button>
       </div>
     </div>
     <div class="coach-banner" id="coachBanner" hidden>
@@ -109,59 +108,89 @@
     </div>
     <nav class="main-nav" id="mainNav">
       <button type="button" class="nav-btn active" data-view="workout">Workout</button>
-      <button type="button" class="nav-btn" data-view="plans">Plans</button>
-      <button type="button" class="nav-btn" data-view="gym">Gym</button>
       <button type="button" class="nav-btn" data-view="stats">Stats</button>
+      <button type="button" class="nav-btn" data-view="settings">Settings</button>
     </nav>
   </header>
 
   <main class="container">
+    <div class="subview-bar" id="subviewBar" hidden>
+      <button type="button" class="btn small-btn" id="subviewBackBtn">← Settings</button>
+      <span class="muted small" id="subviewTitle"></span>
+    </div>
     <section id="view-workout" class="main-view"></section>
     <section id="view-plans" class="main-view" hidden></section>
     <section id="view-stats" class="main-view" hidden></section>
     <section id="view-gym" class="main-view" hidden></section>
-  </main>
-</div>
+    <section id="view-settings" class="main-view" hidden>
+      <div class="subview-bar" id="settingsHeaderBar">
+        <button type="button" class="btn small-btn" id="settingsBackBtn" hidden>← Settings</button>
+        <h2 id="settingsTitle" style="margin:0;font-size:1.1rem">Settings</h2>
+      </div>
 
-<!-- Rest Timer Floating Bar -->
-<div class="rest-bar" id="restBar" hidden>
-  <div class="rest-info">
-    <span class="muted small">Rest Timer</span>
-    <strong id="restClock">01:30</strong>
-  </div>
-  <div class="rest-actions">
-    <button type="button" class="btn small-btn" id="restAdd15">+15s</button>
-    <button type="button" class="btn small-btn" id="restSkip">Skip</button>
-  </div>
-</div>
+      <div id="settingsMenu" class="settings-menu">
+        <div class="settings-group-label">Training Setup</div>
+        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="plans" data-mode="my">
+          <div class="info">
+            <strong>My Plans</strong>
+            <span class="muted small">Create, edit &amp; set your Active Plan</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
+        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="plans" data-mode="library">
+          <div class="info">
+            <strong>Gym Plans</strong>
+            <span class="muted small">Pre-built templates to copy &amp; customize</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
+        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="gym" data-mode="equipment">
+          <div class="info">
+            <strong>Equipment</strong>
+            <span class="muted small">Barbells, plates, dumbbells &amp; gym gear</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
+        <button type="button" class="settings-menu-row" data-settings-action="view" data-target="gym" data-mode="exercises">
+          <div class="info">
+            <strong>Exercises</strong>
+            <span class="muted small">Browse &amp; manage the exercise library</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
 
-<!-- Generic Dynamic Modal (Plan Builder, Equipment Editor, Exercise Editor, Session Summary, Picker) -->
-<div class="modal-backdrop" id="appModal" hidden>
-  <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head">
-      <h2 id="appModalTitle">Modal</h2>
-      <button type="button" class="icon-btn" id="closeAppModalBtn" aria-label="Close">✕</button>
-    </div>
-    <div class="modal-body" id="appModalBody"></div>
-  </div>
-</div>
+        <div class="settings-group-label" style="margin-top:8px">App &amp; Account</div>
+        <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="account" data-title="Account">
+          <div class="info">
+            <strong>Account</strong>
+            <span class="muted small">Password, CSV export &amp; sign out</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
+        <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="mcp" data-title="AI / MCP">
+          <div class="info">
+            <strong>AI / MCP</strong>
+            <span class="muted small">Connect Claude or other AI assistants</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
+        <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="users" data-title="Users" hidden>
+          <div class="info">
+            <strong>Users</strong>
+            <span class="muted small">Invites, accounts &amp; trainer assignments</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
+        <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="backups" data-title="Backups" hidden>
+          <div class="info">
+            <strong>Backups</strong>
+            <span class="muted small">Automatic &amp; manual database backups</span>
+          </div>
+          <span class="settings-chevron">›</span>
+        </button>
+      </div>
 
-<!-- Settings Modal -->
-<div class="modal-backdrop" id="settingsModal" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-    <div class="modal-head">
-      <h2 id="settingsTitle">Settings</h2>
-      <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close">✕</button>
-    </div>
-    <nav class="tabs" id="settingsTabs">
-      <button type="button" class="tab active" data-tab="account">Account</button>
-      <button type="button" class="tab" data-tab="mcp">AI / MCP</button>
-      <button type="button" class="tab admin-only" data-tab="users" hidden>Users</button>
-      <button type="button" class="tab admin-only" data-tab="backups" hidden>Backups</button>
-    </nav>
-
-    <div class="modal-body">
-      <section class="tab-pane" id="pane-account">
+      <section class="tab-pane" id="pane-account" hidden>
         <div class="panel">
           <div class="panel-head">
             <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
@@ -311,7 +340,30 @@
           </div>
         </div>
       </section>
+    </section>
+  </main>
+</div>
+
+<!-- Rest Timer Floating Bar -->
+<div class="rest-bar" id="restBar" hidden>
+  <div class="rest-info">
+    <span class="muted small">Rest Timer</span>
+    <strong id="restClock">01:30</strong>
+  </div>
+  <div class="rest-actions">
+    <button type="button" class="btn small-btn" id="restAdd15">+15s</button>
+    <button type="button" class="btn small-btn" id="restSkip">Skip</button>
+  </div>
+</div>
+
+<!-- Generic Dynamic Modal (Plan Builder, Equipment Editor, Exercise Editor, Session Summary, Picker) -->
+<div class="modal-backdrop" id="appModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h2 id="appModalTitle">Modal</h2>
+      <button type="button" class="icon-btn" id="closeAppModalBtn" aria-label="Close">✕</button>
     </div>
+    <div class="modal-body" id="appModalBody"></div>
   </div>
 </div>
 
