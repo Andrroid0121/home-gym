@@ -3,6 +3,7 @@
   let activeSession = null;
   let activeExIndex = 0;
   let workoutSubView = "overview"; // "overview" | "exercise"
+  let hrEnabled = false;
   let elapsedTimer = null;
   let restRemaining = 0;
   let restEndMs = 0;
@@ -240,7 +241,11 @@
     activeSession = data.active;
     if (activeSession) activeSession._syncedAtMs = Date.now();
     if (activeSession) {
-      await HG.ensureEquipment();
+      const [, hrProf] = await Promise.all([
+        HG.ensureEquipment(),
+        HG.ensureHrProfile ? HG.ensureHrProfile() : Promise.resolve({ hr_enabled: false }),
+      ]);
+      hrEnabled = Boolean(hrProf && hrProf.hr_enabled);
       if (activeSession.id !== prevId) {
         activeExIndex = firstIncompleteIndex(activeSession);
         workoutSubView = "overview";
@@ -254,6 +259,7 @@
     } else {
       activeExIndex = 0;
       workoutSubView = "overview";
+      if (HG.hrm) await HG.hrm.unbindSession(true);
       await HG.renderStartView(root);
     }
   }
@@ -269,6 +275,48 @@
     return { done, total };
   }
 
+  function syncLiveHrBadges() {
+    if (!HG.hrm) return;
+    const st = HG.hrm.getState();
+    const ovBtn = HG.$("ovHrmBtn");
+    if (ovBtn) {
+      if (st.status === "connected") {
+        ovBtn.className = "hr-pill connected";
+        ovBtn.style.setProperty("--hr-color", st.zoneColor);
+        ovBtn.innerHTML = st.bpm != null
+          ? `<span class="hr-heart" aria-hidden="true">♥</span> <strong>${st.bpm}</strong>${st.zone ? `<span class="hr-z-tag">Z${st.zone}</span>` : ""}`
+          : `<span class="hr-heart" aria-hidden="true">♥</span> ${st.contactLost ? "No contact" : "--"}`;
+        ovBtn.title = `${st.deviceName || "HRM"} — tap to disconnect`;
+      } else if (st.status === "connecting" || st.status === "reconnecting") {
+        ovBtn.className = "hr-pill reconnecting";
+        ovBtn.style.removeProperty("--hr-color");
+        ovBtn.innerHTML = `<span class="hr-heart" aria-hidden="true">♥</span> ${st.status === "connecting" ? "Connecting..." : "Reconnecting..."}`;
+        ovBtn.title = "Tap to cancel";
+      } else {
+        ovBtn.className = "hr-pill";
+        ovBtn.style.removeProperty("--hr-color");
+        ovBtn.innerHTML = `<span class="hr-heart" aria-hidden="true">♥</span> Connect HRM`;
+        ovBtn.title = "Connect Bluetooth heart rate monitor";
+      }
+    }
+    const focusEl = HG.$("focusHrBadge");
+    if (focusEl) {
+      if (st.status === "connected" || st.status === "reconnecting") {
+        focusEl.hidden = false;
+        focusEl.style.setProperty("--hr-color", st.status === "connected" ? st.zoneColor : "#f59e0b");
+        focusEl.innerHTML = st.status === "connected"
+          ? `<span class="hr-heart" aria-hidden="true">♥</span> <strong>${st.bpm != null ? st.bpm : "--"}</strong>`
+          : `<span class="hr-heart" aria-hidden="true">♥</span> …`;
+      } else {
+        focusEl.hidden = true;
+      }
+    }
+  }
+
+  if (HG.hrm) {
+    HG.hrm.subscribe(syncLiveHrBadges);
+  }
+
   function renderActiveSession(root) {
     stopElapsedClock();
     stopHoldTimer();
@@ -277,6 +325,15 @@
     const baseElapsed = Number(s.elapsed_sec || 0);
     const syncedAtMs = s._syncedAtMs;
     const isPaused = Boolean(s.is_paused);
+
+    const getElapsed = () => {
+      const extra = isPaused ? 0 : Math.max(0, Math.floor((Date.now() - syncedAtMs) / 1000));
+      return baseElapsed + extra;
+    };
+
+    if (HG.hrm && hrEnabled) {
+      HG.hrm.bindSession(s.id, getElapsed, () => Boolean(activeSession?.is_paused));
+    }
 
     if (!s.exercises.length) {
       workoutSubView = "overview";
@@ -290,11 +347,12 @@
       renderOverviewView(root, s, isPaused);
     }
 
+    syncLiveHrBadges();
+
     const tick = () => {
       const el = HG.$("liveElapsed");
       if (!el) return stopElapsedClock();
-      const extra = isPaused ? 0 : Math.max(0, Math.floor((Date.now() - syncedAtMs) / 1000));
-      el.textContent = HG.fmtDuration(baseElapsed + extra);
+      el.textContent = HG.fmtDuration(getElapsed());
     };
     tick();
     if (!isPaused) {
@@ -307,6 +365,7 @@
     const hasLiveVol = Number(s.total_volume_lb || 0) > 0;
     const pct = liveSetCounts.total > 0 ? Math.min(100, Math.round((liveSetCounts.done / liveSetCounts.total) * 100)) : 0;
 
+    const showHrm = hrEnabled && HG.hrm && HG.hrm.isSupported();
     root.innerHTML = `
       <div class="session-banner${isPaused ? " paused" : ""}">
         <div class="session-banner-top">
@@ -314,7 +373,10 @@
             ${isPaused ? '<span class="pill amber">PAUSED</span>' : '<span class="pill">LIVE</span>'}
             <strong>${HG.escapeHtml(s.title)}</strong>
           </div>
-          <strong class="session-clock" id="liveElapsed">00:00</strong>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+            ${showHrm ? '<button type="button" class="hr-pill" id="ovHrmBtn"><span class="hr-heart" aria-hidden="true">♥</span> Connect HRM</button>' : ""}
+            <strong class="session-clock" id="liveElapsed">00:00</strong>
+          </div>
         </div>
         <div class="session-stats">
           <span>Sets: <strong id="liveSets">${liveSetCounts.done} / ${liveSetCounts.total}</strong></span>
@@ -333,9 +395,24 @@
       <div id="sessionOverviewList" class="ov-list"></div>
     `;
 
+    const ovHrmBtn = HG.$("ovHrmBtn");
+    if (ovHrmBtn && HG.hrm) {
+      ovHrmBtn.addEventListener("click", async () => {
+        const st = HG.hrm.getState();
+        if (st.status === "connected" || st.status === "reconnecting") {
+          if (await HG.confirmDialog(`Disconnect ${st.deviceName || "heart rate monitor"}?`, { title: "Disconnect HRM", confirmLabel: "Disconnect" })) {
+            await HG.hrm.disconnect();
+          }
+        } else if (st.status === "disconnected") {
+          await HG.hrm.connect();
+        }
+      });
+    }
+
     HG.$("addSessionExBtn").addEventListener("click", openAddExerciseModal);
     HG.$("pauseSessionBtn").addEventListener("click", async () => {
       await flushSetSaves();
+      if (HG.hrm) await HG.hrm.flush();
       const action = s.is_paused ? "resume" : "pause";
       activeSession = await HG.api(`api/sessions/${s.id}/${action}`, { method: "POST" });
       activeSession._syncedAtMs = Date.now();
@@ -346,6 +423,7 @@
     HG.$("endSessionBtn").addEventListener("click", () => handleEndSession());
     HG.$("cancelSessionBtn").addEventListener("click", async () => {
       if (!(await HG.confirmDialog("Discard this in-progress workout session? All logged sets in this session will be lost.", { title: "Discard Session", confirmLabel: "Discard", danger: true }))) return;
+      if (HG.hrm) await HG.hrm.unbindSession(true);
       await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
       stopElapsedClock();
       stopRestTimer();
@@ -432,6 +510,7 @@
         <div class="focus-clock-wrap">
           <span class="focus-dot${isPaused ? " paused" : ""}" aria-hidden="true"></span>
           <strong class="focus-clock" id="liveElapsed">00:00</strong>
+          ${hrEnabled ? '<span class="focus-hr-pill" id="focusHrBadge" hidden></span>' : ""}
           ${isPaused ? '<span class="pill amber" style="padding:1px 6px;font-size:0.68rem">PAUSED</span>' : ""}
         </div>
         <div class="focus-nav">
@@ -1339,10 +1418,12 @@
       : await HG.promptDialog("Workout notes (optional)", { title: "End Session", defaultValue: s.notes || "", placeholder: "How did the session feel?", confirmLabel: "Finish Session", multiline: true, maxLength: 500 });
     if (notes === null) return;
     await flushSetSaves();
+    if (HG.hrm) await HG.hrm.flush();
     const res = await HG.api(`api/sessions/${s.id}/end`, {
       method: "POST",
       body: { notes },
     });
+    if (HG.hrm) await HG.hrm.unbindSession(true);
     stopElapsedClock();
     stopRestTimer();
     const fin = res.session;
@@ -1390,6 +1471,7 @@
         ${secondKpi}
       </div>
       ${fin.notes ? `<p class="small">${HG.escapeHtml(fin.notes)}</p>` : ""}
+      ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(fin) : ""}
       ${prHtml}
       ${exHtml}
       <div class="ok" id="savePlanOk" style="margin-bottom:8px"></div>

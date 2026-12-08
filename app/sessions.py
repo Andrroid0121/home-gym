@@ -5,6 +5,13 @@ from datetime import datetime
 from flask import jsonify, request
 
 from app.database import get_adb, get_gdb
+from app.hr import (
+    MAX_BPM,
+    MIN_BPM,
+    downsample_hr_samples,
+    get_user_hr_profile,
+    summarize_session_hr,
+)
 from app.plans import create_plan_record
 from app.stats import (
     compute_personal_records,
@@ -117,7 +124,7 @@ def _user_names_map(adb):
     return {r["id"]: r["display_name"] for r in rows}
 
 
-def hydrate_session(gdb, adb, sess_row, *, include_last=False):
+def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_samples=False):
     names = _user_names_map(adb)
     se_rows = gdb.execute(
         "SELECT se.*, e.name AS exercise_name, e.equipment_category, e.required_equipment_json, "
@@ -285,7 +292,12 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
         except ValueError:
             elapsed_sec = 0
 
-    return {
+    try:
+        hr_zones = json.loads(sess_row["hr_zones_json"] or "{}") if "hr_zones_json" in sess_row.keys() else {}
+    except (TypeError, ValueError):
+        hr_zones = {}
+
+    result = {
         "id": sess_row["id"],
         "user_id": sess_row["user_id"],
         "user_name": names.get(sess_row["user_id"], f"User {sess_row['user_id']}"),
@@ -301,9 +313,21 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
         "elapsed_sec": elapsed_sec,
         "duration_sec": sess_row["duration_sec"],
         "total_volume_lb": round(running_volume, 1) if sess_row["ended_at"] is None else sess_row["total_volume_lb"],
+        "avg_hr": sess_row["avg_hr"] if "avg_hr" in sess_row.keys() else None,
+        "max_hr": sess_row["max_hr"] if "max_hr" in sess_row.keys() else None,
+        "est_calories": sess_row["est_calories"] if "est_calories" in sess_row.keys() else None,
+        "hr_zones": hr_zones,
         "notes": sess_row["notes"],
         "exercises": exercises,
     }
+    if include_hr_samples:
+        hr_rows = gdb.execute(
+            "SELECT elapsed_sec, bpm FROM session_hr_samples WHERE session_id = ? ORDER BY elapsed_sec ASC, id ASC",
+            (sess_row["id"],),
+        ).fetchall()
+        result["hr_samples"] = downsample_hr_samples(hr_rows)
+        result["hr_zones_def"] = get_user_hr_profile(gdb, sess_row["user_id"])["zones"]
+    return result
 
 
 def _seed_initial_sets(gdb, se_id, count, laterality, last_perf, *, bar_weight_lb=None):
@@ -463,13 +487,33 @@ def finalize_session(gdb, adb, sess_row, notes=None):
 
     total_volume = round(total_volume, 1)
     final_notes = _clean_text(notes, 500) if notes is not None else sess_row["notes"]
+
+    hr_rows = gdb.execute(
+        "SELECT elapsed_sec, bpm FROM session_hr_samples WHERE session_id = ? ORDER BY elapsed_sec ASC, id ASC",
+        (sess_row["id"],),
+    ).fetchall()
+    hr_profile = get_user_hr_profile(gdb, sess_row["user_id"])
+    hr_summary = summarize_session_hr(hr_rows, duration_sec, hr_profile)
+
     gdb.execute(
-        "UPDATE workout_sessions SET ended_at=?, paused_at=NULL, paused_sec=?, duration_sec=?, total_volume_lb=?, notes=? WHERE id=?",
-        (now, paused_total, duration_sec, total_volume, final_notes, sess_row["id"]),
+        "UPDATE workout_sessions SET ended_at=?, paused_at=NULL, paused_sec=?, duration_sec=?, "
+        "total_volume_lb=?, avg_hr=?, max_hr=?, est_calories=?, hr_zones_json=?, notes=? WHERE id=?",
+        (
+            now,
+            paused_total,
+            duration_sec,
+            total_volume,
+            hr_summary["avg_hr"],
+            hr_summary["max_hr"],
+            hr_summary["est_calories"],
+            json.dumps(hr_summary["hr_zones"]),
+            final_notes,
+            sess_row["id"],
+        ),
     )
     gdb.commit()
     updated = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sess_row["id"],)).fetchone()
-    return hydrate_session(gdb, adb, updated), new_prs
+    return hydrate_session(gdb, adb, updated, include_hr_samples=True), new_prs
 
 
 def log_completed_session(gdb, adb, *, user_id, logged_by_user_id, title, duration_min=45, exercises=(), notes=""):
@@ -1050,6 +1094,42 @@ def register_session_routes(app):
         updated = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
         return jsonify(hydrate_session(gdb, adb, updated, include_last=True))
 
+    @app.post("/api/sessions/<int:sid>/hr-samples")
+    def ingest_hr_samples(sid):
+        adb = get_adb()
+        target_id, _actor_id, err = resolve_target_user(adb)
+        if err:
+            return err
+        gdb = get_gdb()
+        sess, serr = _check_session_owner(gdb, sid, target_id)
+        if serr:
+            return serr
+        if sess["ended_at"] is not None:
+            return jsonify(error="Session has already ended."), 400
+        body = request.get_json(silent=True) or {}
+        raw_samples = body.get("samples")
+        if not isinstance(raw_samples, list):
+            return jsonify(error="samples must be a list."), 400
+        now = now_iso()
+        rows_to_insert = []
+        for item in raw_samples[:500]:
+            if not isinstance(item, dict):
+                continue
+            try:
+                t = max(0, int(item.get("elapsed_sec", 0)))
+                bpm = int(round(float(item.get("bpm", 0))))
+            except (TypeError, ValueError):
+                continue
+            if MIN_BPM <= bpm <= MAX_BPM:
+                rows_to_insert.append((sid, t, bpm, now))
+        if rows_to_insert:
+            gdb.executemany(
+                "INSERT INTO session_hr_samples (session_id, elapsed_sec, bpm, recorded_at) VALUES (?, ?, ?, ?)",
+                rows_to_insert,
+            )
+            gdb.commit()
+        return jsonify(inserted=len(rows_to_insert))
+
     @app.post("/api/sessions/<int:sid>/end")
     def end_session(sid):
         adb = get_adb()
@@ -1099,6 +1179,9 @@ def register_session_routes(app):
                 "ended_at": r["ended_at"],
                 "duration_sec": r["duration_sec"],
                 "total_volume_lb": r["total_volume_lb"],
+                "avg_hr": r["avg_hr"] if "avg_hr" in r.keys() else None,
+                "max_hr": r["max_hr"] if "max_hr" in r.keys() else None,
+                "est_calories": r["est_calories"] if "est_calories" in r.keys() else None,
                 "exercise_count": ex_count,
                 "set_count": set_count,
                 "logged_by_user_id": r["logged_by_user_id"],
@@ -1117,7 +1200,7 @@ def register_session_routes(app):
         sess, serr = _check_session_owner(gdb, sid, target_id)
         if serr:
             return serr
-        return jsonify(hydrate_session(gdb, adb, sess))
+        return jsonify(hydrate_session(gdb, adb, sess, include_hr_samples=True))
 
     @app.patch("/api/sessions/<int:sid>")
     def update_session_meta(sid):

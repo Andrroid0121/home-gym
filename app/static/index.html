@@ -161,6 +161,13 @@
               </div>
               <span class="settings-chevron">›</span>
             </button>
+            <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="hr" data-title="Heart Rate">
+              <div class="info">
+                <strong>Heart Rate Monitor</strong>
+                <span class="muted small">Bluetooth HRM opt-in, zones &amp; calorie profile</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
           </div>
         </div>
 
@@ -198,6 +205,88 @@
           </div>
         </div>
       </div>
+
+      <section class="tab-pane" id="pane-hr" hidden>
+        <div class="panel">
+          <div class="panel-body">
+            <label class="hr-toggle-row">
+              <div class="info">
+                <strong>Enable Heart Rate Monitor</strong>
+                <span class="muted small">Show Bluetooth HRM controls during workouts</span>
+              </div>
+              <input id="hrEnabledToggle" type="checkbox">
+            </label>
+          </div>
+        </div>
+
+        <div id="hrConfigWrap" hidden>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>HR Profile</h3>
+            </div>
+            <div class="panel-body">
+              <form id="hrProfileForm" autocomplete="off">
+                <div class="grid-2">
+                  <label class="field">
+                    <span>Max HR (bpm)</span>
+                    <input id="hrMaxInp" type="number" min="100" max="230" placeholder="Auto (220 - age)">
+                  </label>
+                  <label class="field">
+                    <span>Resting HR (optional)</span>
+                    <input id="hrRestInp" type="number" min="30" max="120" placeholder="e.g. 58">
+                  </label>
+                </div>
+                <div class="grid-3">
+                  <label class="field">
+                    <span>Age</span>
+                    <input id="hrAgeInp" type="number" min="10" max="110" placeholder="e.g. 34">
+                  </label>
+                  <label class="field">
+                    <span>Weight (lb)</span>
+                    <input id="hrWeightInp" type="number" step="0.5" min="50" max="600" placeholder="e.g. 180">
+                  </label>
+                  <label class="field">
+                    <span>Sex</span>
+                    <select id="hrSexInp">
+                      <option value="">Unspecified</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                    </select>
+                  </label>
+                </div>
+                <button class="btn primary" type="submit">Save HR Profile</button>
+                <div class="err" id="hrErr"></div>
+                <div class="ok" id="hrOk"></div>
+              </form>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Heart Rate Zones</h3>
+              <span class="muted small" id="hrZoneMethodTag"></span>
+            </div>
+            <div class="panel-body">
+              <div id="hrZonePreview" class="hr-zone-preview"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Test Strap Connection</h3>
+            </div>
+            <div class="panel-body">
+              <div id="hrBleUnsupported" class="muted small" hidden>
+                Web Bluetooth requires Chrome or Edge on Android/Desktop over HTTPS.
+              </div>
+              <div id="hrBleControls" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn" id="hrTestConnBtn">♥ Connect HRM</button>
+                <span class="small" id="hrTestStatus"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section class="tab-pane" id="pane-account" hidden>
         <div class="panel">
@@ -407,6 +496,7 @@
 
 <script src="static/js/api.js"></script>
 <script src="static/js/plates.js"></script>
+<script src="static/js/hrm.js"></script>
 <script src="static/js/share.js"></script>
 <script src="static/js/workout_start.js"></script>
 <script src="static/js/workout.js"></script>

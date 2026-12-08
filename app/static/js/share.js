@@ -323,8 +323,14 @@
             { label: "EXERCISES", val: `${(session.exercises || []).length}` },
             { label: "SETS", val: `${totalSets}` },
           ];
-      const gap = 12;
-      const kpiW = (INNER - gap * 2) / 3;
+      if (session.avg_hr) {
+        kpis.push({ label: "AVG HR", val: `${session.avg_hr} bpm` });
+        if (session.est_calories) {
+          kpis.push({ label: "CALORIES", val: `${session.est_calories} kcal` });
+        }
+      }
+      const gap = 10;
+      const kpiW = (INNER - gap * (kpis.length - 1)) / kpis.length;
       kpis.forEach((k, idx) => {
         const kx = PAD + idx * (kpiW + gap);
         roundRect(ctx, kx, y, kpiW, 74, 10);

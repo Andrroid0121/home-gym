@@ -14,7 +14,7 @@
     HG.$("mcpSecretBox").hidden = true;
     HG.$("pwErr").textContent = "";
     HG.$("pwOk").textContent = "";
-    for (const pane of ["account", "mcp", "users", "backups"]) {
+    for (const pane of ["hr", "account", "mcp", "users", "backups"]) {
       HG.$(`pane-${pane}`).hidden = true;
     }
   }
@@ -28,11 +28,12 @@
   function selectSettingsTab(name, title = null) {
     HG.$("settingsMenu").hidden = true;
     HG.$("settingsHeaderBar").hidden = false;
-    const titles = { account: "Account", mcp: "AI / MCP", users: "Users", backups: "Backups" };
+    const titles = { hr: "Heart Rate", account: "Account", mcp: "AI / MCP", users: "Users", backups: "Backups" };
     HG.$("settingsTitle").textContent = title || titles[name] || "";
-    for (const pane of ["account", "mcp", "users", "backups"]) {
+    for (const pane of ["hr", "account", "mcp", "users", "backups"]) {
       HG.$(`pane-${pane}`).hidden = pane !== name;
     }
+    if (name === "hr") loadHrSettings();
     if (name === "mcp") loadMcpInfo();
     if (name === "users" && HG.user?.admin) loadUsersAndInvites();
     if (name === "backups" && HG.user?.admin) loadBackups();
@@ -415,6 +416,134 @@
       await loadBackups();
     } catch (err) {
       HG.$("backupErr").textContent = err.message;
+    }
+  });
+
+  // Heart Rate Monitor settings pane
+  function renderHrZonesPreview(profile) {
+    const el = HG.$("hrZonePreview");
+    const tag = HG.$("hrZoneMethodTag");
+    if (!el) return;
+    if (tag) {
+      tag.textContent = profile.zone_method === "hrr"
+        ? `Karvonen HRR (Max ${profile.effective_hr_max})`
+        : `% Max HR (${profile.effective_hr_max} bpm)`;
+    }
+    const zones = profile.zones || [];
+    el.innerHTML = zones
+      .map(
+        (z) => `<div class="hr-zone-preview-row">
+          <span style="color:${z.color};font-weight:700">Z${z.zone} ${HG.escapeHtml(z.name)}</span>
+          <span class="muted small" style="font-variant-numeric:tabular-nums">${z.min_bpm}–${z.max_bpm} bpm</span>
+        </div>`
+      )
+      .join("");
+  }
+
+  function syncHrTestUi() {
+    const btn = HG.$("hrTestConnBtn");
+    const statusEl = HG.$("hrTestStatus");
+    const unsupported = HG.$("hrBleUnsupported");
+    const controls = HG.$("hrBleControls");
+    if (!btn || !statusEl) return;
+    if (!HG.hrm || !HG.hrm.isSupported()) {
+      if (unsupported) unsupported.hidden = false;
+      if (controls) controls.hidden = true;
+      return;
+    }
+    if (unsupported) unsupported.hidden = true;
+    if (controls) controls.hidden = false;
+    const st = HG.hrm.getState();
+    if (st.status === "connected") {
+      btn.textContent = "Disconnect";
+      btn.disabled = false;
+      statusEl.innerHTML = st.bpm != null
+        ? `<strong style="color:${st.zoneColor}">♥ ${st.bpm} bpm</strong>${st.zone ? ` · Z${st.zone}` : ""} <span class="muted">(${HG.escapeHtml(st.deviceName)})</span>`
+        : `<span class="muted">Connected to ${HG.escapeHtml(st.deviceName)} · waiting for pulse...</span>`;
+    } else if (st.status === "connecting" || st.status === "reconnecting") {
+      btn.textContent = st.status === "connecting" ? "Connecting..." : "Cancel";
+      btn.disabled = st.status === "connecting";
+      statusEl.innerHTML = `<span class="muted">${st.status === "connecting" ? "Select your Garmin HRM..." : "Reconnecting..."}</span>`;
+    } else {
+      btn.textContent = "♥ Connect HRM";
+      btn.disabled = false;
+      statusEl.innerHTML = st.error ? `<span class="err">${HG.escapeHtml(st.error)}</span>` : '<span class="muted">Not connected</span>';
+    }
+  }
+
+  if (HG.hrm) {
+    HG.hrm.subscribe(syncHrTestUi);
+  }
+
+  async function loadHrSettings() {
+    HG.$("hrErr").textContent = "";
+    HG.$("hrOk").textContent = "";
+    const profile = await HG.ensureHrProfile(true);
+    HG.$("hrEnabledToggle").checked = Boolean(profile.hr_enabled);
+    HG.$("hrConfigWrap").hidden = !profile.hr_enabled;
+    HG.$("hrMaxInp").value = profile.hr_max ?? "";
+    HG.$("hrRestInp").value = profile.hr_resting ?? "";
+    HG.$("hrAgeInp").value = profile.age ?? "";
+    HG.$("hrWeightInp").value = profile.body_weight_lb ?? "";
+    HG.$("hrSexInp").value = profile.sex || "";
+    renderHrZonesPreview(profile);
+    syncHrTestUi();
+  }
+
+  HG.$("hrEnabledToggle").addEventListener("change", async (e) => {
+    const enabled = Boolean(e.target.checked);
+    HG.$("hrConfigWrap").hidden = !enabled;
+    HG.$("hrErr").textContent = "";
+    HG.$("hrOk").textContent = "";
+    try {
+      const updated = await HG.api("api/hr/profile", {
+        method: "PUT",
+        body: { hr_enabled: enabled },
+      });
+      HG.clearHrProfileCache();
+      await HG.ensureHrProfile(true);
+      renderHrZonesPreview(updated);
+      if (!enabled && HG.hrm && HG.hrm.getState().status !== "disconnected") {
+        await HG.hrm.disconnect();
+      }
+      syncHrTestUi();
+    } catch (err) {
+      HG.$("hrErr").textContent = err.message;
+    }
+  });
+
+  HG.$("hrProfileForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    HG.$("hrErr").textContent = "";
+    HG.$("hrOk").textContent = "";
+    try {
+      const updated = await HG.api("api/hr/profile", {
+        method: "PUT",
+        body: {
+          hr_enabled: HG.$("hrEnabledToggle").checked,
+          hr_max: HG.$("hrMaxInp").value === "" ? null : Number(HG.$("hrMaxInp").value),
+          hr_resting: HG.$("hrRestInp").value === "" ? null : Number(HG.$("hrRestInp").value),
+          age: HG.$("hrAgeInp").value === "" ? null : Number(HG.$("hrAgeInp").value),
+          body_weight_lb: HG.$("hrWeightInp").value === "" ? null : Number(HG.$("hrWeightInp").value),
+          sex: HG.$("hrSexInp").value,
+        },
+      });
+      HG.clearHrProfileCache();
+      await HG.ensureHrProfile(true);
+      renderHrZonesPreview(updated);
+      HG.$("hrOk").textContent = "Heart rate profile saved.";
+    } catch (err) {
+      HG.$("hrErr").textContent = err.message;
+    }
+  });
+
+  HG.$("hrTestConnBtn").addEventListener("click", async () => {
+    if (!HG.hrm) return;
+    const st = HG.hrm.getState();
+    if (st.status === "connected" || st.status === "reconnecting") {
+      await HG.hrm.disconnect();
+    } else {
+      await HG.hrm.connect();
     }
   });
 })();

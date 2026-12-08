@@ -97,6 +97,10 @@ CREATE TABLE IF NOT EXISTS workout_sessions (
     paused_sec INTEGER NOT NULL DEFAULT 0,
     duration_sec INTEGER NOT NULL DEFAULT 0,
     total_volume_lb REAL NOT NULL DEFAULT 0,
+    avg_hr INTEGER,
+    max_hr INTEGER,
+    est_calories INTEGER,
+    hr_zones_json TEXT NOT NULL DEFAULT '{}',
     notes TEXT NOT NULL DEFAULT ''
 );
 
@@ -139,7 +143,22 @@ CREATE TABLE IF NOT EXISTS session_sets (
 CREATE TABLE IF NOT EXISTS user_preferences (
     user_id INTEGER PRIMARY KEY,
     active_plan_id INTEGER,
+    hr_enabled INTEGER NOT NULL DEFAULT 0,
+    hr_max INTEGER,
+    hr_resting INTEGER,
+    age INTEGER,
+    body_weight_lb REAL,
+    sex TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (active_plan_id) REFERENCES workout_plans(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS session_hr_samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    elapsed_sec INTEGER NOT NULL,
+    bpm INTEGER NOT NULL,
+    recorded_at TEXT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS user_tracked_exercises (
@@ -155,6 +174,7 @@ CREATE TABLE IF NOT EXISTS user_tracked_exercises (
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON workout_sessions(user_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_session_ex_session ON session_exercises(session_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_session_sets_ex ON session_sets(session_exercise_id, set_number);
+CREATE INDEX IF NOT EXISTS idx_hr_samples_session ON session_hr_samples(session_id, elapsed_sec);
 """
 
 
@@ -592,6 +612,49 @@ def _step_18_loading_pin_to_other(conn):
             )
 
 
+def _step_19_heart_rate(conn):
+    """Add heart rate monitoring samples table, session HR summary columns, and user HR profile preferences."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS session_hr_samples (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL,
+            elapsed_sec INTEGER NOT NULL,
+            bpm INTEGER NOT NULL,
+            recorded_at TEXT NOT NULL,
+            FOREIGN KEY (session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_hr_samples_session ON session_hr_samples(session_id, elapsed_sec)"
+    )
+
+    sess_cols = {r[1] for r in conn.execute("PRAGMA table_info(workout_sessions)").fetchall()}
+    if "avg_hr" not in sess_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN avg_hr INTEGER")
+    if "max_hr" not in sess_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN max_hr INTEGER")
+    if "est_calories" not in sess_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN est_calories INTEGER")
+    if "hr_zones_json" not in sess_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN hr_zones_json TEXT NOT NULL DEFAULT '{}'")
+
+    pref_cols = {r[1] for r in conn.execute("PRAGMA table_info(user_preferences)").fetchall()}
+    if "hr_enabled" not in pref_cols:
+        conn.execute("ALTER TABLE user_preferences ADD COLUMN hr_enabled INTEGER NOT NULL DEFAULT 0")
+    if "hr_max" not in pref_cols:
+        conn.execute("ALTER TABLE user_preferences ADD COLUMN hr_max INTEGER")
+    if "hr_resting" not in pref_cols:
+        conn.execute("ALTER TABLE user_preferences ADD COLUMN hr_resting INTEGER")
+    if "age" not in pref_cols:
+        conn.execute("ALTER TABLE user_preferences ADD COLUMN age INTEGER")
+    if "body_weight_lb" not in pref_cols:
+        conn.execute("ALTER TABLE user_preferences ADD COLUMN body_weight_lb REAL")
+    if "sex" not in pref_cols:
+        conn.execute("ALTER TABLE user_preferences ADD COLUMN sex TEXT NOT NULL DEFAULT ''")
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -611,6 +674,7 @@ GYM_STEPS = (
     _step_16_pulley_to_attachments,
     _step_17_equipment_overhaul,
     _step_18_loading_pin_to_other,
+    _step_19_heart_rate,
 )
 
 # Curated stock exercise library:

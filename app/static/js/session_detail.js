@@ -21,6 +21,8 @@
         `${totalSets} set${totalSets === 1 ? "" : "s"}`,
       ];
       if (Number(s.total_volume_lb || 0) > 0) metaParts.push(HG.fmtVolume(s.total_volume_lb));
+      if (s.avg_hr) metaParts.push(`♥ ${s.avg_hr} bpm`);
+      if (s.est_calories) metaParts.push(`${s.est_calories} kcal`);
 
       HG.openModal(
         s.title,
@@ -35,6 +37,7 @@
         </div>
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
+        ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(s) : ""}
         ${exHtml}`,
         { onClose: opts.onBack || null }
       );

@@ -68,6 +68,7 @@
               const meta = [
                 HG.fmtDuration(s.duration_sec),
                 ...(Number(s.total_volume_lb || 0) > 0 ? [HG.fmtVolume(s.total_volume_lb)] : []),
+                ...(s.avg_hr ? [`♥ ${s.avg_hr} bpm`] : []),
               ].join(" · ");
               return `<button type="button" class="settings-menu-row open-cal-sess" data-sid="${s.id}">
                 <div class="info">
@@ -126,9 +127,10 @@
             ? ` · Logged by ${HG.escapeHtml(s.logged_by_name)}`
             : "";
         const volTag = Number(s.total_volume_lb || 0) > 0 ? ` · ${HG.fmtVolume(s.total_volume_lb)}` : "";
+        const hrTag = s.avg_hr ? ` · ♥ ${s.avg_hr} bpm` : "";
         row.innerHTML = `<div class="info">
           <strong>${HG.escapeHtml(s.title)}</strong>
-          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${s.set_count ?? 0} set${s.set_count === 1 ? "" : "s"}${volTag} · ${s.exercise_count} ex${coachTag}</span>
+          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${s.set_count ?? 0} set${s.set_count === 1 ? "" : "s"}${volTag}${hrTag} · ${s.exercise_count} ex${coachTag}</span>
         </div>`;
         const acts = document.createElement("div");
         acts.className = "actions";

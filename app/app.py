@@ -6,6 +6,7 @@ from flask import Flask, Response, jsonify, send_from_directory
 
 from app.database import close_dbs, get_adb, setup_databases
 from app.gym_equipment import register_equipment_routes
+from app.hr import register_hr_routes
 from app.mcp import register_mcp_routes
 from app.oauth import register_oauth_routes
 from app.plans import register_plan_routes
@@ -54,6 +55,7 @@ def create_app(*, failure_delay=1.0):
     flask_app.extensions["accounts"] = acct_ctx
     register_backup_routes(flask_app)
     register_equipment_routes(flask_app)
+    register_hr_routes(flask_app)
     register_plan_routes(flask_app)
     register_session_routes(flask_app)
     register_stats_routes(flask_app)

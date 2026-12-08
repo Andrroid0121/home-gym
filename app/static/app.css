@@ -2484,3 +2484,185 @@ code {
 .eq-acc-toggle.collapsed .caret {
   transform: rotate(-90deg);
 }
+
+/* Heart Rate Monitor (Web Bluetooth) */
+.hr-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.hr-toggle-row .info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hr-toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hr-zone-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hr-zone-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.86rem;
+}
+
+.hr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hr-pill .hr-heart {
+  color: var(--hr-color, #f87171);
+}
+
+.hr-pill.connected {
+  border-color: var(--hr-color, #22c55e);
+  background: color-mix(in srgb, var(--hr-color, #22c55e) 14%, var(--bg));
+}
+
+.hr-pill.reconnecting {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fcd34d;
+}
+
+.hr-z-tag {
+  font-size: 0.7rem;
+  opacity: 0.85;
+  padding-left: 2px;
+}
+
+.focus-hr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--hr-color, #22c55e);
+  background: color-mix(in srgb, var(--hr-color, #22c55e) 14%, var(--bg));
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.focus-hr-pill .hr-heart {
+  color: var(--hr-color, #f87171);
+}
+
+.hr-summary-card h3 {
+  margin-bottom: 10px;
+}
+
+.hr-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.hr-kpi {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hr-kpi-lbl {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hr-kpi-val {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hr-chart-wrap {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px;
+  margin-bottom: 10px;
+}
+
+.hr-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.hr-zone-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hr-zone-row {
+  display: grid;
+  grid-template-columns: 92px 1fr 78px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.hr-zone-lbl {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hr-zone-track {
+  height: 8px;
+  background: var(--bg);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.hr-zone-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.hr-zone-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
