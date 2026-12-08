@@ -6,7 +6,8 @@
     workoutKey: null,
   };
 
-  function getExerciseMetricOptions(loadType) {
+  function getExerciseMetricOptions(ex) {
+    const loadType = typeof ex === "string" ? ex : ex?.load_type;
     if (loadType === "timed") {
       return [
         { key: "best_duration_sec", label: "Longest Hold", unit: "sec" },
@@ -14,11 +15,16 @@
       ];
     }
     if (loadType === "bodyweight") {
-      return [
+      const hasLoggedWeight = Number(ex?.pr?.max_weight_lb || 0) > 0
+        || (ex?.points || []).some((p) => Number(p.best_weight_lb || 0) > 0);
+      const opts = [
         { key: "max_reps", label: "Most Reps", unit: "reps" },
         { key: "total_reps", label: "Total Reps", unit: "reps" },
-        { key: "best_weight_lb", label: "Weight", unit: "lb" },
       ];
+      if (hasLoggedWeight) {
+        opts.push({ key: "best_weight_lb", label: "Weight", unit: "lb" });
+      }
+      return opts;
     }
     return [
       { key: "best_est_1rm_lb", label: "Est. 1RM", unit: "lb" },
@@ -557,7 +563,7 @@
       };
 
       trackedExercises.forEach((ex, idx) => {
-        const opts = getExerciseMetricOptions(ex.load_type);
+        const opts = getExerciseMetricOptions(ex);
         if (!opts.some((o) => o.key === ex.metric)) {
           ex.metric = opts[0].key;
         }
