@@ -260,4 +260,49 @@
     container.appendChild(picker);
     return { syncTotalLabel };
   };
+
+  /**
+   * Attach a single-select weight chip picker for Free Weights / weighted Accessories / Weight Stacks.
+   * For unilateral sets, passing [lw, rw] updates both sides in one tap.
+   */
+  HG.attachWeightPicker = function attachWeightPicker({ container, inputs, weights, onChange }) {
+    const cleanWeights = [...new Set((weights || []).map((w) => Number(w)).filter((w) => !Number.isNaN(w) && w > 0))]
+      .sort((a, b) => a - b);
+    const inpList = (inputs || []).filter(Boolean);
+    if (!cleanWeights.length || !inpList.length) return null;
+
+    const picker = document.createElement("div");
+    picker.className = "weight-picker";
+
+    const fmtW = (w) => (Number.isInteger(w) ? String(w) : String(parseFloat(w.toFixed(2))));
+
+    const syncActive = () => {
+      const vals = inpList.map((inp) => (inp.value === "" ? null : Number(inp.value)));
+      const allSame = vals.every((v) => v !== null && !Number.isNaN(v) && v === vals[0]);
+      const activeVal = allSame ? vals[0] : null;
+      picker.querySelectorAll(".weight-chip").forEach((btn) => {
+        btn.classList.toggle("active", activeVal !== null && Number(btn.dataset.w) === activeVal);
+      });
+    };
+
+    cleanWeights.forEach((w) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "weight-chip";
+      btn.dataset.w = String(w);
+      btn.textContent = fmtW(w);
+      btn.addEventListener("click", () => {
+        const s = fmtW(w);
+        inpList.forEach((inp) => { inp.value = s; });
+        syncActive();
+        if (onChange) onChange(w);
+      });
+      picker.appendChild(btn);
+    });
+
+    inpList.forEach((inp) => inp.addEventListener("input", syncActive));
+    container.appendChild(picker);
+    syncActive();
+    return { el: picker, syncActive };
+  };
 })();

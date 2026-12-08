@@ -172,6 +172,14 @@
             });
             if (res.session_total_volume_lb != null) HG.$("editSessVol").textContent = HG.fmtVolume(res.session_total_volume_lb);
           };
+          if (!hideWeight && Array.isArray(ex.available_weights) && ex.available_weights.length > 0 && HG.attachWeightPicker) {
+            HG.attachWeightPicker({
+              container: row,
+              inputs: [row.querySelector(".e-lw"), row.querySelector(".e-rw")],
+              weights: ex.available_weights,
+              onChange: saveSet,
+            });
+          }
           row.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", saveSet));
           const wb = row.querySelector(".warmup-btn");
           wb.addEventListener("click", () => {
@@ -247,6 +255,13 @@
                   body: { bar_weight_lb: newW },
                 }).catch(() => {});
               },
+              onChange: saveSet,
+            });
+          } else if (!hideWeight && Array.isArray(ex.available_weights) && ex.available_weights.length > 0 && HG.attachWeightPicker) {
+            HG.attachWeightPicker({
+              container: row,
+              inputs: [ewInp],
+              weights: ex.available_weights,
               onChange: saveSet,
             });
           } else if (barW > 0 && totTag) {

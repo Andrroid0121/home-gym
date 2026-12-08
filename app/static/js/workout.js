@@ -718,6 +718,7 @@
         : (hideWeight ? "uni-side bw-uni-side" : "uni-side");
       const uwPh = "lbs";
       const urPh = isTimed ? "Sec" : "Reps";
+      const hasUniWeightPicker = !hideWeight && Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
           <div style="display:flex;align-items:center;gap:6px">
@@ -725,7 +726,10 @@
             <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
             ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
           </div>
-          <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
+          <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+            ${hasUniWeightPicker && bothDone ? '<button type="button" class="btn small-btn edit-weights-btn" title="Edit weight" style="padding:3px 8px">Weights</button>' : ""}
+            <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
+          </div>
         </div>
         <form class="uni-form" style="display:flex;flex-direction:column;gap:6px">
           <div class="${sideCls}">
@@ -785,6 +789,24 @@
           if (onCompleted) onCompleted(fromKeyboard, st);
         }
       };
+
+      let uniWeightPickerEl = null;
+      if (hasUniWeightPicker && HG.attachWeightPicker) {
+        const wp = HG.attachWeightPicker({
+          container: row,
+          inputs: [lw, rw],
+          weights: ex.available_weights,
+          onChange: () => save(false),
+        });
+        uniWeightPickerEl = wp?.el || null;
+        if (uniWeightPickerEl && bothDone) {
+          uniWeightPickerEl.hidden = true;
+          const ewBtn = row.querySelector(".edit-weights-btn");
+          if (ewBtn) ewBtn.addEventListener("click", () => { uniWeightPickerEl.hidden = !uniWeightPickerEl.hidden; });
+          if (lw) lw.addEventListener("focus", () => { uniWeightPickerEl.hidden = false; });
+          if (rw) rw.addEventListener("focus", () => { uniWeightPickerEl.hidden = false; });
+        }
+      }
 
       const lTimerBtn = row.querySelector(".l-timer");
       const rTimerBtn = row.querySelector(".r-timer");
@@ -862,6 +884,7 @@
           st.left_done = !st.left_done;
         }
         lBtn.classList.toggle("checked", st.left_done);
+        if (uniWeightPickerEl) uniWeightPickerEl.hidden = Boolean(st.left_done && st.right_done);
         save(st.left_done);
       });
       rBtn.addEventListener("click", () => {
@@ -874,6 +897,7 @@
           st.right_done = !st.right_done;
         }
         rBtn.classList.toggle("checked", st.right_done);
+        if (uniWeightPickerEl) uniWeightPickerEl.hidden = Boolean(st.left_done && st.right_done);
         save(st.right_done);
       });
       const wBtn = row.querySelector(".warmup-btn");
@@ -915,6 +939,7 @@
         : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
     const isPulleyPlates = !isTimed && !hideWeight && barW === 0 && Boolean(ex.uses_plate_pin);
     const hasPlatePicker = barW > 0 || isPulleyPlates;
+    const hasWeightPicker = !hasPlatePicker && !hideWeight && Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
     const biMainCls = isTimed
       ? (hideWeight ? "bi-main timed-bw-main" : "bi-main timed-main")
       : (hideWeight ? "bi-main bw-main" : "bi-main");
@@ -928,6 +953,7 @@
         </div>
         <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
           ${hasPlatePicker && st.done ? '<button type="button" class="btn small-btn edit-plates-btn" title="Edit plates / barbell" style="padding:3px 8px">Plates</button>' : ""}
+          ${hasWeightPicker && st.done ? '<button type="button" class="btn small-btn edit-weights-btn" title="Edit weight" style="padding:3px 8px">Weights</button>' : ""}
           <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
         </div>
       </div>
@@ -984,6 +1010,24 @@
           });
         }
         wInp.addEventListener("focus", () => { pickerEl.hidden = false; });
+      }
+    } else if (hasWeightPicker && HG.attachWeightPicker) {
+      const wp = HG.attachWeightPicker({
+        container: row,
+        inputs: [wInp],
+        weights: ex.available_weights,
+        onChange: () => save(false),
+      });
+      pickerEl = wp?.el || null;
+      if (pickerEl && st.done) {
+        pickerEl.hidden = true;
+        const ewBtn = row.querySelector(".edit-weights-btn");
+        if (ewBtn) {
+          ewBtn.addEventListener("click", () => {
+            pickerEl.hidden = !pickerEl.hidden;
+          });
+        }
+        if (wInp) wInp.addEventListener("focus", () => { pickerEl.hidden = false; });
       }
     } else if (barW > 0 && barTotalEl) {
       wInp.addEventListener("input", syncBarTotal);

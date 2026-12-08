@@ -182,6 +182,49 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
             uses_plate_pin = any(json.loads(it["config_json"] or "{}").get("plate_loaded") is True for it in other_items)
         else:
             uses_plate_pin = se["equipment_category"] == "other" or "other" in req_cats
+
+        # Compute discrete selectable weights for free_weights / weighted accessories / weight stacks
+        avail_weights = []
+        if se["load_type"] != "timed" and not se_bar_w and not uses_plate_pin:
+            def _extract_cfg_weights(cfg):
+                out = []
+                for w in (cfg.get("weights") or []):
+                    try:
+                        fw = float(w)
+                        if fw > 0:
+                            out.append(fw)
+                    except (TypeError, ValueError):
+                        pass
+                if not out and cfg.get("min") is not None and cfg.get("max") is not None:
+                    try:
+                        lo, hi = float(cfg["min"]), float(cfg["max"])
+                        inc = max(0.5, float(cfg.get("increment") or 5))
+                        cur = lo
+                        while cur <= hi + 1e-6 and len(out) < 60:
+                            if cur > 0:
+                                out.append(round(cur, 2))
+                            cur += inc
+                    except (TypeError, ValueError):
+                        pass
+                return out
+
+            weight_items = [
+                eq_by_id[eid]
+                for eid in req_ids
+                if eid in eq_by_id and eq_by_id[eid]["category"] in ("free_weights", "accessory", "other")
+            ]
+            if not weight_items and (se["equipment_category"] == "free_weights" or "free_weights" in req_cats):
+                fw_all = [it for it in eq_rows if it["category"] == "free_weights"]
+                if se["load_type"] == "per_hand":
+                    paired = [it for it in fw_all if json.loads(it["config_json"] or "{}").get("pair")]
+                    weight_items = paired or fw_all
+                else:
+                    weight_items = fw_all
+            w_set = set()
+            for it in weight_items:
+                w_set.update(_extract_cfg_weights(json.loads(it["config_json"] or "{}")))
+            avail_weights = sorted(w_set)
+
         ex_obj = {
             "id": se["id"],
             "exercise_id": se["exercise_id"],
@@ -191,6 +234,7 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
             "equipment_category": se["equipment_category"],
             "setup_equipment": setup_items,
             "uses_plate_pin": bool(uses_plate_pin),
+            "available_weights": avail_weights,
             "bar_weight_lb": se_bar_w,
             "laterality": se["laterality"],
             "load_type": se["load_type"],
