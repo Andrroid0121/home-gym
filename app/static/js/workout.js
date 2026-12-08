@@ -678,8 +678,9 @@
   function buildSetRow(sessionId, ex, st, onCompleted, workNum = null) {
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
-    const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
-    const hideWeight = isBodyweight || (isTimed && ex.equipment_category === "bodyweight");
+    const hasAvailWeights = Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
+    const isBodyweight = !isTimed && !hasAvailWeights && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
+    const hideWeight = isBodyweight || (isTimed && !hasAvailWeights && ex.equipment_category === "bodyweight");
     let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
     const noWeightReq = isBodyweight || isTimed || barW > 0;
     const toPlatesVal = (totalW, isDone) => {

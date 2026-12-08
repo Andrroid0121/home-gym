@@ -118,8 +118,9 @@
 
       const list = panel.querySelector(".past-sets-list");
       const isTimed = ex.load_type === "timed";
-      const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
-      const hideWeight = isBodyweight || (isTimed && ex.equipment_category === "bodyweight");
+      const hasAvailWeights = Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
+      const isBodyweight = !isTimed && !hasAvailWeights && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
+      const hideWeight = isBodyweight || (isTimed && !hasAvailWeights && ex.equipment_category === "bodyweight");
       let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
       const isPulleyPlates = !isTimed && !hideWeight && barW === 0 && Boolean(ex.uses_plate_pin);
       const wPh = barW > 0 ? "Plates" : "lbs";
