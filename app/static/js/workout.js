@@ -270,9 +270,6 @@
   }
 
   function formatOverviewSubline(ex) {
-    if (ex.setup_equipment && ex.setup_equipment.length) {
-      return ex.setup_equipment.join(" · ");
-    }
     const repRange = ex.target_rep_min === ex.target_rep_max
       ? `${ex.target_rep_min}`
       : `${ex.target_rep_min}-${ex.target_rep_max}`;

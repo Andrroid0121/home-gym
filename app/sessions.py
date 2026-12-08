@@ -169,7 +169,15 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
             req_cats = json.loads(se["required_equipment_json"] or "[]")
         except (KeyError, TypeError, ValueError):
             req_cats = []
-        setup_rank = {"stations": 0, "bench": 1, "attachments": 2, "accessory": 3}
+        setup_rank = {
+            "barbell": 0,
+            "free_weights": 0,
+            "other": 0,
+            "stations": 1,
+            "bench": 2,
+            "attachments": 3,
+            "accessory": 4,
+        }
         setup_rows = [
             eq_by_id[eid]
             for eid in req_ids
@@ -177,6 +185,16 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
         ]
         setup_rows.sort(key=lambda it: (setup_rank[it["category"]], it["name"].lower()))
         setup_items = [it["name"] for it in setup_rows]
+        if se_bar_w is not None and not any(it["category"] == "barbell" for it in setup_rows):
+            bar_match = next(
+                (
+                    it for it in eq_rows
+                    if it["category"] == "barbell"
+                    and abs(float(json.loads(it["config_json"] or "{}").get("bar_weight") or 45.0) - float(se_bar_w)) < 0.01
+                ),
+                None,
+            )
+            setup_items.insert(0, bar_match["name"] if bar_match else "Barbell")
         other_items = [eq_by_id[eid] for eid in req_ids if eid in eq_by_id and eq_by_id[eid]["category"] == "other"]
         if other_items:
             uses_plate_pin = any(json.loads(it["config_json"] or "{}").get("plate_loaded") is True for it in other_items)
