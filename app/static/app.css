@@ -873,6 +873,10 @@ textarea {
   grid-template-columns: 32px 0.7fr 0.85fr auto auto;
 }
 
+.uni-side.timed-bw-uni-side {
+  grid-template-columns: 36px 1fr auto auto;
+}
+
 .uni-side.bw-uni-side {
   grid-template-columns: 36px 1fr auto;
 }
@@ -890,6 +894,10 @@ textarea {
 
 .bi-main.timed-main {
   grid-template-columns: 0.7fr 0.85fr auto auto;
+}
+
+.bi-main.timed-bw-main {
+  grid-template-columns: 1fr auto auto;
 }
 
 .bar-plate-wrap {

@@ -379,3 +379,28 @@ def test_bodyweight_max_reps_pr(app_ctx):
     member.patch(f"/api/sessions/{s3['id']}/sets/{st3['id']}", json={"weight_lb": None, "reps": 15, "done": True})
     end3 = member.post(f"/api/sessions/{s3['id']}/end", json={}).get_json()
     assert any(p["type"] == "max_reps" and p["value_reps"] == 15 and p["previous_reps"] == 12 for p in end3["new_prs"])
+
+
+def test_uncompleted_sets_pruned_on_session_end(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    pushup = next(e for e in exs if e["name"] == "Push-Up")
+    plank = next(e for e in exs if e["name"] == "Plank")
+
+    s = member.post("/api/sessions/start", json={"title": "Early End"}).get_json()
+    sid = s["id"]
+    member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": pushup["id"], "sets": 3})
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": plank["id"], "sets": 2}).get_json()
+
+    pu_sets = s["exercises"][0]["sets"]
+    # Complete Set 1, pre-fill Set 2 (like autopopulateNextSet) WITHOUT marking done, leave Set 3 & all Plank sets unchecked
+    member.patch(f"/api/sessions/{sid}/sets/{pu_sets[0]['id']}", json={"reps": 15, "done": True})
+    member.patch(f"/api/sessions/{sid}/sets/{pu_sets[1]['id']}", json={"reps": 15, "done": False})
+
+    ended = member.post(f"/api/sessions/{sid}/end", json={}).get_json()["session"]
+    # Only Push-Up remains (Plank had 0 completed sets), and only Set 1 is recorded
+    assert len(ended["exercises"]) == 1
+    assert ended["exercises"][0]["exercise_name"] == "Push-Up"
+    assert len(ended["exercises"][0]["sets"]) == 1
+    assert ended["exercises"][0]["sets"][0]["reps"] == 15
+    assert ended["exercises"][0]["sets"][0]["done"] is True

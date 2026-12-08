@@ -119,9 +119,10 @@
       const list = panel.querySelector(".past-sets-list");
       const isTimed = ex.load_type === "timed";
       const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
+      const hideWeight = isBodyweight || (isTimed && ex.equipment_category === "bodyweight");
       let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
-      const isPulleyPlates = !isTimed && !isBodyweight && barW === 0 && Boolean(ex.uses_plate_pin);
-      const wPh = (isTimed || isBodyweight) ? "+lbs" : barW > 0 ? "Plates" : "lbs";
+      const isPulleyPlates = !isTimed && !hideWeight && barW === 0 && Boolean(ex.uses_plate_pin);
+      const wPh = barW > 0 ? "Plates" : "lbs";
       const rPh = isTimed ? "Sec" : "Reps";
       const toPlatesVal = (totalW) => {
         if (totalW == null) return "";
@@ -143,14 +144,14 @@
               </div>
               <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
             </div>
-            <div class="uni-side${isBodyweight ? " bw-uni-side" : ""}">
+            <div class="uni-side${hideWeight ? " bw-uni-side" : ""}">
               <span class="pill amber" style="text-align:center">L</span>
-              ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" class="e-lw" placeholder="${wPh}" value="${st.left_weight_lb ?? ""}">`}
+              ${hideWeight ? "" : `<input type="number" step="0.5" min="0" class="e-lw" placeholder="${wPh}" value="${st.left_weight_lb ?? ""}">`}
               <input type="number" min="0" class="e-lr" placeholder="${rPh}" value="${st.left_reps ?? ""}">
             </div>
-            <div class="uni-side${isBodyweight ? " bw-uni-side" : ""}">
+            <div class="uni-side${hideWeight ? " bw-uni-side" : ""}">
               <span class="pill blue" style="text-align:center">R</span>
-              ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" class="e-rw" placeholder="${wPh}" value="${st.right_weight_lb ?? ""}">`}
+              ${hideWeight ? "" : `<input type="number" step="0.5" min="0" class="e-rw" placeholder="${wPh}" value="${st.right_weight_lb ?? ""}">`}
               <input type="number" min="0" class="e-rr" placeholder="${rPh}" value="${st.right_reps ?? ""}">
             </div>
           `;
@@ -183,7 +184,7 @@
         } else {
           const initW = barW > 0 ? toPlatesVal(st.weight_lb) : (st.weight_lb ?? "");
           const initTot = barW > 0 ? fromPlatesVal(initW) : null;
-          const wFieldHtml = isBodyweight
+          const wFieldHtml = hideWeight
             ? ""
             : barW > 0
               ? `<div class="bar-plate-wrap">
@@ -200,7 +201,7 @@
               </div>
               <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
             </div>
-            <div style="display:grid;grid-template-columns:${isBodyweight ? "1fr" : "1fr 1fr"};gap:8px;align-items:center">
+            <div style="display:grid;grid-template-columns:${hideWeight ? "1fr" : "1fr 1fr"};gap:8px;align-items:center">
               ${wFieldHtml}
               <input type="number" min="0" class="e-r" placeholder="${rPh}" value="${st.reps ?? ""}">
             </div>

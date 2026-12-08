@@ -325,14 +325,26 @@ def finalize_session(gdb, adb, sess_row, notes=None):
 
     for se in se_rows:
         s_rows = gdb.execute(
-            "SELECT * FROM session_sets WHERE session_exercise_id = ?", (se["id"],)
+            "SELECT * FROM session_sets WHERE session_exercise_id = ? ORDER BY set_number ASC, id ASC", (se["id"],)
         ).fetchall()
+        completed_rows = [s for s in s_rows if set_is_completed(se["laterality"], s)]
+        uncompleted_ids = [s["id"] for s in s_rows if not set_is_completed(se["laterality"], s)]
+        if uncompleted_ids:
+            ph = ",".join("?" for _ in uncompleted_ids)
+            gdb.execute(f"DELETE FROM session_sets WHERE id IN ({ph})", uncompleted_ids)
+        if not completed_rows:
+            gdb.execute("DELETE FROM session_exercises WHERE id = ?", (se["id"],))
+            continue
+        for new_num, s in enumerate(completed_rows, start=1):
+            if s["set_number"] != new_num:
+                gdb.execute("UPDATE session_sets SET set_number = ? WHERE id = ?", (new_num, s["id"]))
+
         sess_best_w = 0.0
         sess_best_1rm = 0.0
         sess_best_dur = 0
         sess_best_reps = 0
-        for s in s_rows:
-            if set_is_warmup(s) or not set_is_completed(se["laterality"], s):
+        for s in completed_rows:
+            if set_is_warmup(s):
                 continue
             total_volume += compute_set_volume(se["load_type"], se["laterality"], s)
             bw, est = set_peak_weight_and_1rm(se["laterality"], s)

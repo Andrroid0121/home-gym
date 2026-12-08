@@ -679,6 +679,7 @@
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
     const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
+    const hideWeight = isBodyweight || (isTimed && ex.equipment_category === "bodyweight");
     let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
     const noWeightReq = isBodyweight || isTimed || barW > 0;
     const toPlatesVal = (totalW, isDone) => {
@@ -712,8 +713,10 @@
       const bothDone = Boolean(st.left_done && st.right_done);
       const tab = bothDone ? ' tabindex="-1"' : "";
       row.className = "set-row uni-row" + (bothDone ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
-      const sideCls = isTimed ? "uni-side timed-uni-side" : isBodyweight ? "uni-side bw-uni-side" : "uni-side";
-      const uwPh = isTimed ? "+lbs" : "lbs";
+      const sideCls = isTimed
+        ? (hideWeight ? "uni-side timed-bw-uni-side" : "uni-side timed-uni-side")
+        : (hideWeight ? "uni-side bw-uni-side" : "uni-side");
+      const uwPh = "lbs";
       const urPh = isTimed ? "Sec" : "Reps";
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
@@ -727,14 +730,14 @@
         <form class="uni-form" style="display:flex;flex-direction:column;gap:6px">
           <div class="${sideCls}">
             <span class="pill amber" style="text-align:center">L</span>
-            ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${st.left_weight_lb ?? ""}"${tab}>`}
+            ${hideWeight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${st.left_weight_lb ?? ""}"${tab}>`}
             <input type="number" min="0" enterkeyhint="next" class="lr" placeholder="${urPh}" value="${st.left_reps ?? ""}"${tab}>
             ${isTimed ? '<button type="button" class="hold-timer-btn l-timer" title="Start / stop left hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn l-done ${st.left_done ? "checked" : ""}" aria-label="Left done">✓</button>
           </div>
           <div class="${sideCls}">
             <span class="pill blue" style="text-align:center">R</span>
-            ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${st.right_weight_lb ?? ""}"${tab}>`}
+            ${hideWeight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${st.right_weight_lb ?? ""}"${tab}>`}
             <input type="number" min="0" enterkeyhint="done" class="rr" placeholder="${urPh}" value="${st.right_reps ?? ""}"${tab}>
             ${isTimed ? '<button type="button" class="hold-timer-btn r-timer" title="Start / stop right hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn r-done ${st.right_done ? "checked" : ""}" aria-label="Right done">✓</button>
@@ -902,7 +905,7 @@
     const rPlaceholder = isTimed ? "Sec" : "Reps";
     const initWVal = barW > 0 ? toPlatesVal(st.weight_lb, st.done) : (st.weight_lb ?? "");
     const initTotal = barW > 0 ? fromPlatesVal(initWVal) : null;
-    const weightFieldHtml = isBodyweight
+    const weightFieldHtml = hideWeight
       ? ""
       : barW > 0
         ? `<div class="bar-plate-wrap">
@@ -910,9 +913,11 @@
             <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
           </div>`
         : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
-    const isPulleyPlates = !isTimed && !isBodyweight && barW === 0 && Boolean(ex.uses_plate_pin);
+    const isPulleyPlates = !isTimed && !hideWeight && barW === 0 && Boolean(ex.uses_plate_pin);
     const hasPlatePicker = barW > 0 || isPulleyPlates;
-    const biMainCls = isTimed ? "bi-main timed-main" : isBodyweight ? "bi-main bw-main" : "bi-main";
+    const biMainCls = isTimed
+      ? (hideWeight ? "bi-main timed-bw-main" : "bi-main timed-main")
+      : (hideWeight ? "bi-main bw-main" : "bi-main");
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
