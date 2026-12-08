@@ -18,7 +18,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
 
     # Member can read equipment and exercises, but cannot mutate either
     assert member.get("/api/equipment").status_code == 200
-    assert member.post("/api/admin/equipment", json={"name": "DBs", "category": "dumbbells"}).status_code == 403
+    assert member.post("/api/admin/equipment", json={"name": "DBs", "category": "free_weights"}).status_code == 403
     assert member.post(
         "/api/exercises",
         json={
@@ -49,7 +49,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/exercises",
         json={
             "name": "Kettlebell Snatch",
-            "equipment_category": "kettlebells",
+            "equipment_category": "free_weights",
             "laterality": "unilateral",
             "load_type": "per_side",
             "primary_muscles": ["Shoulders"],
@@ -62,7 +62,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/equipment",
         json={
             "name": "Hex Dumbbells",
-            "category": "dumbbells",
+            "category": "free_weights",
             "config": {"weights": [5, 10, 15, 20, 25, 30, 40, 50], "pair": True},
         },
     )
@@ -73,7 +73,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/equipment",
         json={
             "name": "Cable Pulley",
-            "category": "attachments",
+            "category": "loading_pin",
             "config": {"plate_loaded": True, "ratio": "1:1"},
         },
     )
@@ -81,7 +81,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
 
     avail_after = member.get("/api/exercises").get_json()["exercises"]
     cats = {e["equipment_category"] for e in avail_after}
-    assert {"bodyweight", "dumbbells", "attachments"}.issubset(cats)
+    assert {"bodyweight", "free_weights", "loading_pin"}.issubset(cats)
     assert "barbell" not in cats
 
     # Multi-equipment check: adding barbell + plates unlocks Barbell Deadlift, but NOT Barbell Bench Press (needs bench + rack)
@@ -92,7 +92,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert "Barbell Bench Press" not in names_bp
     assert "Barbell Back Squat" not in names_bp
 
-    admin.post("/api/admin/equipment", json={"name": "Power Rack", "category": "rack"})
+    admin.post("/api/admin/equipment", json={"name": "Power Rack", "category": "stations"})
     names_bpr = {e["name"] for e in member.get("/api/exercises").get_json()["exercises"]}
     assert "Barbell Back Squat" in names_bpr
     assert "Barbell Bench Press" not in names_bpr
@@ -103,7 +103,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert "Barbell Bench Press" in names_all
     # Plates are implied and hidden from display names; equipment displays by type
     bb_bench = next(e for e in avail_with_all if e["name"] == "Barbell Bench Press")
-    assert bb_bench["equipment_names"] == ["Barbell", "Bench", "Rack"]
+    assert bb_bench["equipment_names"] == ["Barbell", "Bench", "Stations"]
 
     # Member can see added equipment, but cannot edit or delete it
     member_eq = member.get("/api/equipment").get_json()["equipment"]
@@ -118,7 +118,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/exercises",
         json={
             "name": "High-to-Low Cable Chop",
-            "required_equipment": ["attachments"],
+            "required_equipment": ["loading_pin"],
             "required_equipment_ids": [rope_id],
             "laterality": "unilateral",
             "load_type": "per_side",
@@ -130,9 +130,9 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert r_ok_ex.status_code == 201
     ex_id = r_ok_ex.get_json()["id"]
     assert r_ok_ex.get_json()["url"] == "https://example.com/cable-chop"
-    assert r_ok_ex.get_json()["required_equipment"] == ["attachments", "accessory"]
+    assert r_ok_ex.get_json()["required_equipment"] == ["loading_pin", "accessory"]
     assert r_ok_ex.get_json()["required_equipment_ids"] == [rope_id]
-    assert r_ok_ex.get_json()["equipment_names"] == ["Attachments", "Tricep Rope"]
+    assert r_ok_ex.get_json()["equipment_names"] == ["Tricep Rope", "Loading Pin"]
 
     # Member can see the exercise, but cannot edit or delete it
     assert member.put(f"/api/admin/exercises/{ex_id}", json={"name": "Hacked"}).status_code == 403
@@ -143,7 +143,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
         "/api/admin/exercises",
         json={
             "name": "Bad URL Exercise",
-            "equipment_category": "attachments",
+            "equipment_category": "loading_pin",
             "laterality": "bilateral",
             "load_type": "total",
             "primary_muscles": ["Abs"],

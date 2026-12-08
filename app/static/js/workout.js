@@ -413,9 +413,10 @@
           <button type="button" class="btn small-btn add-set-btn">${grp ? "+ Add Round" : "+ Add Set"}</button>
         </div>
       </div>
-      <div class="muted small" style="margin-bottom:${lastText ? "2px" : "8px"}">
+      <div class="muted small" style="margin-bottom:${lastText || (ex.setup_equipment && ex.setup_equipment.length) ? "4px" : "8px"}">
         Target: ${ex.target_sets} sets × ${ex.target_rep_min === ex.target_rep_max ? ex.target_rep_min : `${ex.target_rep_min}-${ex.target_rep_max}`}${ex.load_type === "timed" ? "s hold" : " reps"} · Rest ${ex.target_rest_sec}s${grp ? " (end of round)" : ""}
       </div>
+      ${ex.setup_equipment && ex.setup_equipment.length ? `<div class="workout-setup-pills">${ex.setup_equipment.map((n) => `<span class="pill muted-pill">${HG.escapeHtml(n)}</span>`).join("")}</div>` : ""}
       ${lastText ? `<div class="muted small" style="margin-bottom:8px">Last time: ${HG.escapeHtml(lastText)}</div>` : ""}
       <div class="set-table"></div>
     `;
@@ -711,8 +712,8 @@
       const bothDone = Boolean(st.left_done && st.right_done);
       const tab = bothDone ? ' tabindex="-1"' : "";
       row.className = "set-row uni-row" + (bothDone ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
-      const sideCls = isTimed ? "uni-side timed-uni-side" : "uni-side";
-      const uwPh = (isTimed || isBodyweight) ? "+lbs" : "lbs";
+      const sideCls = isTimed ? "uni-side timed-uni-side" : isBodyweight ? "uni-side bw-uni-side" : "uni-side";
+      const uwPh = isTimed ? "+lbs" : "lbs";
       const urPh = isTimed ? "Sec" : "Reps";
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
@@ -726,14 +727,14 @@
         <form class="uni-form" style="display:flex;flex-direction:column;gap:6px">
           <div class="${sideCls}">
             <span class="pill amber" style="text-align:center">L</span>
-            <input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${st.left_weight_lb ?? ""}"${tab}>
+            ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${st.left_weight_lb ?? ""}"${tab}>`}
             <input type="number" min="0" enterkeyhint="next" class="lr" placeholder="${urPh}" value="${st.left_reps ?? ""}"${tab}>
             ${isTimed ? '<button type="button" class="hold-timer-btn l-timer" title="Start / stop left hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn l-done ${st.left_done ? "checked" : ""}" aria-label="Left done">✓</button>
           </div>
           <div class="${sideCls}">
             <span class="pill blue" style="text-align:center">R</span>
-            <input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${st.right_weight_lb ?? ""}"${tab}>
+            ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${st.right_weight_lb ?? ""}"${tab}>`}
             <input type="number" min="0" enterkeyhint="done" class="rr" placeholder="${urPh}" value="${st.right_reps ?? ""}"${tab}>
             ${isTimed ? '<button type="button" class="hold-timer-btn r-timer" title="Start / stop right hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn r-done ${st.right_done ? "checked" : ""}" aria-label="Right done">✓</button>
@@ -751,10 +752,10 @@
       const rBtn = row.querySelector(".r-done");
 
       const save = async (triggerRest = false, fromKeyboard = false) => {
-        if (lw.value !== "" && rw.value === "") rw.value = lw.value;
-        st.left_weight_lb = lw.value === "" ? null : Number(lw.value);
+        if (lw && rw && lw.value !== "" && rw.value === "") rw.value = lw.value;
+        st.left_weight_lb = !lw || lw.value === "" ? null : Number(lw.value);
         st.left_reps = lr.value === "" ? null : parseInt(lr.value, 10);
-        st.right_weight_lb = rw.value === "" ? null : Number(rw.value);
+        st.right_weight_lb = !rw || rw.value === "" ? null : Number(rw.value);
         st.right_reps = rr.value === "" ? null : parseInt(rr.value, 10);
         if (triggerRest && st.left_done && st.right_done) {
           autopopulateNextSet(sessionId, ex, st);
@@ -824,12 +825,12 @@
       }
 
       let skipChange = false;
-      [lw, lr, rw, rr].forEach((inp) => inp.addEventListener("change", () => { if (!skipChange) save(false); }));
+      [lw, lr, rw, rr].filter(Boolean).forEach((inp) => inp.addEventListener("change", () => { if (!skipChange) save(false); }));
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const active = document.activeElement;
-        if (active === lw) { lr.focus(); return; }
-        if (active === lr && lr.value !== "" && (lw.value !== "" || noWeightReq) && !st.left_done) {
+        if (lw && active === lw) { lr.focus(); return; }
+        if (active === lr && lr.value !== "" && ((lw && lw.value !== "") || noWeightReq) && !st.left_done) {
           skipChange = true;
           st.left_done = true;
           lBtn.classList.add("checked");
@@ -839,8 +840,8 @@
           });
           return;
         }
-        if (active === rw) { rr.focus(); return; }
-        if (rr.value !== "" && (rw.value !== "" || noWeightReq) && !st.right_done) {
+        if (rw && active === rw) { rr.focus(); return; }
+        if (rr.value !== "" && ((rw && rw.value !== "") || noWeightReq) && !st.right_done) {
           skipChange = true;
           st.right_done = true;
           rBtn.classList.add("checked");
@@ -901,14 +902,17 @@
     const rPlaceholder = isTimed ? "Sec" : "Reps";
     const initWVal = barW > 0 ? toPlatesVal(st.weight_lb, st.done) : (st.weight_lb ?? "");
     const initTotal = barW > 0 ? fromPlatesVal(initWVal) : null;
-    const weightFieldHtml = barW > 0
-      ? `<div class="bar-plate-wrap">
-          <span class="bar-chip" title="${barW} lb barbell">${barW}+</span>
-          <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
-        </div>`
-      : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
-    const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "attachments";
+    const weightFieldHtml = isBodyweight
+      ? ""
+      : barW > 0
+        ? `<div class="bar-plate-wrap">
+            <span class="bar-chip" title="${barW} lb barbell">${barW}+</span>
+            <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
+          </div>`
+        : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
+    const isPulleyPlates = !isTimed && !isBodyweight && barW === 0 && (Boolean(ex.uses_plate_pin) || ex.equipment_category === "loading_pin");
     const hasPlatePicker = barW > 0 || isPulleyPlates;
+    const biMainCls = isTimed ? "bi-main timed-main" : isBodyweight ? "bi-main bw-main" : "bi-main";
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -922,7 +926,7 @@
           <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
         </div>
       </div>
-      <form class="bi-main${isTimed ? " timed-main" : ""}">
+      <form class="${biMainCls}">
         ${weightFieldHtml}
         <input type="number" min="0" enterkeyhint="done" class="r-inp" placeholder="${rPlaceholder}" value="${st.reps ?? ""}"${biTab}>
         ${isTimed ? '<button type="button" class="hold-timer-btn b-timer" title="Start / stop hold timer">⏱</button>' : ""}
@@ -981,7 +985,7 @@
     }
 
     const save = async (triggerRest = false, fromKeyboard = false) => {
-      st.weight_lb = barW > 0 ? fromPlatesVal(wInp.value) : (wInp.value === "" ? null : Number(wInp.value));
+      st.weight_lb = !wInp ? null : (barW > 0 ? fromPlatesVal(wInp.value) : (wInp.value === "" ? null : Number(wInp.value)));
       st.reps = rInp.value === "" ? null : parseInt(rInp.value, 10);
       if (triggerRest && st.done) {
         autopopulateNextSet(sessionId, ex, st);
@@ -1029,14 +1033,14 @@
     }
 
     let skipChange = false;
-    [wInp, rInp].forEach((inp) => inp.addEventListener("change", () => { if (!skipChange) save(false); }));
+    [wInp, rInp].filter(Boolean).forEach((inp) => inp.addEventListener("change", () => { if (!skipChange) save(false); }));
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (document.activeElement === wInp) {
+      if (wInp && document.activeElement === wInp) {
         rInp.focus();
         return;
       }
-      if (rInp.value !== "" && (wInp.value !== "" || noWeightReq) && !st.done) {
+      if (rInp.value !== "" && ((wInp && wInp.value !== "") || noWeightReq) && !st.done) {
         skipChange = true;
         st.done = true;
         dBtn.classList.add("checked");
@@ -1056,7 +1060,7 @@
       dBtn.classList.toggle("checked", st.done);
       if (pickerEl) pickerEl.hidden = st.done;
       if (!st.done) {
-        wInp.removeAttribute("tabindex");
+        if (wInp) wInp.removeAttribute("tabindex");
         rInp.removeAttribute("tabindex");
       }
       save(st.done);

@@ -120,7 +120,7 @@
       const isTimed = ex.load_type === "timed";
       const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
       let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
-      const isPulleyPlates = !isTimed && barW === 0 && ex.equipment_category === "attachments";
+      const isPulleyPlates = !isTimed && barW === 0 && (Boolean(ex.uses_plate_pin) || ex.equipment_category === "loading_pin");
       const wPh = (isTimed || isBodyweight) ? "+lbs" : barW > 0 ? "Plates" : "lbs";
       const rPh = isTimed ? "Sec" : "Reps";
       const toPlatesVal = (totalW) => {
@@ -143,26 +143,28 @@
               </div>
               <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
             </div>
-            <div class="uni-side">
+            <div class="uni-side${isBodyweight ? " bw-uni-side" : ""}">
               <span class="pill amber" style="text-align:center">L</span>
-              <input type="number" step="0.5" min="0" class="e-lw" placeholder="${wPh}" value="${st.left_weight_lb ?? ""}">
+              ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" class="e-lw" placeholder="${wPh}" value="${st.left_weight_lb ?? ""}">`}
               <input type="number" min="0" class="e-lr" placeholder="${rPh}" value="${st.left_reps ?? ""}">
             </div>
-            <div class="uni-side">
+            <div class="uni-side${isBodyweight ? " bw-uni-side" : ""}">
               <span class="pill blue" style="text-align:center">R</span>
-              <input type="number" step="0.5" min="0" class="e-rw" placeholder="${wPh}" value="${st.right_weight_lb ?? ""}">
+              ${isBodyweight ? "" : `<input type="number" step="0.5" min="0" class="e-rw" placeholder="${wPh}" value="${st.right_weight_lb ?? ""}">`}
               <input type="number" min="0" class="e-rr" placeholder="${rPh}" value="${st.right_reps ?? ""}">
             </div>
           `;
           const saveSet = async () => {
+            const lwEl = row.querySelector(".e-lw");
+            const rwEl = row.querySelector(".e-rw");
             const res = await HG.api(`api/sessions/${s.id}/sets/${st.id}`, {
               method: "PATCH",
               body: {
                 is_warmup: Boolean(st.is_warmup),
-                left_weight_lb: row.querySelector(".e-lw").value === "" ? null : Number(row.querySelector(".e-lw").value),
+                left_weight_lb: !lwEl || lwEl.value === "" ? null : Number(lwEl.value),
                 left_reps: row.querySelector(".e-lr").value === "" ? null : parseInt(row.querySelector(".e-lr").value, 10),
                 left_done: true,
-                right_weight_lb: row.querySelector(".e-rw").value === "" ? null : Number(row.querySelector(".e-rw").value),
+                right_weight_lb: !rwEl || rwEl.value === "" ? null : Number(rwEl.value),
                 right_reps: row.querySelector(".e-rr").value === "" ? null : parseInt(row.querySelector(".e-rr").value, 10),
                 right_done: true,
               },
@@ -181,12 +183,14 @@
         } else {
           const initW = barW > 0 ? toPlatesVal(st.weight_lb) : (st.weight_lb ?? "");
           const initTot = barW > 0 ? fromPlatesVal(initW) : null;
-          const wFieldHtml = barW > 0
-            ? `<div class="bar-plate-wrap">
-                <span class="bar-chip" title="${barW} lb barbell">${barW}+</span>
-                <input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${initW}">
-              </div>`
-            : `<input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${initW}">`;
+          const wFieldHtml = isBodyweight
+            ? ""
+            : barW > 0
+              ? `<div class="bar-plate-wrap">
+                  <span class="bar-chip" title="${barW} lb barbell">${barW}+</span>
+                  <input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${initW}">
+                </div>`
+              : `<input type="number" step="0.5" min="0" class="e-w" placeholder="${wPh}" value="${initW}">`;
           row.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -196,7 +200,7 @@
               </div>
               <button type="button" class="btn danger small-btn rm-past-set" style="padding:3px 8px">✕</button>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center">
+            <div style="display:grid;grid-template-columns:${isBodyweight ? "1fr" : "1fr 1fr"};gap:8px;align-items:center">
               ${wFieldHtml}
               <input type="number" min="0" class="e-r" placeholder="${rPh}" value="${st.reps ?? ""}">
             </div>
@@ -210,9 +214,11 @@
             return Math.round((rowBarW + p) * 10) / 10;
           };
           const saveSet = async () => {
-            const wVal = barW > 0
-              ? fromRowPlates(ewInp.value)
-              : (ewInp.value === "" ? null : Number(ewInp.value));
+            const wVal = !ewInp
+              ? null
+              : barW > 0
+                ? fromRowPlates(ewInp.value)
+                : (ewInp.value === "" ? null : Number(ewInp.value));
             const res = await HG.api(`api/sessions/${s.id}/sets/${st.id}`, {
               method: "PATCH",
               body: {

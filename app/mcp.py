@@ -354,19 +354,19 @@ TOOLS = [
         "description": (
             "[Admin] Add a piece of equipment and its weights/settings to the home gym. "
             "Config shapes by category: "
-            "dumbbells: {weights:[5,10,15,...], pair:true} or {min:5, max:50, increment:5, pair:true}; "
-            "kettlebells: {weights:[15,25,35,...]}; "
+            "free_weights (Dumbbells, Kettlebells, Resistance Bands, Medicine Balls): {weights:[5,10,15,...], pair:true/false} or {min:5, max:50, increment:5, pair:true}; "
             "barbell: {bar_weight:45}; "
             "plates: {pairs:{'45':2,'25':2,'10':2,'5':2,'2.5':2}}; "
-            "attachments: {plate_loaded:true, ratio:'1:1'} (or plate_loaded:false with min/max/increment); "
+            "loading_pin: {plate_loaded:true, ratio:'1:1'} (or plate_loaded:false with min/max/increment); "
+            "stations (Power Rack, High Pulley, Low Pulley, Pull-Up Bar): {}; "
             "bench: {adjustable:true}; "
-            "rack / bodyweight: {}; "
-            "accessory: {} for unweighted attachments (Rope, Lat Bar, Handles) or {weights:[10,15,20]} for weighted accessories (Medicine Balls, Slam Balls, Sandbags)."
+            "attachments (Tricep Rope, Lat Bar, V-Bar, Wrist Roller): {}; "
+            "accessory (Dip Belt, Ab Wheel, Straps): {} or {weights:[10,15,20]}."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "name": {"type": "string", "description": "Display name (e.g. 'PowerBlock Dumbbells', 'Olympic Barbell', 'Cable Pulley', 'Tricep Rope')."},
+                "name": {"type": "string", "description": "Display name (e.g. 'Hex Dumbbells', 'Olympic Barbell', 'Loading Pin', 'High Pulley', 'Tricep Rope', 'Wrist Roller')."},
                 "category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
                 "config": {"type": "object", "description": "Category-specific config object (see tool description)."},
             },
@@ -401,7 +401,12 @@ TOOLS = [
     {
         "name": "add_exercise",
         "admin_only": True,
-        "description": "[Admin] Add a custom exercise to the Home Gym library (restricted to equipment in the gym). Pass required_equipment for equipment types (e.g. ['barbell', 'bench', 'rack'] or ['attachments']) and optionally required_equipment_ids for specific accessories (e.g. [5] for Tricep Rope).",
+        "description": (
+            "[Admin] Add a custom exercise to the Home Gym library (restricted to equipment in the gym). "
+            "Prefer passing required_equipment_ids with exact equipment IDs from list_equipment "
+            "(e.g. [barbell_id, station_id, bench_id] or [loading_pin_id, high_pulley_id, tricep_rope_id], or ['bodyweight']). "
+            "Categories are automatically derived from required_equipment_ids; you can also pass required_equipment categories directly."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -409,16 +414,16 @@ TOOLS = [
                 "required_equipment": {
                     "type": "array",
                     "items": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
-                    "description": "Preferred: list of required equipment types (e.g. ['barbell', 'bench', 'rack'], ['attachments'], ['bodyweight']). Plates are implied for barbells.",
+                    "description": "Optional fallback list of required equipment categories (e.g. ['barbell', 'stations', 'bench'], ['loading_pin', 'stations', 'attachments'], ['bodyweight']). Automatically derived when required_equipment_ids is provided.",
                 },
                 "required_equipment_ids": {
                     "type": "array",
                     "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
-                    "description": "Optional: specific accessory equipment IDs from list_equipment (e.g. [5] for Tricep Rope).",
+                    "description": "Preferred: exact equipment IDs from list_equipment for Load Source (barbell, free_weights item, or loading_pin), Station, Bench, Attachment, and Accessories. Include 'bodyweight' for bodyweight exercises.",
                 },
                 "equipment_category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES), "description": "Single category fallback if required_equipment and required_equipment_ids are omitted."},
                 "laterality": {"type": "string", "enum": list(LATERALITIES), "description": "'bilateral' or 'unilateral' (logs Left & Right separately)."},
-                "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/attachments), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), 'bodyweight', or 'timed' (isometric/duration hold in seconds)."},
+                "load_type": {"type": "string", "enum": list(LOAD_TYPES), "description": "'total' (barbell/loading_pin/kettlebells/bands), 'per_hand' (pair of dumbbells, x2 vol), 'per_side' (unilateral L+R), 'bodyweight', or 'timed' (isometric/duration hold in seconds)."},
                 "primary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}, "description": "Primary muscle groups worked (core muscles are tracked individually as Abs, Obliques, Lower Back)."},
                 "secondary_muscles": {"type": "array", "items": {"type": "string", "enum": list(MUSCLE_GROUPS)}, "description": "Secondary muscle groups worked (0.5x set credit)."},
                 "url": {"type": "string", "description": "Optional http(s) reference/form video URL."},
@@ -430,7 +435,11 @@ TOOLS = [
     {
         "name": "update_exercise",
         "admin_only": True,
-        "description": "[Admin] Update an existing exercise's name, equipment types (required_equipment), optional accessories (required_equipment_ids), URL, notes, laterality, load_type, or muscle groups (core muscles are tracked individually as Abs, Obliques, Lower Back).",
+        "description": (
+            "[Admin] Update an existing exercise's name, equipment associations (required_equipment_ids / required_equipment), "
+            "URL, notes, laterality, load_type, or muscle groups. Pass required_equipment_ids with exact equipment IDs from list_equipment "
+            "(and/or 'bodyweight') to link specific barbells, free weights, loading pins, stations, benches, attachments, and accessories."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -440,12 +449,12 @@ TOOLS = [
                 "required_equipment": {
                     "type": "array",
                     "items": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
-                    "description": "Required equipment types (e.g. ['barbell', 'bench', 'rack'], ['attachments']).",
+                    "description": "Optional equipment categories (e.g. ['barbell', 'stations', 'bench'], ['loading_pin']). Automatically derived from required_equipment_ids if omitted.",
                 },
                 "required_equipment_ids": {
                     "type": "array",
                     "items": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
-                    "description": "Optional specific accessory equipment IDs from list_equipment (pass [] to clear).",
+                    "description": "Exact equipment IDs from list_equipment (e.g. [barbell_id, rack_id, bench_id] or [loading_pin_id, high_pulley_id, rope_id] or ['bodyweight']). Pass [] to clear.",
                 },
                 "url": {"type": "string"},
                 "notes": {"type": "string"},

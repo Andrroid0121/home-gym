@@ -128,6 +128,9 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
         (sess_row["id"],),
     ).fetchall()
 
+    eq_rows = gdb.execute("SELECT id, name, category, config_json FROM equipment").fetchall()
+    eq_by_id = {r["id"]: r for r in eq_rows}
+
     exercises = []
     running_volume = 0.0
     for se in se_rows:
@@ -158,6 +161,24 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
                 "completed_at": s["completed_at"],
             })
         se_bar_w = se["bar_weight_lb"] if "bar_weight_lb" in se.keys() and se["bar_weight_lb"] is not None else _barbell_weight_for_exercise(gdb, se)
+        try:
+            req_ids = [int(x) for x in json.loads(se["required_equipment_ids_json"] or "[]")]
+        except (KeyError, TypeError, ValueError):
+            req_ids = []
+        try:
+            req_cats = json.loads(se["required_equipment_json"] or "[]")
+        except (KeyError, TypeError, ValueError):
+            req_cats = []
+        setup_items = [
+            eq_by_id[eid]["name"]
+            for eid in req_ids
+            if eid in eq_by_id and eq_by_id[eid]["category"] in ("stations", "bench", "attachments", "accessory")
+        ]
+        pin_items = [eq_by_id[eid] for eid in req_ids if eid in eq_by_id and eq_by_id[eid]["category"] == "loading_pin"]
+        if pin_items:
+            uses_plate_pin = any(json.loads(it["config_json"] or "{}").get("plate_loaded", True) for it in pin_items)
+        else:
+            uses_plate_pin = se["equipment_category"] == "loading_pin" or "loading_pin" in req_cats
         ex_obj = {
             "id": se["id"],
             "exercise_id": se["exercise_id"],
@@ -165,6 +186,8 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
             "exercise_notes": se["exercise_notes"] or "",
             "exercise_url": se["exercise_url"] or "",
             "equipment_category": se["equipment_category"],
+            "setup_equipment": setup_items,
+            "uses_plate_pin": bool(uses_plate_pin),
             "bar_weight_lb": se_bar_w,
             "laterality": se["laterality"],
             "load_type": se["load_type"],

@@ -61,7 +61,7 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     gc2 = sqlite3.connect(data_dir / "gym.db")
     assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
     assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
-    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 16
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 17
     gc2.close()
 
 

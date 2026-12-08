@@ -41,12 +41,12 @@
           qtyLabel: r.qty === 1 ? "1 pair" : `${r.qty} pairs`,
         }));
     }
-    if (eq.category === "dumbbells" || eq.category === "kettlebells" || eq.category === "accessory") {
+    if (eq.category === "free_weights" || eq.category === "accessory") {
       const weights = [...new Set((cfg.weights || []).map((w) => Number(w)).filter((w) => !Number.isNaN(w) && w > 0))]
         .sort((a, b) => a - b);
       if (!weights.length) return [];
       const qtys = cfg.quantities || {};
-      const isPair = eq.category === "dumbbells" && cfg.pair !== false;
+      const isPair = Boolean(cfg.pair);
       return weights.map((w) => {
         const key = fmtWeight(w);
         const rawQ = qtys[key] ?? qtys[String(w)] ?? 1;
@@ -94,7 +94,8 @@
           : "";
       }
       if (HG.user.admin && HG.$("addEquipBtn")) {
-        HG.$("addEquipBtn").addEventListener("click", () => openEquipmentModal(null, eqCategories, "Add Equipment"));
+        const invCats = eqCategories.filter((c) => c !== "bodyweight");
+        HG.$("addEquipBtn").addEventListener("click", () => openEquipmentModal(null, invCats, "Add Equipment"));
       }
       HG.$("equipSearchInp").addEventListener("input", (e) => {
         equipSearch = e.target.value;
@@ -104,10 +105,10 @@
       return;
     }
 
-    const filterTypeCats = eqCategories.filter((c) => c !== "plates" && c !== "accessory" && availCategories.includes(c));
-    const filterAccessories = availEquipment
-      .filter((eq) => eq.category === "accessory")
+    const filterItems = availEquipment
+      .filter((eq) => eq.category !== "plates" && eq.category !== "bodyweight")
       .sort((a, b) => a.name.localeCompare(b.name));
+    const filterTypeCats = eqCategories.filter((c) => c !== "plates" && availCategories.includes(c));
 
     root.innerHTML = `
       <div class="card">
@@ -115,8 +116,10 @@
           <input id="exSearchInp" type="search" placeholder="Search exercises..." value="${HG.escapeHtml(searchQ)}">
           <select id="exEqSel">
             <option value="">All equipment</option>
-            ${filterTypeCats.map((c) => `<option value="${c}" ${filterEq === c ? "selected" : ""}>${fmtCat(c)}</option>`).join("")}
-            ${filterAccessories.length ? `<optgroup label="Accessories">${filterAccessories.map((eq) => `<option value="${HG.escapeHtml(eq.name)}" ${filterEq === eq.name ? "selected" : ""}>${HG.escapeHtml(eq.name)}</option>`).join("")}</optgroup>` : ""}
+            ${filterItems.length ? `<optgroup label="My Equipment">${filterItems.map((eq) => `<option value="${HG.escapeHtml(eq.name)}" ${filterEq === eq.name ? "selected" : ""}>${HG.escapeHtml(eq.name)}</option>`).join("")}</optgroup>` : ""}
+            <optgroup label="Categories">
+              ${filterTypeCats.map((c) => `<option value="${c}" ${filterEq === c ? "selected" : ""}>${fmtCat(c)}</option>`).join("")}
+            </optgroup>
           </select>
         </div>
         <div class="list" id="gymExList" style="margin-top:0"></div>
@@ -166,10 +169,12 @@
       return;
     }
 
+    const displayGroupOrder = ["free_weights", "barbell", "plates", "stations", "bench", "attachments", "accessory"];
     const grouped = new Map();
-    for (const c of eqCategories) grouped.set(c, []);
+    for (const c of displayGroupOrder) grouped.set(c, []);
     for (const eq of filtered) {
-      const cat = eq.category || "accessory";
+      let cat = eq.category || "accessory";
+      if (cat === "loading_pin") cat = "plates";
       if (!grouped.has(cat)) grouped.set(cat, []);
       grouped.get(cat).push(eq);
     }
@@ -183,7 +188,7 @@
       wrap.className = "ex-group";
 
       const groupCount = items.reduce((sum, eq) => {
-        if (cat === "accessory") return sum + 1;
+        if (cat === "accessory" || cat === "free_weights") return sum + 1;
         const srs = getEquipmentSizeRows(eq);
         return sum + (srs.length || 1);
       }, 0);
@@ -215,7 +220,7 @@
 
       for (const eq of items) {
         const sizeRows = getEquipmentSizeRows(eq);
-        const isCollapsibleAcc = cat === "accessory" && sizeRows.length > 0;
+        const isCollapsibleAcc = (cat === "free_weights" || cat === "accessory") && sizeRows.length > 0;
         const nameOrCatMatch =
           !q || eq.name.toLowerCase().includes(q) || fmtCat(eq.category).toLowerCase().includes(q);
         const accOpen = isCollapsibleAcc && ((!nameOrCatMatch && activeFilter) || openAccItems.has(eq.id));
@@ -399,10 +404,11 @@
 
   function openEquipmentModal(existing, allowedCats, modalTitle) {
     const cfg = existing?.config || {};
-    const cats = [...(allowedCats && allowedCats.length ? allowedCats : eqCategories)].sort((a, b) =>
+    const invDefaultCats = eqCategories.filter((c) => c !== "bodyweight");
+    const cats = [...(allowedCats && allowedCats.length ? allowedCats : invDefaultCats)].sort((a, b) =>
       fmtCat(a).localeCompare(fmtCat(b))
     );
-    const cat = existing?.category || cats[0] || "dumbbells";
+    const cat = existing?.category || cats[0] || "free_weights";
 
     // Mutable row states for interactive '+' builders
     const toWeightRows = (arr, qtys) =>
@@ -502,27 +508,39 @@
     const renderCfg = () => {
       const c = HG.$("eqCat").value;
       const box = HG.$("eqCfgFields");
-      if (c === "dumbbells" || c === "kettlebells" || c === "accessory") {
+      if (c === "free_weights" || c === "accessory") {
         const isAcc = c === "accessory";
-        const qtyCol = c === "dumbbells" ? "Pairs" : "Qty";
+        const initPair = cfg.pair !== undefined ? Boolean(cfg.pair) : false;
         const rowsArr = isAcc ? accWeightRows : weightRows;
+        const getQtyCol = () => (HG.$("cfgIsPair")?.checked ? "Pairs" : "Qty");
         box.innerHTML = `
+          ${!isAcc ? `<label class="check-row" style="margin-bottom:10px">
+            <input id="cfgIsPair" type="checkbox" ${initPair ? "checked" : ""}>
+            <span>Used in pairs (e.g. dumbbells)</span>
+          </label>` : ""}
           <div class="panel" style="padding:12px;margin-bottom:12px">
             <div class="panel-head">
               <h3>${isAcc ? "Weights (lb, optional)" : "Available Weights (lb)"}</h3>
               <button type="button" class="btn primary small-btn" id="addWeightRowBtn">+ Add Weight</button>
             </div>
             <div class="muted small" style="display:grid;grid-template-columns:1fr 1fr 34px;gap:6px;margin-bottom:4px">
-              <span>Weight (lb)</span><span>${qtyCol}</span><span></span>
+              <span>Weight (lb)</span><span id="wQtyColHdr">${initPair ? "Pairs" : "Qty"}</span><span></span>
             </div>
             <div id="weightRowsWrap"></div>
           </div>`;
+        if (HG.$("cfgIsPair")) {
+          HG.$("cfgIsPair").addEventListener("change", () => {
+            const qCol = getQtyCol();
+            if (HG.$("wQtyColHdr")) HG.$("wQtyColHdr").textContent = qCol;
+            renderWeightRows(rowsArr, qCol);
+          });
+        }
         HG.$("addWeightRowBtn").addEventListener("click", () => {
           const last = rowsArr.length ? Number(rowsArr[rowsArr.length - 1].weight) : 0;
           rowsArr.push({ weight: !Number.isNaN(last) && last > 0 ? last + 5 : 10, qty: 1 });
-          renderWeightRows(rowsArr, qtyCol);
+          renderWeightRows(rowsArr, getQtyCol());
         });
-        renderWeightRows(rowsArr, qtyCol);
+        renderWeightRows(rowsArr, getQtyCol());
       } else if (c === "barbell") {
         box.innerHTML = `<label class="field"><span>Bar weight (lbs)</span>
           <input id="cfgBarWeight" type="number" step="0.5" value="${cfg.bar_weight ?? 45}"></label>`;
@@ -543,12 +561,12 @@
           renderPlateRows();
         });
         renderPlateRows();
-      } else if (c === "attachments") {
+      } else if (c === "loading_pin") {
         const isPlateLoaded = cfg.plate_loaded !== undefined ? Boolean(cfg.plate_loaded) : (cfg.min === undefined);
         box.innerHTML = `
           <label class="field"><span>Weight Source</span>
             <select id="cfgWeightSrc">
-              <option value="plates" ${isPlateLoaded ? "selected" : ""}>Plate-Loaded (uses free weights)</option>
+              <option value="plates" ${isPlateLoaded ? "selected" : ""}>Plate-Loaded</option>
               <option value="stack" ${!isPlateLoaded ? "selected" : ""}>Weight Stack</option>
             </select>
           </label>
@@ -576,7 +594,7 @@
       HG.$("eqErr").textContent = "";
       const c = HG.$("eqCat").value;
       const newCfg = {};
-      if (c === "dumbbells" || c === "kettlebells" || c === "accessory") {
+      if (c === "free_weights" || c === "accessory") {
         const srcRows = c === "accessory" ? accWeightRows : weightRows;
         const qtyMap = {};
         srcRows.forEach((item) => {
@@ -596,7 +614,7 @@
             newCfg.quantities = qtyMap;
           }
         }
-        if (c === "dumbbells") newCfg.pair = true;
+        if (c === "free_weights") newCfg.pair = Boolean(HG.$("cfgIsPair")?.checked);
       } else if (c === "barbell") {
         newCfg.bar_weight = parseFloat(HG.$("cfgBarWeight")?.value || "45") || 45;
       } else if (c === "plates") {
@@ -610,7 +628,7 @@
           }
         });
         newCfg.pairs = pairs;
-      } else if (c === "attachments") {
+      } else if (c === "loading_pin") {
         const src = HG.$("cfgWeightSrc")?.value || "plates";
         if (src === "plates") {
           newCfg.plate_loaded = true;
@@ -649,74 +667,180 @@
     const primSet = new Set(existing?.primary_muscles || []);
     const secSet = new Set(existing?.secondary_muscles || []);
 
-    const selectableCats = eqCategories.filter((c) => c !== "plates" && c !== "accessory" && availCategories.includes(c));
-    const availAccessories = availEquipment.filter((eq) => eq.category === "accessory");
+    const byCat = (cat) =>
+      availEquipment
+        .filter((eq) => eq.category === cat)
+        .sort((a, b) => a.name.localeCompare(b.name));
 
-    const selectedCats = new Set();
-    const selectedAccIds = new Set();
+    const freeWeights = byCat("free_weights");
+    const barbells = byCat("barbell");
+    const loadingPins = byCat("loading_pin");
+    const stations = byCat("stations");
+    const benches = byCat("bench");
+    const attachments = byCat("attachments");
+    const accessories = byCat("accessory");
+
+    const reqCats = existing ? (existing.required_equipment || [existing.equipment_category]) : [];
+    const reqIds = new Set((existing?.required_equipment_ids || []).map((id) => Number(id)));
+
+    // Resolve initial Load Source (single-select: "bodyweight" | "eq:<id>")
+    let selLoad = "bodyweight";
     if (existing) {
-      const reqCats = existing.required_equipment || [existing.equipment_category];
-      for (const c of reqCats) {
-        if (c && c !== "plates" && c !== "accessory") selectedCats.add(c);
-      }
-      for (const id of existing.required_equipment_ids || []) {
-        const nid = Number(id);
-        if (availAccessories.some((a) => a.id === nid)) selectedAccIds.add(nid);
-      }
+      const loadItem =
+        [...barbells, ...freeWeights, ...loadingPins].find((eq) => reqIds.has(eq.id)) ||
+        (reqCats.includes("barbell") && barbells[0]) ||
+        (reqCats.includes("free_weights") && freeWeights[0]) ||
+        (reqCats.includes("loading_pin") && loadingPins[0]) ||
+        null;
+      selLoad = loadItem ? `eq:${loadItem.id}` : "bodyweight";
+    } else if (freeWeights.length) {
+      selLoad = `eq:${freeWeights[0].id}`;
+    } else if (barbells.length) {
+      selLoad = `eq:${barbells[0].id}`;
     }
 
-    const eqTypeChipsHtml = selectableCats
-      .map(
-        (c) =>
-          `<label class="chip-check"><input type="checkbox" class="req-eq-cat" value="${c}" ${selectedCats.has(c) ? "checked" : ""}><span>${fmtCat(c)}</span></label>`
-      )
+    // Resolve initial single-select Station, Bench, Attachment ("" = None, or String(eq.id))
+    const pickInitialSingle = (items, cat) => {
+      if (!existing) return "";
+      const byId = items.find((eq) => reqIds.has(eq.id));
+      if (byId) return String(byId.id);
+      if (reqCats.includes(cat) && items.length === 1) return String(items[0].id);
+      return "";
+    };
+    let selStation = pickInitialSingle(stations, "stations");
+    let selBench = pickInitialSingle(benches, "bench");
+    let selAttachment = pickInitialSingle(attachments, "attachments");
+    const selAccIds = new Set(accessories.filter((eq) => reqIds.has(eq.id)).map((eq) => eq.id));
+
+    const barLabel = (eq) => {
+      const bw = eq.config?.bar_weight;
+      return bw ? `${eq.name} (${fmtWeight(bw)} lb)` : eq.name;
+    };
+    const radioChip = (cls, val, label, active, activeCls = "active") =>
+      `<button type="button" class="eq-radio-chip ${cls} ${active ? activeCls : ""}" data-val="${HG.escapeHtml(val)}"><span class="eq-radio-dot"></span><span>${HG.escapeHtml(label)}</span></button>`;
+
+    const loadGroupsHtml = [
+      freeWeights.length
+        ? `<div class="eq-sub-group"><div class="eq-group-label">Free Weights</div><div class="muscle-checks">${freeWeights
+            .map((eq) => radioChip("ex-load-opt", `eq:${eq.id}`, eq.name, selLoad === `eq:${eq.id}`))
+            .join("")}</div></div>`
+        : "",
+      barbells.length
+        ? `<div class="eq-sub-group"><div class="eq-group-label">Barbells</div><div class="muscle-checks">${barbells
+            .map((eq) => radioChip("ex-load-opt", `eq:${eq.id}`, barLabel(eq), selLoad === `eq:${eq.id}`))
+            .join("")}</div></div>`
+        : "",
+      `<div class="eq-sub-group"><div class="eq-group-label">Other</div><div class="muscle-checks">${radioChip(
+        "ex-load-opt",
+        "bodyweight",
+        "Bodyweight",
+        selLoad === "bodyweight"
+      )}${loadingPins
+        .map((eq) => radioChip("ex-load-opt", `eq:${eq.id}`, eq.name, selLoad === `eq:${eq.id}`))
+        .join("")}</div></div>`,
+    ]
+      .filter(Boolean)
       .join("");
 
-    const accChipsHtml = availAccessories
-      .map(
-        (eq) =>
-          `<label class="chip-check"><input type="checkbox" class="req-acc-id" value="${eq.id}" ${selectedAccIds.has(eq.id) ? "checked" : ""}><span>${HG.escapeHtml(eq.name)}</span></label>`
-      )
-      .join("");
+    const stationPanelHtml = stations.length
+      ? `<div class="panel eq-sec-panel"><div class="eq-sec-title">Station</div><div class="muscle-checks">${radioChip(
+          "ex-station-opt",
+          "",
+          "None",
+          selStation === "",
+          "active-blue"
+        )}${stations
+          .map((eq) => radioChip("ex-station-opt", String(eq.id), eq.name, selStation === String(eq.id), "active-blue"))
+          .join("")}</div></div>`
+      : "";
+
+    const benchPanelHtml = benches.length
+      ? `<div class="panel eq-sec-panel"><div class="eq-sec-title">Bench</div><div class="muscle-checks">${radioChip(
+          "ex-bench-opt",
+          "",
+          "None",
+          selBench === "",
+          "active-blue"
+        )}${benches
+          .map((eq) => radioChip("ex-bench-opt", String(eq.id), eq.name, selBench === String(eq.id), "active-blue"))
+          .join("")}</div></div>`
+      : "";
+
+    const attPanelHtml = attachments.length
+      ? `<div class="panel eq-sec-panel"><div class="eq-sec-title">Attachment</div><div class="muscle-checks">${radioChip(
+          "ex-att-opt",
+          "",
+          "None",
+          selAttachment === "",
+          "active-blue"
+        )}${attachments
+          .map((eq) => radioChip("ex-att-opt", String(eq.id), eq.name, selAttachment === String(eq.id), "active-blue"))
+          .join("")}</div></div>`
+      : "";
+
+    const accPanelHtml = accessories.length
+      ? `<div class="panel eq-sec-panel"><div class="eq-sec-title">Accessories</div><div class="muscle-checks">${accessories
+          .map(
+            (eq) =>
+              `<label class="chip-check"><input type="checkbox" class="req-acc-id" value="${eq.id}" ${selAccIds.has(eq.id) ? "checked" : ""}><span>${HG.escapeHtml(eq.name)}</span></label>`
+          )
+          .join("")}</div></div>`
+      : "";
 
     HG.openModal(
       existing ? `Edit Exercise: ${existing.name}` : "Add Exercise",
       `<form id="exForm">
-        <label class="field"><span>Exercise Name</span><input id="exName" required value="${HG.escapeHtml(existing?.name || "")}" placeholder="e.g. Cable Woodchop"></label>
-        <div class="field"><span>Equipment Type</span>
-          <div class="muscle-checks">${eqTypeChipsHtml}</div>
+        <label class="field"><span>Exercise Name</span><input id="exName" required value="${HG.escapeHtml(existing?.name || "")}" placeholder="e.g. Cable Face Pull"></label>
+
+        <div class="ex-tab-bar" role="tablist">
+          <button type="button" class="ex-tab-btn active" id="exTabEquip" role="tab" aria-selected="true">Equipment</button>
+          <button type="button" class="ex-tab-btn" id="exTabDetails" role="tab" aria-selected="false">Details &amp; Muscles</button>
         </div>
-        ${availAccessories.length ? `<div class="field"><span>Accessories (optional)</span>
-          <div class="muscle-checks">${accChipsHtml}</div>
-        </div>` : ""}
-        <div class="grid-2">
-          <label class="field"><span>Laterality</span>
-            <select id="exLat">
-              <option value="bilateral" ${(existing?.laterality || "bilateral") === "bilateral" ? "selected" : ""}>Bilateral (Simultaneous)</option>
-              <option value="unilateral" ${existing?.laterality === "unilateral" ? "selected" : ""}>Unilateral (Left &amp; Right)</option>
-            </select>
-          </label>
-          <label class="field"><span>Load Type</span>
-            <select id="exLoad">
-              <option value="total" ${(existing?.load_type || "total") === "total" ? "selected" : ""}>Total Weight</option>
-              <option value="per_hand" ${existing?.load_type === "per_hand" ? "selected" : ""}>Per Hand (2 DBs = x2 vol)</option>
-              <option value="per_side" ${existing?.load_type === "per_side" ? "selected" : ""}>Per Side (L+R vol)</option>
-              <option value="bodyweight" ${existing?.load_type === "bodyweight" ? "selected" : ""}>Bodyweight (+lb)</option>
-              <option value="timed" ${existing?.load_type === "timed" ? "selected" : ""}>Timed / Hold (sec)</option>
-            </select>
-          </label>
-        </div>
-        <div class="field"><span>Primary Muscles</span>
-          <div class="muscle-checks">
-            ${muscleGroups.map((m) => `<label class="chip-check"><input type="checkbox" class="prim-m" value="${m}" ${primSet.has(m) ? "checked" : ""}><span>${m}</span></label>`).join("")}
+
+        <div id="exPaneEquip" style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
+          <div class="panel eq-sec-panel">
+            <div class="eq-sec-title">Load Source</div>
+            ${loadGroupsHtml}
           </div>
+          ${stationPanelHtml}
+          ${benchPanelHtml}
+          ${attPanelHtml}
+          ${accPanelHtml}
+          <div class="eq-summary-bar"><span class="muted">Selected: </span><strong id="exEquipSummary"></strong></div>
         </div>
-        <div class="field"><span>Secondary Muscles (optional)</span>
-          <div class="muscle-checks">
-            ${muscleGroups.map((m) => `<label class="chip-check"><input type="checkbox" class="sec-m" value="${m}" ${secSet.has(m) ? "checked" : ""}><span>${m}</span></label>`).join("")}
+
+        <div id="exPaneDetails" hidden style="margin-bottom:12px">
+          <div class="grid-2">
+            <label class="field"><span>Laterality</span>
+              <select id="exLat">
+                <option value="bilateral" ${(existing?.laterality || "bilateral") === "bilateral" ? "selected" : ""}>Bilateral (Simultaneous)</option>
+                <option value="unilateral" ${existing?.laterality === "unilateral" ? "selected" : ""}>Unilateral (Left &amp; Right)</option>
+              </select>
+            </label>
+            <label class="field"><span>Load Type</span>
+              <select id="exLoad">
+                <option value="total" ${(existing?.load_type || "total") === "total" ? "selected" : ""}>Total Weight</option>
+                <option value="per_hand" ${existing?.load_type === "per_hand" ? "selected" : ""}>Per Hand (2 DBs = x2 vol)</option>
+                <option value="per_side" ${existing?.load_type === "per_side" ? "selected" : ""}>Per Side (L+R vol)</option>
+                <option value="bodyweight" ${existing?.load_type === "bodyweight" ? "selected" : ""}>Bodyweight</option>
+                <option value="timed" ${existing?.load_type === "timed" ? "selected" : ""}>Timed / Hold (sec)</option>
+              </select>
+            </label>
           </div>
+          <div class="field"><span>Primary Muscles</span>
+            <div class="muscle-checks">
+              ${muscleGroups.map((m) => `<label class="chip-check"><input type="checkbox" class="prim-m" value="${m}" ${primSet.has(m) ? "checked" : ""}><span>${m}</span></label>`).join("")}
+            </div>
+          </div>
+          <div class="field"><span>Secondary Muscles (optional)</span>
+            <div class="muscle-checks">
+              ${muscleGroups.map((m) => `<label class="chip-check"><input type="checkbox" class="sec-m" value="${m}" ${secSet.has(m) ? "checked" : ""}><span>${m}</span></label>`).join("")}
+            </div>
+          </div>
+          <label class="field"><span>Reference URL (optional)</span><input id="exUrl" type="url" value="${HG.escapeHtml(existing?.url || "")}" placeholder="https://youtube.com/..."></label>
+          <label class="field"><span>Notes (optional)</span><textarea id="exNotes" rows="2" maxlength="300" placeholder="Optional form cues...">${HG.escapeHtml(existing?.notes || "")}</textarea></label>
         </div>
-        <label class="field"><span>Reference URL (optional)</span><input id="exUrl" type="url" value="${HG.escapeHtml(existing?.url || "")}" placeholder="https://youtube.com/..."></label>
+
         <div class="err" id="exErr"></div>
         <div style="display:flex;flex-direction:column;gap:8px">
           <button class="btn primary full" type="submit">${existing ? "Save Changes" : "Add Exercise"}</button>
@@ -727,6 +851,79 @@
 
     HG.enhanceSelect(HG.$("exLat"));
     HG.enhanceSelect(HG.$("exLoad"));
+
+    const setExTab = (tab) => {
+      const isEq = tab === "equip";
+      HG.$("exTabEquip").classList.toggle("active", isEq);
+      HG.$("exTabEquip").setAttribute("aria-selected", String(isEq));
+      HG.$("exTabDetails").classList.toggle("active", !isEq);
+      HG.$("exTabDetails").setAttribute("aria-selected", String(!isEq));
+      HG.$("exPaneEquip").hidden = !isEq;
+      HG.$("exPaneDetails").hidden = isEq;
+    };
+    HG.$("exTabEquip").addEventListener("click", () => setExTab("equip"));
+    HG.$("exTabDetails").addEventListener("click", () => setExTab("details"));
+
+    const eqById = new Map(availEquipment.map((eq) => [eq.id, eq]));
+    const syncSummary = () => {
+      const parts = [];
+      if (selLoad === "bodyweight") {
+        parts.push("Bodyweight");
+      } else if (selLoad.startsWith("eq:")) {
+        const eq = eqById.get(parseInt(selLoad.slice(3), 10));
+        if (eq) parts.push(eq.category === "barbell" ? barLabel(eq) : eq.name);
+      }
+      if (selStation) {
+        const eq = eqById.get(parseInt(selStation, 10));
+        if (eq) parts.push(eq.name);
+      }
+      if (selBench) {
+        const eq = eqById.get(parseInt(selBench, 10));
+        if (eq) parts.push(eq.name);
+      }
+      if (selAttachment) {
+        const eq = eqById.get(parseInt(selAttachment, 10));
+        if (eq) parts.push(eq.name);
+      }
+      document.querySelectorAll("#exPaneEquip .req-acc-id:checked").forEach((inp) => {
+        const eq = eqById.get(parseInt(inp.value, 10));
+        if (eq) parts.push(eq.name);
+      });
+      const el = HG.$("exEquipSummary");
+      if (el) el.textContent = parts.join(" · ") || "Bodyweight";
+    };
+
+    const bindRadio = (selector, activeCls, onPick) => {
+      const btns = document.querySelectorAll(selector);
+      btns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          btns.forEach((b) => b.classList.remove(activeCls));
+          btn.classList.add(activeCls);
+          onPick(btn.dataset.val);
+          syncSummary();
+        });
+      });
+    };
+
+    bindRadio("#exPaneEquip .ex-load-opt", "active", (val) => {
+      selLoad = val;
+      if (!existing) {
+        const loadSel = HG.$("exLoad");
+        if (val === "bodyweight") {
+          loadSel.value = "bodyweight";
+        } else if (val.startsWith("eq:")) {
+          const eq = eqById.get(parseInt(val.slice(3), 10));
+          if (eq && eq.category === "free_weights" && eq.config?.pair) loadSel.value = "per_hand";
+          else loadSel.value = "total";
+        }
+        loadSel.dispatchEvent(new Event("change"));
+      }
+    });
+    bindRadio("#exPaneEquip .ex-station-opt", "active-blue", (val) => { selStation = val; });
+    bindRadio("#exPaneEquip .ex-bench-opt", "active-blue", (val) => { selBench = val; });
+    bindRadio("#exPaneEquip .ex-att-opt", "active-blue", (val) => { selAttachment = val; });
+    document.querySelectorAll("#exPaneEquip .req-acc-id").forEach((inp) => inp.addEventListener("change", syncSummary));
+    syncSummary();
 
     const delExBtn = HG.$("delExBtn");
     if (delExBtn && existing) {
@@ -746,19 +943,36 @@
     HG.$("exForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       HG.$("exErr").textContent = "";
-      const reqCats = [...document.querySelectorAll(".req-eq-cat:checked")].map((c) => c.value);
-      const reqAccIds = [...document.querySelectorAll(".req-acc-id:checked")].map((c) => parseInt(c.value, 10));
+      const outIds = [];
+      const outCats = [];
+      if (selLoad === "bodyweight") {
+        outCats.push("bodyweight");
+      } else if (selLoad.startsWith("eq:")) {
+        outIds.push(parseInt(selLoad.slice(3), 10));
+      }
+      if (selStation) outIds.push(parseInt(selStation, 10));
+      if (selBench) outIds.push(parseInt(selBench, 10));
+      if (selAttachment) outIds.push(parseInt(selAttachment, 10));
+      document.querySelectorAll("#exPaneEquip .req-acc-id:checked").forEach((c) => {
+        outIds.push(parseInt(c.value, 10));
+      });
       const prim = [...document.querySelectorAll(".prim-m:checked")].map((c) => c.value);
       const sec = [...document.querySelectorAll(".sec-m:checked")].map((c) => c.value);
+      if (!prim.length) {
+        setExTab("details");
+        HG.$("exErr").textContent = "Select at least one primary muscle group.";
+        return;
+      }
       const payload = {
         name: HG.$("exName").value.trim(),
-        required_equipment: reqCats,
-        required_equipment_ids: reqAccIds,
+        required_equipment_ids: outIds,
+        ...(outCats.length ? { required_equipment: outCats } : {}),
         laterality: HG.$("exLat").value,
         load_type: HG.$("exLoad").value,
         primary_muscles: prim,
         secondary_muscles: sec,
         url: HG.$("exUrl").value.trim(),
+        notes: HG.$("exNotes").value.trim(),
       };
       try {
         if (existing) {

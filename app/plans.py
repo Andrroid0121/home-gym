@@ -88,13 +88,13 @@ def _estimate_day_stats(exercises, *, gdb=None, user_id=None, plan_id=None, day_
             rounds = max(max(1, int(e.get("sets") or 3)) for e in grp)
             rest_sec = max(int(e.get("rest_sec") or 90) for e in grp)
             rest_total = max(0, rounds - 1) * rest_sec + rounds * (len(grp) - 1) * 15
-            setup_total = sum(75 if e.get("equipment_category") in ("barbell", "attachments") else 45 for e in grp)
+            setup_total = sum(75 if e.get("equipment_category") in ("barbell", "loading_pin") else 45 for e in grp)
         else:
             e = grp[0]
             sets = max(1, int(e.get("sets") or 3))
             rest_sec = int(e.get("rest_sec") or 90)
             rest_total = max(0, sets - 1) * rest_sec
-            setup_total = 90 if e.get("equipment_category") in ("barbell", "attachments") else 60
+            setup_total = 90 if e.get("equipment_category") in ("barbell", "loading_pin") else 60
 
         formula_sec += work_total + rest_total + setup_total
 

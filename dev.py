@@ -96,8 +96,13 @@ def seed_dev_gym_data():
         # 1. Sample Home Gym Equipment
         create_equipment_record(gdb, {
             "name": "Hex Dumbbells",
-            "category": "dumbbells",
+            "category": "free_weights",
             "config": {"weights": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50], "pair": True},
+        })
+        create_equipment_record(gdb, {
+            "name": "Resistance Bands",
+            "category": "free_weights",
+            "config": {"weights": [10, 20, 30, 50], "pair": False},
         })
         create_equipment_record(gdb, {
             "name": "Olympic Barbell",
@@ -110,9 +115,29 @@ def seed_dev_gym_data():
             "config": {"pairs": {"45": 2, "35": 1, "25": 2, "10": 2, "5": 2, "2.5": 2}},
         })
         create_equipment_record(gdb, {
-            "name": "Cable Pulley",
-            "category": "attachments",
+            "name": "Loading Pin",
+            "category": "loading_pin",
             "config": {"plate_loaded": True, "ratio": "1:1"},
+        })
+        create_equipment_record(gdb, {
+            "name": "High Pulley",
+            "category": "stations",
+            "config": {},
+        })
+        create_equipment_record(gdb, {
+            "name": "Low Pulley",
+            "category": "stations",
+            "config": {},
+        })
+        create_equipment_record(gdb, {
+            "name": "Tricep Rope",
+            "category": "attachments",
+            "config": {},
+        })
+        create_equipment_record(gdb, {
+            "name": "Wrist Roller",
+            "category": "attachments",
+            "config": {},
         })
         create_equipment_record(gdb, {
             "name": "Tricep Rope",
@@ -121,7 +146,7 @@ def seed_dev_gym_data():
         })
         create_equipment_record(gdb, {
             "name": "Power Rack",
-            "category": "rack",
+            "category": "stations",
             "config": {},
         })
         create_equipment_record(gdb, {

@@ -8,16 +8,15 @@ from app.database import get_gdb
 from core.db import now_iso
 
 EQUIPMENT_CATEGORIES = (
-    "dumbbells",
+    "free_weights",
     "barbell",
     "plates",
-    "attachments",
-    "kettlebells",
+    "loading_pin",
+    "stations",
     "bench",
-    "rack",
-    "anchors",
-    "bodyweight",
+    "attachments",
     "accessory",
+    "bodyweight",
 )
 
 MUSCLE_GROUPS = (
@@ -64,14 +63,15 @@ def summarize_equipment_config(category, cfg):
     """Human-readable summary of available weights/settings for an equipment entry."""
     if not isinstance(cfg, dict):
         return ""
-    if category in ("dumbbells", "kettlebells", "accessory"):
-        weights = sorted({float(w) for w in (cfg.get("weights") or []) if _is_num(w)})
+    if category in ("free_weights", "accessory"):
+        weights = sorted({float(w) for w in (cfg.get("weights") or []) if _is_num(w) and float(w) > 0})
         if weights:
             lo = _fmt_w(weights[0])
             hi = _fmt_w(weights[-1])
+            is_pair = bool(cfg.get("pair", False))
             if len(weights) == 1:
-                return f"{lo} lb pair" if (category == "dumbbells" and cfg.get("pair", True)) else f"{lo} lb"
-            kind = "pairs" if (category == "dumbbells" and cfg.get("pair", True)) else "weights"
+                return f"{lo} lb pair" if is_pair else f"{lo} lb"
+            kind = "pairs" if is_pair else "weights"
             return f"{len(weights)} {kind}: {lo}-{hi} lb"
         if category != "accessory" and _is_num(cfg.get("min")) and _is_num(cfg.get("max")):
             inc = cfg.get("increment", 5)
@@ -91,7 +91,7 @@ def summarize_equipment_config(category, cfg):
                 total += w * 2 * c
         if parts:
             return f"Pairs: {', '.join(parts)} ({_fmt_w(total)} lb total plates)"
-    elif category == "attachments":
+    elif category == "loading_pin":
         bits = []
         if cfg.get("plate_loaded", True):
             bits.append("Plate-loaded")
@@ -162,21 +162,23 @@ def exercise_dict(row, avail_cats=None, eq_by_id=None, avail_by_cat=None):
     ids_raw = row["required_equipment_ids_json"] if "required_equipment_ids_json" in row.keys() else "[]"
     req_ids = [int(x) for x in _parse_json_safe(ids_raw, []) if _is_num(x)]
 
-    acc_names = []
+    matched_items = []
     if req_ids and eq_by_id is not None:
+        cat_order = {c: i for i, c in enumerate(EQUIPMENT_CATEGORIES)}
         for eid in req_ids:
-            if eid in eq_by_id and eq_by_id[eid]["category"] == "accessory":
-                acc_names.append(eq_by_id[eid]["name"])
+            if eid in eq_by_id:
+                matched_items.append(eq_by_id[eid])
+        matched_items.sort(key=lambda it: (cat_order.get(it["category"], 99), it["name"].lower()))
 
-    eq_names = []
-    has_other = any(c != "plates" for c in req_eq) or bool(acc_names)
+    cats_with_ids = {it["category"] for it in matched_items}
+    eq_names = [it["name"] for it in matched_items]
+    has_other = any(c != "plates" for c in req_eq) or bool(matched_items)
     for cat in req_eq:
         if cat == "plates" and has_other:
             continue
-        if cat == "accessory" and acc_names:
+        if cat in cats_with_ids:
             continue
         eq_names.append(cat.replace("_", " ").title())
-    eq_names.extend(acc_names)
 
     d = {
         "id": row["id"],
@@ -196,16 +198,9 @@ def exercise_dict(row, avail_cats=None, eq_by_id=None, avail_by_cat=None):
         "created_at": row["created_at"],
     }
     if avail_cats is not None:
-        cats_ok = all(c in avail_cats for c in req_eq)
-        if req_ids and eq_by_id is not None:
-            acc_ok = all(
-                eq_by_id[eid]["available"]
-                for eid in req_ids
-                if eid in eq_by_id and eq_by_id[eid]["category"] == "accessory"
-            )
-            d["available_in_gym"] = cats_ok and acc_ok
-        else:
-            d["available_in_gym"] = cats_ok
+        cats_ok = all(c in avail_cats for c in req_eq if c not in cats_with_ids)
+        ids_ok = all(it["available"] for it in matched_items)
+        d["available_in_gym"] = cats_ok and ids_ok
     return d
 
 
