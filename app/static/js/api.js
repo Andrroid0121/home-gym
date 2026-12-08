@@ -246,7 +246,6 @@ window.HG = {
     if (!wrap || !sel) return;
 
     const muscles = [...new Set(exercises.flatMap((e) => e.primary_muscles || []))].sort();
-    const eqNames = [...new Set(exercises.flatMap((e) => e.equipment_names || [this.fmtEquipCat(e.equipment_category)]).filter(Boolean))].sort();
 
     wrap.innerHTML = `
       <input type="search" class="ep-q" placeholder="Search exercises...">
@@ -254,24 +253,17 @@ window.HG = {
         <option value="">All muscles</option>
         ${muscles.map((m) => `<option value="${this.escapeHtml(m)}">${this.escapeHtml(m)}</option>`).join("")}
       </select>
-      <select class="ep-e">
-        <option value="">All equipment</option>
-        ${eqNames.map((n) => `<option value="${this.escapeHtml(n)}">${this.escapeHtml(n)}</option>`).join("")}
-      </select>
     `;
 
     const qInp = wrap.querySelector(".ep-q");
     const mSel = wrap.querySelector(".ep-m");
-    const eSel = wrap.querySelector(".ep-e");
 
     const refresh = () => {
       const q = qInp.value.trim().toLowerCase();
       const m = mSel.value;
-      const eq = eSel.value;
       const filtered = exercises.filter((e) => {
         const names = e.equipment_names && e.equipment_names.length ? e.equipment_names : [this.fmtEquipCat(e.equipment_category)];
         if (m && !(e.primary_muscles || []).includes(m) && !(e.secondary_muscles || []).includes(m)) return false;
-        if (eq && !names.includes(eq)) return false;
         if (q && !e.name.toLowerCase().includes(q) && !names.some((n) => n.toLowerCase().includes(q))) return false;
         return true;
       });
@@ -286,9 +278,7 @@ window.HG = {
 
     qInp.addEventListener("input", refresh);
     mSel.addEventListener("change", refresh);
-    eSel.addEventListener("change", refresh);
     this.enhanceSelect(mSel);
-    this.enhanceSelect(eSel);
     this.enhanceSelect(sel);
     refresh();
   },
