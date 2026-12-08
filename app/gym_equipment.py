@@ -35,6 +35,19 @@ MUSCLE_GROUPS = (
     "Lower Back",
 )
 
+EQUIPMENT_DISPLAY_ORDER = (
+    "free_weights",
+    "barbell",
+    "other",
+    "bodyweight",
+    "stations",
+    "bench",
+    "attachments",
+    "accessory",
+    "plates",
+)
+_DISPLAY_RANK = {c: i for i, c in enumerate(EQUIPMENT_DISPLAY_ORDER)}
+
 LATERALITIES = ("bilateral", "unilateral")
 LOAD_TYPES = ("total", "per_hand", "per_side", "bodyweight", "timed")
 
@@ -164,21 +177,21 @@ def exercise_dict(row, avail_cats=None, eq_by_id=None, avail_by_cat=None):
 
     matched_items = []
     if req_ids and eq_by_id is not None:
-        cat_order = {c: i for i, c in enumerate(EQUIPMENT_CATEGORIES)}
         for eid in req_ids:
             if eid in eq_by_id:
                 matched_items.append(eq_by_id[eid])
-        matched_items.sort(key=lambda it: (cat_order.get(it["category"], 99), it["name"].lower()))
 
     cats_with_ids = {it["category"] for it in matched_items}
-    eq_names = [it["name"] for it in matched_items]
+    name_entries = [(it["category"], it["name"]) for it in matched_items]
     has_other = any(c != "plates" for c in req_eq) or bool(matched_items)
     for cat in req_eq:
         if cat == "plates" and has_other:
             continue
         if cat in cats_with_ids:
             continue
-        eq_names.append(cat.replace("_", " ").title())
+        name_entries.append((cat, cat.replace("_", " ").title()))
+    name_entries.sort(key=lambda pair: (_DISPLAY_RANK.get(pair[0], 99), pair[1].lower()))
+    eq_names = [name for _cat, name in name_entries]
 
     d = {
         "id": row["id"],

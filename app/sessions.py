@@ -169,11 +169,14 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
             req_cats = json.loads(se["required_equipment_json"] or "[]")
         except (KeyError, TypeError, ValueError):
             req_cats = []
-        setup_items = [
-            eq_by_id[eid]["name"]
+        setup_rank = {"stations": 0, "bench": 1, "attachments": 2, "accessory": 3}
+        setup_rows = [
+            eq_by_id[eid]
             for eid in req_ids
-            if eid in eq_by_id and eq_by_id[eid]["category"] in ("stations", "bench", "attachments", "accessory")
+            if eid in eq_by_id and eq_by_id[eid]["category"] in setup_rank
         ]
+        setup_rows.sort(key=lambda it: (setup_rank[it["category"]], it["name"].lower()))
+        setup_items = [it["name"] for it in setup_rows]
         other_items = [eq_by_id[eid] for eid in req_ids if eid in eq_by_id and eq_by_id[eid]["category"] == "other"]
         if other_items:
             uses_plate_pin = any(json.loads(it["config_json"] or "{}").get("plate_loaded") is True for it in other_items)

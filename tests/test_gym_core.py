@@ -103,7 +103,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert "Barbell Bench Press" in names_all
     # Plates are implied and hidden from display names; equipment displays by type
     bb_bench = next(e for e in avail_with_all if e["name"] == "Barbell Bench Press")
-    assert bb_bench["equipment_names"] == ["Barbell", "Bench", "Stations"]
+    assert bb_bench["equipment_names"] == ["Barbell", "Stations", "Bench"]
 
     # Member can see added equipment, but cannot edit or delete it
     member_eq = member.get("/api/equipment").get_json()["equipment"]
@@ -132,7 +132,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert r_ok_ex.get_json()["url"] == "https://example.com/cable-chop"
     assert r_ok_ex.get_json()["required_equipment"] == ["other", "accessory"]
     assert r_ok_ex.get_json()["required_equipment_ids"] == [rope_id]
-    assert r_ok_ex.get_json()["equipment_names"] == ["Tricep Rope", "Other"]
+    assert r_ok_ex.get_json()["equipment_names"] == ["Other", "Tricep Rope"]
 
     # Member can see the exercise, but cannot edit or delete it
     assert member.put(f"/api/admin/exercises/{ex_id}", json={"name": "Hacked"}).status_code == 403
