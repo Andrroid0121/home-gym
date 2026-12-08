@@ -1298,15 +1298,6 @@ textarea {
   text-overflow: ellipsis;
 }
 
-.ov-row-sub {
-  font-size: 0.8rem;
-  color: var(--muted);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .ov-row-right {
   display: flex;
   align-items: center;

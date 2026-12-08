@@ -269,13 +269,6 @@
     return { done, total };
   }
 
-  function formatOverviewSubline(ex) {
-    const repRange = ex.target_rep_min === ex.target_rep_max
-      ? `${ex.target_rep_min}`
-      : `${ex.target_rep_min}-${ex.target_rep_max}`;
-    return `${ex.target_sets} × ${repRange}${ex.load_type === "timed" ? "s hold" : " reps"}`;
-  }
-
   function renderActiveSession(root) {
     stopElapsedClock();
     stopHoldTimer();
@@ -379,11 +372,9 @@
       const badgeHtml = done
         ? `<span class="pill">✓ ${counts.done}/${counts.total}</span>`
         : `<span class="ov-progress${isCurrent || counts.done > 0 ? " active" : ""}">${counts.done}/${counts.total}</span>`;
-      const subline = formatOverviewSubline(ex);
       return `
         <div class="ov-row-main">
           <div class="ov-row-title">${HG.escapeHtml(ex.exercise_name)}</div>
-          <div class="ov-row-sub">${HG.escapeHtml(subline)}</div>
         </div>
         <div class="ov-row-right">
           ${badgeHtml}
