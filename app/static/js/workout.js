@@ -2,6 +2,7 @@
   const HG = window.HG;
   let activeSession = null;
   let activeExIndex = 0;
+  let workoutSubView = "overview"; // "overview" | "exercise"
   let elapsedTimer = null;
   let restRemaining = 0;
   let restEndMs = 0;
@@ -242,14 +243,40 @@
       await HG.ensureEquipment();
       if (activeSession.id !== prevId) {
         activeExIndex = firstIncompleteIndex(activeSession);
+        workoutSubView = "overview";
       } else if (activeExIndex >= activeSession.exercises.length) {
         activeExIndex = Math.max(0, activeSession.exercises.length - 1);
+      }
+      if (!activeSession.exercises.length) {
+        workoutSubView = "overview";
       }
       renderActiveSession(root);
     } else {
       activeExIndex = 0;
+      workoutSubView = "overview";
       await HG.renderStartView(root);
     }
+  }
+
+  function countExWorkingSets(ex) {
+    let done = 0;
+    let total = 0;
+    for (const st of ex?.sets || []) {
+      if (st.is_warmup) continue;
+      total += 1;
+      if (isSetComplete(ex, st)) done += 1;
+    }
+    return { done, total };
+  }
+
+  function formatOverviewSubline(ex) {
+    if (ex.setup_equipment && ex.setup_equipment.length) {
+      return ex.setup_equipment.join(" · ");
+    }
+    const repRange = ex.target_rep_min === ex.target_rep_max
+      ? `${ex.target_rep_min}`
+      : `${ex.target_rep_min}-${ex.target_rep_max}`;
+    return `${ex.target_sets} × ${repRange}${ex.load_type === "timed" ? "s hold" : " reps"}`;
   }
 
   function renderActiveSession(root) {
@@ -261,30 +288,17 @@
     const syncedAtMs = s._syncedAtMs;
     const isPaused = Boolean(s.is_paused);
 
-    const liveSetCounts = countWorkingSets(s);
-    const hasLiveVol = Number(s.total_volume_lb || 0) > 0;
-    root.innerHTML = `
-      <div class="session-banner${isPaused ? " paused" : ""}">
-        <div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            ${isPaused ? '<span class="pill amber">PAUSED</span>' : '<span class="pill">LIVE SESSION</span>'}
-            <strong style="font-size:1.15rem">${HG.escapeHtml(s.title)}</strong>
-          </div>
-          <div class="session-stats">
-            <span>Elapsed: <strong id="liveElapsed">00:00</strong></span>
-            <span>Sets: <strong id="liveSets">${liveSetCounts.done} / ${liveSetCounts.total}</strong></span>
-            <span id="liveVolumeWrap"${hasLiveVol ? "" : " hidden"}>Volume: <strong id="liveVolume">${HG.fmtVolume(s.total_volume_lb)}</strong></span>
-          </div>
-        </div>
-        <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn small-btn" id="addSessionExBtn">+ Add Exercise</button>
-          <button type="button" class="btn ${isPaused ? "blue" : ""} small-btn" id="pauseSessionBtn">${isPaused ? "Resume" : "Pause"}</button>
-          <button type="button" class="btn primary" id="endSessionBtn">End Session</button>
-          <button type="button" class="btn danger small-btn" id="cancelSessionBtn">Discard</button>
-        </div>
-      </div>
-      <div id="sessionExercisesWrap"></div>
-    `;
+    if (!s.exercises.length) {
+      workoutSubView = "overview";
+    }
+    if (activeExIndex < 0) activeExIndex = 0;
+    if (activeExIndex >= s.exercises.length) activeExIndex = Math.max(0, s.exercises.length - 1);
+
+    if (workoutSubView === "exercise") {
+      renderExerciseFocusView(root, s, isPaused);
+    } else {
+      renderOverviewView(root, s, isPaused);
+    }
 
     const tick = () => {
       const el = HG.$("liveElapsed");
@@ -296,6 +310,38 @@
     if (!isPaused) {
       elapsedTimer = setInterval(tick, 1000);
     }
+  }
+
+  function renderOverviewView(root, s, isPaused) {
+    const liveSetCounts = countWorkingSets(s);
+    const hasLiveVol = Number(s.total_volume_lb || 0) > 0;
+    const pct = liveSetCounts.total > 0 ? Math.min(100, Math.round((liveSetCounts.done / liveSetCounts.total) * 100)) : 0;
+
+    root.innerHTML = `
+      <div class="session-banner${isPaused ? " paused" : ""}">
+        <div class="session-banner-top">
+          <div class="session-banner-title">
+            ${isPaused ? '<span class="pill amber">PAUSED</span>' : '<span class="pill">LIVE</span>'}
+            <strong>${HG.escapeHtml(s.title)}</strong>
+          </div>
+          <strong class="session-clock" id="liveElapsed">00:00</strong>
+        </div>
+        <div class="session-stats">
+          <span>Sets: <strong id="liveSets">${liveSetCounts.done} / ${liveSetCounts.total}</strong></span>
+          <span id="liveVolumeWrap"${hasLiveVol ? "" : " hidden"}>Volume: <strong id="liveVolume">${HG.fmtVolume(s.total_volume_lb)}</strong></span>
+        </div>
+        <div class="session-progress" aria-hidden="true">
+          <div class="session-progress-fill" style="width:${pct}%"></div>
+        </div>
+        <div class="session-banner-actions">
+          <button type="button" class="btn small-btn" id="addSessionExBtn">+ Add Exercise</button>
+          <button type="button" class="btn ${isPaused ? "blue" : ""} small-btn" id="pauseSessionBtn">${isPaused ? "Resume" : "Pause"}</button>
+          <button type="button" class="btn primary small-btn" id="endSessionBtn">End Session</button>
+          <button type="button" class="btn danger small-btn" id="cancelSessionBtn">Discard</button>
+        </div>
+      </div>
+      <div id="sessionOverviewList" class="ov-list"></div>
+    `;
 
     HG.$("addSessionExBtn").addEventListener("click", openAddExerciseModal);
     HG.$("pauseSessionBtn").addEventListener("click", async () => {
@@ -316,56 +362,112 @@
       await renderWorkoutView();
     });
 
-    const wrap = HG.$("sessionExercisesWrap");
+    const listEl = HG.$("sessionOverviewList");
     if (!s.exercises.length) {
-      wrap.innerHTML = '<div class="card"><p class="muted">No exercises yet. Tap <strong>+ Add Exercise</strong> to start logging.</p></div>';
+      listEl.innerHTML = '<div class="card"><p class="muted">No exercises yet. Tap <strong>+ Add Exercise</strong> to start logging.</p></div>';
       return;
     }
 
-    if (activeExIndex < 0) activeExIndex = 0;
-    if (activeExIndex >= s.exercises.length) activeExIndex = s.exercises.length - 1;
+    const openExercise = (idx) => {
+      activeExIndex = idx;
+      workoutSubView = "exercise";
+      renderActiveSession(root);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
 
+    const buildRowContent = (ex, idx) => {
+      const done = isExerciseComplete(ex);
+      const counts = countExWorkingSets(ex);
+      const isCurrent = idx === activeExIndex && !done;
+      const badgeHtml = done
+        ? `<span class="pill">✓ ${counts.done}/${counts.total}</span>`
+        : `<span class="ov-progress${isCurrent || counts.done > 0 ? " active" : ""}">${counts.done}/${counts.total}</span>`;
+      const subline = formatOverviewSubline(ex);
+      return `
+        <div class="ov-row-main">
+          <div class="ov-row-title">${HG.escapeHtml(ex.exercise_name)}</div>
+          <div class="ov-row-sub">${HG.escapeHtml(subline)}</div>
+        </div>
+        <div class="ov-row-right">
+          ${badgeHtml}
+          <span class="ov-chev" aria-hidden="true">›</span>
+        </div>
+      `;
+    };
+
+    const renderedIndices = new Set();
+    s.exercises.forEach((item, i) => {
+      if (renderedIndices.has(i)) return;
+      const grp = getGroupInfo(s, i);
+      if (grp) {
+        const box = document.createElement("div");
+        box.className = "ov-group";
+        const hdr = document.createElement("div");
+        hdr.className = "ov-group-head";
+        hdr.innerHTML = `
+          <span class="pill blue">${HG.escapeHtml(grp.label)}</span>
+          <span class="muted small">${grp.totalRounds} round${grp.totalRounds === 1 ? "" : "s"}</span>
+        `;
+        box.appendChild(hdr);
+        grp.indices.forEach((gIdx) => {
+          renderedIndices.add(gIdx);
+          const gEx = s.exercises[gIdx];
+          const done = isExerciseComplete(gEx);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ov-group-row" + (done ? " done" : (gIdx === activeExIndex ? " current" : ""));
+          btn.innerHTML = buildRowContent(gEx, gIdx);
+          btn.addEventListener("click", () => openExercise(gIdx));
+          box.appendChild(btn);
+        });
+        listEl.appendChild(box);
+      } else {
+        renderedIndices.add(i);
+        const done = isExerciseComplete(item);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ov-row" + (done ? " done" : (i === activeExIndex ? " current" : ""));
+        btn.innerHTML = buildRowContent(item, i);
+        btn.addEventListener("click", () => openExercise(i));
+        listEl.appendChild(btn);
+      }
+    });
+  }
+
+  function renderExerciseFocusView(root, s, isPaused) {
     const totalEx = s.exercises.length;
     const ex = s.exercises[activeExIndex];
 
-    // Pager bar (Prev / Exercise X of Y / Next)
-    const pager = document.createElement("div");
-    pager.className = "ex-pager";
-    pager.innerHTML = `
-      <button type="button" class="btn small-btn" id="exPrevBtn" ${activeExIndex === 0 ? "disabled" : ""}>‹ Prev</button>
-      <span class="ex-pager-title">Exercise ${activeExIndex + 1} of ${totalEx}</span>
-      <button type="button" class="btn small-btn" id="exNextBtn" ${activeExIndex >= totalEx - 1 ? "disabled" : ""}>Next ›</button>
+    root.innerHTML = `
+      <div class="focus-topbar${isPaused ? " paused" : ""}">
+        <button type="button" class="focus-back-btn" id="backToOverviewBtn">‹ Workout</button>
+        <div class="focus-clock-wrap">
+          <span class="focus-dot${isPaused ? " paused" : ""}" aria-hidden="true"></span>
+          <strong class="focus-clock" id="liveElapsed">00:00</strong>
+          ${isPaused ? '<span class="pill amber" style="padding:1px 6px;font-size:0.68rem">PAUSED</span>' : ""}
+        </div>
+        <div class="focus-nav">
+          <button type="button" class="btn small-btn focus-nav-btn" id="exPrevBtn" aria-label="Previous exercise" ${activeExIndex === 0 ? "disabled" : ""}>‹</button>
+          <span class="focus-pos">${activeExIndex + 1}/${totalEx}</span>
+          <button type="button" class="btn small-btn focus-nav-btn" id="exNextBtn" aria-label="Next exercise" ${activeExIndex >= totalEx - 1 ? "disabled" : ""}>›</button>
+        </div>
+      </div>
+      <div id="sessionExercisesWrap"></div>
     `;
-    wrap.appendChild(pager);
 
-    // Clickable exercise pill strip
-    const dots = document.createElement("div");
-    dots.className = "ex-dots";
-    s.exercises.forEach((item, i) => {
-      const done = isExerciseComplete(item);
-      const pill = document.createElement("button");
-      pill.type = "button";
-      pill.className = "ex-dot" + (i === activeExIndex ? " active" : "") + (done ? " completed" : "");
-      const ssTag = item.superset_group ? `[${item.superset_group}] ` : "";
-      pill.textContent = `${done ? "✓ " : `${i + 1}. `}${ssTag}${item.exercise_name}`;
-      pill.addEventListener("click", () => {
-        activeExIndex = i;
-        renderActiveSession(root);
-      });
-      dots.appendChild(pill);
+    HG.$("backToOverviewBtn").addEventListener("click", () => {
+      workoutSubView = "overview";
+      renderActiveSession(root);
+      window.scrollTo({ top: 0, behavior: "instant" });
     });
-    wrap.appendChild(dots);
-
-    // Keep active pill scrolled into view
-    const activePill = dots.querySelector(".ex-dot.active");
-    if (activePill) activePill.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-
-    pager.querySelector("#exPrevBtn").addEventListener("click", () => {
+    HG.$("exPrevBtn").addEventListener("click", () => {
       if (activeExIndex > 0) { activeExIndex -= 1; renderActiveSession(root); }
     });
-    pager.querySelector("#exNextBtn").addEventListener("click", () => {
+    HG.$("exNextBtn").addEventListener("click", () => {
       if (activeExIndex < totalEx - 1) { activeExIndex += 1; renderActiveSession(root); }
     });
+
+    const wrap = HG.$("sessionExercisesWrap");
 
     // Single focused exercise card with horizontal touch swipe support
     const stage = document.createElement("div");
@@ -413,10 +515,10 @@
           <button type="button" class="btn small-btn add-set-btn">${grp ? "+ Add Round" : "+ Add Set"}</button>
         </div>
       </div>
-      <div class="muted small" style="margin-bottom:${lastText || (ex.setup_equipment && ex.setup_equipment.length) ? "4px" : "8px"}">
+      ${ex.setup_equipment && ex.setup_equipment.length ? `<div class="workout-setup-pills">${ex.setup_equipment.map((n) => `<span class="pill muted-pill">${HG.escapeHtml(n)}</span>`).join("")}</div>` : ""}
+      <div class="muted small" style="margin-bottom:${lastText ? "2px" : "8px"}">
         Target: ${ex.target_sets} sets × ${ex.target_rep_min === ex.target_rep_max ? ex.target_rep_min : `${ex.target_rep_min}-${ex.target_rep_max}`}${ex.load_type === "timed" ? "s hold" : " reps"} · Rest ${ex.target_rest_sec}s${grp ? " (end of round)" : ""}
       </div>
-      ${ex.setup_equipment && ex.setup_equipment.length ? `<div class="workout-setup-pills">${ex.setup_equipment.map((n) => `<span class="pill muted-pill">${HG.escapeHtml(n)}</span>`).join("")}</div>` : ""}
       ${lastText ? `<div class="muted small" style="margin-bottom:8px">Last time: ${HG.escapeHtml(lastText)}</div>` : ""}
       <div class="set-table"></div>
     `;
