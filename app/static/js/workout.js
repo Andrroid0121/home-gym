@@ -418,12 +418,16 @@
       activeSession._syncedAtMs = Date.now();
       if (action === "pause") pauseRestTimer();
       else resumeRestTimer();
+      if (HG.hrm) HG.hrm.syncWakeLock();
       renderActiveSession(root);
     });
     HG.$("endSessionBtn").addEventListener("click", () => handleEndSession());
     HG.$("cancelSessionBtn").addEventListener("click", async () => {
       if (!(await HG.confirmDialog("Discard this in-progress workout session? All logged sets in this session will be lost.", { title: "Discard Session", confirmLabel: "Discard", danger: true }))) return;
-      if (HG.hrm) await HG.hrm.unbindSession(true);
+      if (HG.hrm) {
+        await HG.hrm.unbindSession(true);
+        await HG.hrm.disconnect();
+      }
       await HG.api(`api/sessions/${s.id}`, { method: "DELETE" });
       stopElapsedClock();
       stopRestTimer();
@@ -1423,7 +1427,10 @@
       method: "POST",
       body: { notes },
     });
-    if (HG.hrm) await HG.hrm.unbindSession(true);
+    if (HG.hrm) {
+      await HG.hrm.unbindSession(true);
+      await HG.hrm.disconnect();
+    }
     stopElapsedClock();
     stopRestTimer();
     const fin = res.session;

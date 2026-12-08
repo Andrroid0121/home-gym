@@ -78,6 +78,39 @@
   let bucketCount = 0;
   let sampleBuffer = [];
   let flushingPromise = null;
+  let wakeLockSentinel = null;
+  const LAST_DEV_KEY = "hg_last_hrm_id";
+
+  async function acquireWakeLock() {
+    if (wakeLockSentinel || !("wakeLock" in navigator) || document.hidden) return;
+    if (status !== "connected" || !boundSessionId) return;
+    if (boundIsPaused && boundIsPaused()) return;
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request("screen");
+      wakeLockSentinel.addEventListener("release", () => {
+        wakeLockSentinel = null;
+      });
+    } catch (_) {
+      wakeLockSentinel = null;
+    }
+  }
+
+  async function releaseWakeLock() {
+    if (!wakeLockSentinel) return;
+    const s = wakeLockSentinel;
+    wakeLockSentinel = null;
+    try {
+      await s.release();
+    } catch (_) {}
+  }
+
+  function syncWakeLock() {
+    if (status === "connected" && boundSessionId && !(boundIsPaused && boundIsPaused()) && !document.hidden) {
+      acquireWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+  }
 
   const listeners = new Set();
 
@@ -204,6 +237,10 @@
     status = "connected";
     lastError = "";
     reconnectAttempt = 0;
+    try {
+      if (dev.id) localStorage.setItem(LAST_DEV_KEY, dev.id);
+    } catch (_) {}
+    syncWakeLock();
     emit();
   }
 
@@ -255,6 +292,50 @@
     scheduleReconnect();
   }
 
+  async function tryConnectKnownDevice(timeoutMs = 4000) {
+    if (!isSupported() || typeof navigator.bluetooth.getDevices !== "function") return false;
+    let known = [];
+    try {
+      known = await navigator.bluetooth.getDevices();
+    } catch (_) {
+      return false;
+    }
+    if (!known || !known.length) return false;
+    let lastId = "";
+    try {
+      lastId = localStorage.getItem(LAST_DEV_KEY) || "";
+    } catch (_) {}
+    const ordered = lastId
+      ? [...known.filter((d) => d.id === lastId), ...known.filter((d) => d.id !== lastId)]
+      : known;
+    for (const dev of ordered) {
+      try {
+        await Promise.race([
+          (async () => {
+            if (device && device !== dev) {
+              try {
+                device.removeEventListener("gattserverdisconnected", onGattDisconnected);
+                if (device.gatt?.connected) device.gatt.disconnect();
+              } catch (_) {}
+            }
+            device = dev;
+            deviceName = dev.name || "Heart Rate Monitor";
+            dev.addEventListener("gattserverdisconnected", onGattDisconnected);
+            await subscribeGatt(dev);
+          })(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), timeoutMs)),
+        ]);
+        return true;
+      } catch (_) {
+        try {
+          dev.removeEventListener("gattserverdisconnected", onGattDisconnected);
+          if (dev.gatt?.connected) dev.gatt.disconnect();
+        } catch (_) {}
+      }
+    }
+    return false;
+  }
+
   async function connect() {
     if (!isSupported()) {
       lastError = "Web Bluetooth is not supported in this browser or context.";
@@ -268,6 +349,9 @@
     status = "connecting";
     emit();
     try {
+      if (await tryConnectKnownDevice(3500)) {
+        return true;
+      }
       const dev = await navigator.bluetooth.requestDevice({
         filters: [{ services: ["heart_rate"] }],
       });
@@ -299,6 +383,7 @@
   async function disconnect() {
     manualDisconnect = true;
     clearReconnectTimer();
+    await releaseWakeLock();
     await flush();
     if (characteristic) {
       try {
@@ -337,6 +422,7 @@
         flush();
       }, 30000);
     }
+    syncWakeLock();
   }
 
   async function unbindSession(discardBuffer = false) {
@@ -355,14 +441,18 @@
       flushInterval = null;
     }
     clearReconnectTimer();
+    await releaseWakeLock();
   }
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && boundSessionId) {
       flush();
-    } else if (!document.hidden && boundSessionId && status === "reconnecting" && device && !manualDisconnect) {
-      reconnectAttempt = 0;
-      scheduleReconnect();
+    } else if (!document.hidden && boundSessionId) {
+      syncWakeLock();
+      if (status === "reconnecting" && device && !manualDisconnect) {
+        reconnectAttempt = 0;
+        scheduleReconnect();
+      }
     }
   });
 
@@ -492,6 +582,7 @@
     bindSession,
     unbindSession,
     flush,
+    syncWakeLock,
     classifyZone,
     ZONE_COLORS,
     ZONE_NAMES,
