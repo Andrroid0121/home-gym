@@ -169,9 +169,7 @@
       return;
     }
 
-    const displayGroupOrder = ["free_weights", "barbell", "other", "stations", "bench", "attachments", "accessory"];
     const grouped = new Map();
-    for (const c of displayGroupOrder) grouped.set(c, []);
     for (const eq of filtered) {
       let cat = eq.category || "accessory";
       if (cat === "plates") cat = "free_weights";
@@ -180,7 +178,9 @@
     }
 
     const activeFilter = Boolean(q);
-    const nonEmptyGroups = [...grouped.entries()].filter(([, arr]) => arr.length > 0);
+    const nonEmptyGroups = [...grouped.entries()]
+      .filter(([, arr]) => arr.length > 0)
+      .sort(([a], [b]) => fmtCat(a).localeCompare(fmtCat(b)));
 
     for (const [cat, items] of nonEmptyGroups) {
       const isOpen = activeFilter || openEqGroups.has(cat);
