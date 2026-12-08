@@ -11,7 +11,7 @@ EQUIPMENT_CATEGORIES = (
     "free_weights",
     "barbell",
     "plates",
-    "loading_pin",
+    "other",
     "stations",
     "bench",
     "attachments",
@@ -91,9 +91,9 @@ def summarize_equipment_config(category, cfg):
                 total += w * 2 * c
         if parts:
             return f"Pairs: {', '.join(parts)} ({_fmt_w(total)} lb total plates)"
-    elif category == "loading_pin":
+    elif category == "other":
         bits = []
-        if cfg.get("plate_loaded", True):
+        if cfg.get("plate_loaded") is True:
             bits.append("Plate-loaded")
         elif _is_num(cfg.get("min")) and _is_num(cfg.get("max")):
             inc = cfg.get("increment", 10)

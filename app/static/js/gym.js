@@ -169,12 +169,12 @@
       return;
     }
 
-    const displayGroupOrder = ["free_weights", "barbell", "plates", "stations", "bench", "attachments", "accessory"];
+    const displayGroupOrder = ["free_weights", "barbell", "other", "stations", "bench", "attachments", "accessory"];
     const grouped = new Map();
     for (const c of displayGroupOrder) grouped.set(c, []);
     for (const eq of filtered) {
       let cat = eq.category || "accessory";
-      if (cat === "loading_pin") cat = "plates";
+      if (cat === "plates") cat = "free_weights";
       if (!grouped.has(cat)) grouped.set(cat, []);
       grouped.get(cat).push(eq);
     }
@@ -561,23 +561,26 @@
           renderPlateRows();
         });
         renderPlateRows();
-      } else if (c === "loading_pin") {
-        const isPlateLoaded = cfg.plate_loaded !== undefined ? Boolean(cfg.plate_loaded) : (cfg.min === undefined);
+      } else if (c === "other") {
+        const initSrc = cfg.plate_loaded === true ? "plates" : (cfg.min !== undefined && cfg.max !== undefined ? "stack" : (existing ? "none" : "plates"));
         box.innerHTML = `
           <label class="field"><span>Weight Source</span>
             <select id="cfgWeightSrc">
-              <option value="plates" ${isPlateLoaded ? "selected" : ""}>Plate-Loaded</option>
-              <option value="stack" ${!isPlateLoaded ? "selected" : ""}>Weight Stack</option>
+              <option value="plates" ${initSrc === "plates" ? "selected" : ""}>Plate-Loaded</option>
+              <option value="stack" ${initSrc === "stack" ? "selected" : ""}>Weight Stack</option>
+              <option value="none" ${initSrc === "none" ? "selected" : ""}>None / Unweighted</option>
             </select>
           </label>
-          <div class="grid-3" id="cfgStackFields" ${isPlateLoaded ? "hidden" : ""}>
+          <div class="grid-3" id="cfgStackFields" ${initSrc !== "stack" ? "hidden" : ""}>
             <label class="field"><span>Min (lb)</span><input id="cfgMin" type="number" value="${cfg.min ?? 10}"></label>
             <label class="field"><span>Max (lb)</span><input id="cfgMax" type="number" value="${cfg.max ?? 200}"></label>
             <label class="field"><span>Increment</span><input id="cfgInc" type="number" value="${cfg.increment ?? 10}"></label>
           </div>
-          <label class="field"><span>Ratio (optional)</span><input id="cfgRatio" value="${HG.escapeHtml(cfg.ratio || "")}" placeholder="e.g. 1:1 or 2:1"></label>`;
+          <label class="field" id="cfgRatioWrap" ${initSrc === "none" ? "hidden" : ""}><span>Ratio (optional)</span><input id="cfgRatio" value="${HG.escapeHtml(cfg.ratio || "")}" placeholder="e.g. 1:1 or 2:1"></label>`;
         HG.$("cfgWeightSrc").addEventListener("change", (e) => {
-          HG.$("cfgStackFields").hidden = e.target.value === "plates";
+          const v = e.target.value;
+          HG.$("cfgStackFields").hidden = v !== "stack";
+          HG.$("cfgRatioWrap").hidden = v === "none";
         });
         HG.enhanceSelect(HG.$("cfgWeightSrc"));
       } else {
@@ -628,17 +631,19 @@
           }
         });
         newCfg.pairs = pairs;
-      } else if (c === "loading_pin") {
+      } else if (c === "other") {
         const src = HG.$("cfgWeightSrc")?.value || "plates";
         if (src === "plates") {
           newCfg.plate_loaded = true;
-        } else {
+        } else if (src === "stack") {
           newCfg.plate_loaded = false;
           newCfg.min = parseFloat(HG.$("cfgMin")?.value || "10") || 10;
           newCfg.max = parseFloat(HG.$("cfgMax")?.value || "200") || 200;
           newCfg.increment = parseFloat(HG.$("cfgInc")?.value || "10") || 10;
+        } else {
+          newCfg.plate_loaded = false;
         }
-        const ratio = (HG.$("cfgRatio")?.value || "").trim();
+        const ratio = src !== "none" ? (HG.$("cfgRatio")?.value || "").trim() : "";
         if (ratio) newCfg.ratio = ratio;
       }
 
@@ -674,7 +679,7 @@
 
     const freeWeights = byCat("free_weights");
     const barbells = byCat("barbell");
-    const loadingPins = byCat("loading_pin");
+    const otherLoadItems = byCat("other");
     const stations = byCat("stations");
     const benches = byCat("bench");
     const attachments = byCat("attachments");
@@ -687,10 +692,10 @@
     let selLoad = "bodyweight";
     if (existing) {
       const loadItem =
-        [...barbells, ...freeWeights, ...loadingPins].find((eq) => reqIds.has(eq.id)) ||
+        [...barbells, ...freeWeights, ...otherLoadItems].find((eq) => reqIds.has(eq.id)) ||
         (reqCats.includes("barbell") && barbells[0]) ||
         (reqCats.includes("free_weights") && freeWeights[0]) ||
-        (reqCats.includes("loading_pin") && loadingPins[0]) ||
+        (reqCats.includes("other") && otherLoadItems[0]) ||
         null;
       selLoad = loadItem ? `eq:${loadItem.id}` : "bodyweight";
     } else if (freeWeights.length) {
@@ -735,7 +740,7 @@
         "bodyweight",
         "Bodyweight",
         selLoad === "bodyweight"
-      )}${loadingPins
+      )}${otherLoadItems
         .map((eq) => radioChip("ex-load-opt", `eq:${eq.id}`, eq.name, selLoad === `eq:${eq.id}`))
         .join("")}</div></div>`,
     ]

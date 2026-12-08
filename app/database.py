@@ -573,6 +573,25 @@ def _step_17_equipment_overhaul(conn):
             )
 
 
+def _step_18_loading_pin_to_other(conn):
+    """Rename 'loading_pin' equipment category to 'other' on equipment and exercises."""
+    conn.execute("UPDATE equipment SET category='other' WHERE category='loading_pin'")
+    rows = conn.execute("SELECT id, equipment_category, required_equipment_json FROM exercises").fetchall()
+    for r in rows:
+        req = json.loads(r["required_equipment_json"] or "[]") or [r["equipment_category"]]
+        new_req = []
+        for c in req:
+            mapped = "other" if c == "loading_pin" else c
+            if mapped not in new_req:
+                new_req.append(mapped)
+        new_cat = "other" if r["equipment_category"] == "loading_pin" else new_req[0]
+        if new_cat != r["equipment_category"] or new_req != req:
+            conn.execute(
+                "UPDATE exercises SET equipment_category=?, required_equipment_json=? WHERE id=?",
+                (new_cat, json.dumps(new_req), r["id"]),
+            )
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -591,6 +610,7 @@ GYM_STEPS = (
     _step_15_rename_back_to_upper_back,
     _step_16_pulley_to_attachments,
     _step_17_equipment_overhaul,
+    _step_18_loading_pin_to_other,
 )
 
 # Curated stock exercise library:
@@ -602,8 +622,8 @@ STOCK_EXERCISES = [
     ("Dumbbell Bench Press", ["free_weights", "bench"], "bilateral", "per_hand", ["Chest"], ["Triceps", "Shoulders"], ""),
     ("Incline Dumbbell Press", ["free_weights", "bench"], "bilateral", "per_hand", ["Chest"], ["Shoulders", "Triceps"], ""),
     ("Dumbbell Chest Fly", ["free_weights", "bench"], "bilateral", "per_hand", ["Chest"], ["Shoulders"], ""),
-    ("Cable Chest Fly", ["loading_pin"], "bilateral", "total", ["Chest"], ["Shoulders"], ""),
-    ("Single-Arm Cable Chest Press", ["loading_pin"], "unilateral", "per_side", ["Chest"], ["Triceps", "Obliques"], ""),
+    ("Cable Chest Fly", ["other"], "bilateral", "total", ["Chest"], ["Shoulders"], ""),
+    ("Single-Arm Cable Chest Press", ["other"], "unilateral", "per_side", ["Chest"], ["Triceps", "Obliques"], ""),
     ("Push-Up", ["bodyweight"], "bilateral", "bodyweight", ["Chest"], ["Triceps", "Shoulders", "Abs"], ""),
     ("Chest Dip", ["bodyweight"], "bilateral", "bodyweight", ["Chest"], ["Triceps", "Shoulders"], ""),
     # Upper Back
@@ -611,29 +631,29 @@ STOCK_EXERCISES = [
     ("Barbell Bent-Over Row", ["barbell", "plates"], "bilateral", "total", ["Upper Back"], ["Biceps", "Lower Back"], ""),
     ("Single-Arm Dumbbell Row", ["free_weights", "bench"], "unilateral", "per_side", ["Upper Back"], ["Biceps"], ""),
     ("Chest-Supported Dumbbell Row", ["free_weights", "bench"], "bilateral", "per_hand", ["Upper Back"], ["Biceps"], ""),
-    ("Lat Pulldown", ["loading_pin"], "bilateral", "total", ["Upper Back"], ["Biceps"], ""),
-    ("Seated Cable Row", ["loading_pin"], "bilateral", "total", ["Upper Back"], ["Biceps"], ""),
-    ("Single-Arm Cable Row", ["loading_pin"], "unilateral", "per_side", ["Upper Back"], ["Biceps", "Obliques"], ""),
-    ("Straight-Arm Cable Pulldown", ["loading_pin"], "bilateral", "total", ["Upper Back"], ["Abs"], ""),
+    ("Lat Pulldown", ["other"], "bilateral", "total", ["Upper Back"], ["Biceps"], ""),
+    ("Seated Cable Row", ["other"], "bilateral", "total", ["Upper Back"], ["Biceps"], ""),
+    ("Single-Arm Cable Row", ["other"], "unilateral", "per_side", ["Upper Back"], ["Biceps", "Obliques"], ""),
+    ("Straight-Arm Cable Pulldown", ["other"], "bilateral", "total", ["Upper Back"], ["Abs"], ""),
     ("Pull-Up", ["bodyweight"], "bilateral", "bodyweight", ["Upper Back"], ["Biceps", "Abs"], ""),
     # Shoulders
     ("Barbell Overhead Press", ["barbell", "plates", "stations"], "bilateral", "total", ["Shoulders"], ["Triceps", "Abs"], ""),
     ("Seated Dumbbell Shoulder Press", ["free_weights", "bench"], "bilateral", "per_hand", ["Shoulders"], ["Triceps"], ""),
     ("Dumbbell Lateral Raise", ["free_weights"], "bilateral", "per_hand", ["Shoulders"], [], ""),
-    ("Single-Arm Cable Lateral Raise", ["loading_pin"], "unilateral", "per_side", ["Shoulders"], [], ""),
-    ("Cable Face Pull", ["loading_pin"], "bilateral", "total", ["Shoulders", "Upper Back"], [], ""),
+    ("Single-Arm Cable Lateral Raise", ["other"], "unilateral", "per_side", ["Shoulders"], [], ""),
+    ("Cable Face Pull", ["other"], "bilateral", "total", ["Shoulders", "Upper Back"], [], ""),
     ("Dumbbell Rear Delt Fly", ["free_weights"], "bilateral", "per_hand", ["Shoulders"], ["Upper Back"], ""),
     # Biceps
     ("Barbell Bicep Curl", ["barbell", "plates"], "bilateral", "total", ["Biceps"], [], ""),
     ("Dumbbell Bicep Curl (Simultaneous)", ["free_weights"], "bilateral", "per_hand", ["Biceps"], [], ""),
     ("Alternating Dumbbell Curl", ["free_weights"], "unilateral", "per_side", ["Biceps"], [], ""),
     ("Dumbbell Hammer Curl", ["free_weights"], "bilateral", "per_hand", ["Biceps"], [], ""),
-    ("Cable Bicep Curl", ["loading_pin"], "bilateral", "total", ["Biceps"], [], ""),
-    ("Single-Arm Cable Curl", ["loading_pin"], "unilateral", "per_side", ["Biceps"], [], ""),
+    ("Cable Bicep Curl", ["other"], "bilateral", "total", ["Biceps"], [], ""),
+    ("Single-Arm Cable Curl", ["other"], "unilateral", "per_side", ["Biceps"], [], ""),
     # Triceps
-    ("Cable Tricep Pushdown", ["loading_pin"], "bilateral", "total", ["Triceps"], [], ""),
-    ("Overhead Cable Tricep Extension", ["loading_pin"], "bilateral", "total", ["Triceps"], [], ""),
-    ("Single-Arm Cable Tricep Pushdown", ["loading_pin"], "unilateral", "per_side", ["Triceps"], [], ""),
+    ("Cable Tricep Pushdown", ["other"], "bilateral", "total", ["Triceps"], [], ""),
+    ("Overhead Cable Tricep Extension", ["other"], "bilateral", "total", ["Triceps"], [], ""),
+    ("Single-Arm Cable Tricep Pushdown", ["other"], "unilateral", "per_side", ["Triceps"], [], ""),
     ("Dumbbell Skull Crusher", ["free_weights", "bench"], "bilateral", "per_hand", ["Triceps"], [], ""),
     ("Single-Arm Dumbbell Overhead Extension", ["free_weights"], "unilateral", "per_side", ["Triceps"], [], ""),
     # Legs (Quads, Hamstrings, Glutes, Calves)
@@ -646,8 +666,8 @@ STOCK_EXERCISES = [
     ("Kettlebell Swing", ["free_weights"], "bilateral", "total", ["Glutes", "Hamstrings"], ["Lower Back"], ""),
     ("Standing Calf Raise", ["free_weights"], "bilateral", "per_hand", ["Calves"], [], ""),
     # Core (Abs, Obliques, Lower Back)
-    ("Cable Woodchop", ["loading_pin"], "unilateral", "per_side", ["Obliques"], ["Abs", "Shoulders"], ""),
-    ("Cable Crunch", ["loading_pin"], "bilateral", "total", ["Abs"], [], ""),
+    ("Cable Woodchop", ["other"], "unilateral", "per_side", ["Obliques"], ["Abs", "Shoulders"], ""),
+    ("Cable Crunch", ["other"], "bilateral", "total", ["Abs"], [], ""),
     ("Hanging Leg Raise", ["bodyweight"], "bilateral", "bodyweight", ["Abs"], [], ""),
     ("Plank", ["bodyweight"], "bilateral", "timed", ["Abs"], ["Obliques", "Shoulders"], ""),
     ("Wall Sit", ["bodyweight"], "bilateral", "timed", ["Quads", "Glutes"], ["Abs"], ""),

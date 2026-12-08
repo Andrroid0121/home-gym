@@ -152,7 +152,7 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
             "tools/call",
             {
                 "name": "add_equipment",
-                "arguments": {"name": "Home Pulley", "category": "loading_pin", "config": {"plate_loaded": True, "ratio": "1:1"}},
+                "arguments": {"name": "Home Pulley", "category": "other", "config": {"plate_loaded": True, "ratio": "1:1"}},
             },
         ).get_json()["result"]["content"][0]["text"]
     )

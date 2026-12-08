@@ -910,7 +910,7 @@
             <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
           </div>`
         : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
-    const isPulleyPlates = !isTimed && !isBodyweight && barW === 0 && (Boolean(ex.uses_plate_pin) || ex.equipment_category === "loading_pin");
+    const isPulleyPlates = !isTimed && !isBodyweight && barW === 0 && Boolean(ex.uses_plate_pin);
     const hasPlatePicker = barW > 0 || isPulleyPlates;
     const biMainCls = isTimed ? "bi-main timed-main" : isBodyweight ? "bi-main bw-main" : "bi-main";
     row.innerHTML = `

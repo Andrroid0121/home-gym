@@ -174,11 +174,11 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False):
             for eid in req_ids
             if eid in eq_by_id and eq_by_id[eid]["category"] in ("stations", "bench", "attachments", "accessory")
         ]
-        pin_items = [eq_by_id[eid] for eid in req_ids if eid in eq_by_id and eq_by_id[eid]["category"] == "loading_pin"]
-        if pin_items:
-            uses_plate_pin = any(json.loads(it["config_json"] or "{}").get("plate_loaded", True) for it in pin_items)
+        other_items = [eq_by_id[eid] for eid in req_ids if eid in eq_by_id and eq_by_id[eid]["category"] == "other"]
+        if other_items:
+            uses_plate_pin = any(json.loads(it["config_json"] or "{}").get("plate_loaded") is True for it in other_items)
         else:
-            uses_plate_pin = se["equipment_category"] == "loading_pin" or "loading_pin" in req_cats
+            uses_plate_pin = se["equipment_category"] == "other" or "other" in req_cats
         ex_obj = {
             "id": se["id"],
             "exercise_id": se["exercise_id"],

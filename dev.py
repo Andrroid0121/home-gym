@@ -115,27 +115,27 @@ def seed_dev_gym_data():
             "config": {"pairs": {"45": 2, "35": 1, "25": 2, "10": 2, "5": 2, "2.5": 2}},
         })
         create_equipment_record(gdb, {
-            "name": "Loading Pin",
-            "category": "loading_pin",
+            "name": "Long Pulley",
+            "category": "other",
             "config": {"plate_loaded": True, "ratio": "1:1"},
         })
         create_equipment_record(gdb, {
-            "name": "High Pulley",
+            "name": "Wrist Roller",
+            "category": "other",
+            "config": {"plate_loaded": True},
+        })
+        create_equipment_record(gdb, {
+            "name": "High Pulley Anchor",
             "category": "stations",
             "config": {},
         })
         create_equipment_record(gdb, {
-            "name": "Low Pulley",
+            "name": "Low Pulley Anchor",
             "category": "stations",
             "config": {},
         })
         create_equipment_record(gdb, {
             "name": "Tricep Rope",
-            "category": "attachments",
-            "config": {},
-        })
-        create_equipment_record(gdb, {
-            "name": "Wrist Roller",
             "category": "attachments",
             "config": {},
         })
