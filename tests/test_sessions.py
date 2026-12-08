@@ -404,3 +404,39 @@ def test_uncompleted_sets_pruned_on_session_end(app_ctx):
     assert len(ended["exercises"][0]["sets"]) == 1
     assert ended["exercises"][0]["sets"][0]["reps"] == 15
     assert ended["exercises"][0]["sets"][0]["done"] is True
+
+
+def test_warmup_toggle_preserves_added_sets(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+
+    s = member.post("/api/sessions/start", json={"title": "Add Set Warmup Test"}).get_json()
+    sid = s["id"]
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bench_id, "sets": 2}).get_json()
+    se_id = s["exercises"][0]["id"]
+    assert len(s["exercises"][0]["sets"]) == 2
+
+    # Add an extra working set -> now 3 working sets
+    s = member.post(f"/api/sessions/{sid}/exercises/{se_id}/sets").get_json()
+    sets = s["exercises"][0]["sets"]
+    assert len(sets) == 3
+    assert sum(1 for st in sets if not st["is_warmup"]) == 3
+
+    # Mark Set 1 as warm-up -> appends replacement working set so all 3 working sets remain (4 total)
+    w_on = member.patch(f"/api/sessions/{sid}/sets/{sets[0]['id']}", json={"is_warmup": True})
+    assert w_on.status_code == 200
+    assert w_on.get_json()["sets_changed"] is True
+    active = member.get("/api/sessions/active").get_json()["active"]
+    sets = active["exercises"][0]["sets"]
+    assert len(sets) == 4
+    assert sum(1 for st in sets if not st["is_warmup"]) == 3
+
+    # Un-mark Set 1 as warm-up -> removes trailing untouched working set, restoring 3 working sets
+    w_off = member.patch(f"/api/sessions/{sid}/sets/{sets[0]['id']}", json={"is_warmup": False})
+    assert w_off.status_code == 200
+    assert w_off.get_json()["sets_changed"] is True
+    active2 = member.get("/api/sessions/active").get_json()["active"]
+    sets2 = active2["exercises"][0]["sets"]
+    assert len(sets2) == 3
+    assert sum(1 for st in sets2 if not st["is_warmup"]) == 3

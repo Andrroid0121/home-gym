@@ -711,7 +711,11 @@ def register_session_routes(app):
             (se_id,),
         ).fetchone()
         next_num = (last_set["set_number"] + 1) if last_set else 1
-        is_extra = 1 if next_num > se["target_sets"] else 0
+        working_count = gdb.execute(
+            "SELECT COUNT(*) FROM session_sets WHERE session_exercise_id=? AND COALESCE(is_warmup, 0)=0",
+            (se_id,),
+        ).fetchone()[0]
+        is_extra = 1 if working_count >= se["target_sets"] else 0
         if se["laterality"] == "unilateral":
             gdb.execute(
                 "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, "
@@ -915,9 +919,9 @@ def register_session_routes(app):
                 (is_warmup, w, r, d, notes, completed_at, set_id),
             )
 
-        # Warm-up sets never count toward target working sets during an active session:
-        # marking a set as warm-up appends a replacement planned working set if below target_sets;
-        # un-marking removes a trailing untouched planned set if above target_sets.
+        # Warm-up sets never count toward working sets during an active session:
+        # marking a working set as warm-up always appends a replacement working set (preserving
+        # any sets added via + Add Set); un-marking removes a trailing untouched working set.
         sets_changed = False
         if sess["ended_at"] is None and is_warmup != was_warmup:
             se_id = row["session_exercise_id"]
@@ -926,32 +930,33 @@ def register_session_routes(app):
                 "SELECT COUNT(*) FROM session_sets WHERE session_exercise_id=? AND COALESCE(is_warmup, 0)=0",
                 (se_id,),
             ).fetchone()[0]
-            if is_warmup == 1 and working_count < target_sets:
+            if is_warmup == 1:
                 last_st = gdb.execute(
                     "SELECT * FROM session_sets WHERE session_exercise_id=? ORDER BY set_number DESC, id DESC LIMIT 1",
                     (se_id,),
                 ).fetchone()
                 next_num = (last_st["set_number"] + 1) if last_st else 1
+                rep_extra = 1 if working_count >= target_sets else 0
                 if row["laterality"] == "unilateral":
                     lw_seed = (last_st["left_weight_lb"] if last_st else None) or bar_w
                     rw_seed = (last_st["right_weight_lb"] if last_st else None) or bar_w
                     gdb.execute(
                         "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, left_weight_lb, right_weight_lb) "
-                        "VALUES (?, ?, 0, ?, ?)",
-                        (se_id, next_num, lw_seed, rw_seed),
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (se_id, next_num, rep_extra, lw_seed, rw_seed),
                     )
                 else:
                     w_seed = (last_st["weight_lb"] if last_st else None) or bar_w
                     gdb.execute(
                         "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, weight_lb) "
-                        "VALUES (?, ?, 0, ?)",
-                        (se_id, next_num, w_seed),
+                        "VALUES (?, ?, ?, ?)",
+                        (se_id, next_num, rep_extra, w_seed),
                     )
                 sets_changed = True
-            elif is_warmup == 0 and working_count > target_sets:
+            elif is_warmup == 0:
                 trailing = gdb.execute(
                     "SELECT id FROM session_sets WHERE session_exercise_id=? AND id != ? "
-                    "AND is_extra=0 AND COALESCE(is_warmup, 0)=0 "
+                    "AND COALESCE(is_warmup, 0)=0 "
                     "AND done=0 AND left_done=0 AND right_done=0 "
                     "AND reps IS NULL AND left_reps IS NULL AND right_reps IS NULL "
                     "ORDER BY set_number DESC, id DESC LIMIT 1",

@@ -513,6 +513,7 @@
 
     card.querySelector(".swap-ex-btn").addEventListener("click", () => openSwapExerciseModal(ex));
     card.querySelector(".add-set-btn").addEventListener("click", async () => {
+      await flushSetSaves();
       if (grp) {
         for (const idx of grp.indices) {
           const item = s.exercises[idx];
