@@ -283,6 +283,71 @@ window.HG = {
     refresh();
   },
 
+  wireExerciseListPicker(filterWrapId, listId, exercises, { defaultMuscle = "", excludeId = null, onSelect = null } = {}) {
+    const wrap = this.$(filterWrapId);
+    const listEl = this.$(listId);
+    if (!wrap || !listEl) return { getSelectedId: () => null };
+
+    const pool = excludeId != null
+      ? exercises.filter((e) => Number(e.id) !== Number(excludeId))
+      : exercises;
+    const muscles = [...new Set(pool.flatMap((e) => e.primary_muscles || []))].sort();
+
+    wrap.innerHTML = `
+      <input type="search" class="ep-q" placeholder="Search exercises...">
+      <select class="ep-m">
+        <option value="">All muscles</option>
+        ${muscles.map((m) => `<option value="${this.escapeHtml(m)}">${this.escapeHtml(m)}</option>`).join("")}
+      </select>
+    `;
+
+    const qInp = wrap.querySelector(".ep-q");
+    const mSel = wrap.querySelector(".ep-m");
+    if (defaultMuscle && muscles.includes(defaultMuscle)) {
+      mSel.value = defaultMuscle;
+    }
+
+    let selectedId = null;
+
+    const refresh = () => {
+      const q = qInp.value.trim().toLowerCase();
+      const m = mSel.value;
+      const filtered = pool.filter((e) => {
+        const names = e.equipment_names && e.equipment_names.length ? e.equipment_names : [this.fmtEquipCat(e.equipment_category)];
+        if (m && !(e.primary_muscles || []).includes(m) && !(e.secondary_muscles || []).includes(m)) return false;
+        if (q && !e.name.toLowerCase().includes(q) && !names.some((n) => n.toLowerCase().includes(q))) return false;
+        return true;
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="muted small" style="text-align:center;padding:20px 8px">No matching exercises</div>';
+        return;
+      }
+      listEl.innerHTML = filtered
+        .map((e) => {
+          const isSel = Number(e.id) === selectedId;
+          return `<button type="button" class="ex-pick-item${isSel ? " selected" : ""}" data-id="${e.id}">
+            <span class="ex-pick-name">${this.escapeHtml(e.name)}</span>
+            ${isSel ? '<span class="ex-pick-check" aria-hidden="true">✓</span>' : ""}
+          </button>`;
+        })
+        .join("");
+      listEl.querySelectorAll(".ex-pick-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedId = Number(btn.dataset.id);
+          const picked = pool.find((x) => Number(x.id) === selectedId) || null;
+          refresh();
+          if (onSelect) onSelect(picked);
+        });
+      });
+    };
+
+    qInp.addEventListener("input", refresh);
+    mSel.addEventListener("change", refresh);
+    this.enhanceSelect(mSel);
+    refresh();
+    return { getSelectedId: () => selectedId };
+  },
+
   enhanceSelect(sel, { maxHeight = 220 } = {}) {
     if (!sel || sel.dataset.hgEnhanced) return sel;
     sel.dataset.hgEnhanced = "1";

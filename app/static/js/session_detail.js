@@ -294,32 +294,32 @@
     const exs = await HG.ensureExercises();
     HG.openModal(
       `Swap: ${ex.exercise_name}`,
-      `<p class="muted small" style="margin-top:0">Your logged sets will be preserved under the replacement exercise.</p>
-      <form id="swapPastExForm">
+      `<form id="swapPastExForm">
         <div class="filter-bar" id="swapPastExFilterBar"></div>
-        <label class="field">
-          <span>Replacement Exercise</span>
-          <select id="pickSwapPastEx" required></select>
-        </label>
+        <div class="ex-pick-list" id="swapPastExList" role="listbox" aria-label="Replacement exercise"></div>
         <div class="err" id="swapPastExErr"></div>
-        <div style="display:flex;gap:8px;margin-top:8px">
+        <div style="display:flex;gap:8px;margin-top:10px">
           <button class="btn" type="button" id="cancelSwapPastExBtn">Cancel</button>
-          <button class="btn primary" type="submit" style="flex:1">Swap Exercise</button>
+          <button class="btn primary" id="swapPastExSubmit" type="submit" style="flex:1" disabled>Select an exercise</button>
         </div>
       </form>`
     );
-    HG.wireExercisePicker("swapPastExFilterBar", "pickSwapPastEx", exs);
-    const mSel = HG.$("swapPastExFilterBar")?.querySelector("select");
-    if (mSel && ex.primary_muscles && ex.primary_muscles.length) {
-      mSel.value = ex.primary_muscles[0];
-      mSel.dispatchEvent(new Event("change"));
-    }
+    const submitBtn = HG.$("swapPastExSubmit");
+    const picker = HG.wireExerciseListPicker("swapPastExFilterBar", "swapPastExList", exs, {
+      defaultMuscle: ex.primary_muscles && ex.primary_muscles.length ? ex.primary_muscles[0] : "",
+      excludeId: ex.exercise_id,
+      onSelect: (picked) => {
+        submitBtn.disabled = !picked;
+        submitBtn.textContent = picked ? `Swap to ${picked.name}` : "Select an exercise";
+      },
+    });
     HG.$("cancelSwapPastExBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true));
     HG.$("swapPastExForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       HG.$("swapPastExErr").textContent = "";
-      const newExId = parseInt(HG.$("pickSwapPastEx").value, 10);
+      const newExId = picker.getSelectedId();
       if (!newExId) return;
+      submitBtn.disabled = true;
       try {
         await HG.api(`api/sessions/${sessionId}/exercises/${ex.id}/swap`, {
           method: "POST",
@@ -327,6 +327,7 @@
         });
         await openSessionDetailModal(sessionId, true);
       } catch (err) {
+        submitBtn.disabled = false;
         HG.$("swapPastExErr").textContent = err.message;
       }
     });

@@ -1227,26 +1227,26 @@
       `Swap: ${ex.exercise_name}`,
       `<form id="swapSessExForm">
         <div class="filter-bar" id="swapExFilterBar"></div>
-        <label class="field">
-          <span>Replacement Exercise</span>
-          <select id="pickSwapEx" required></select>
-        </label>
+        <div class="ex-pick-list" id="swapExList" role="listbox" aria-label="Replacement exercise"></div>
         <div class="err" id="swapExErr"></div>
-        <button class="btn primary full" type="submit">Swap Exercise</button>
+        <button class="btn primary full" id="swapSessExSubmit" type="submit" disabled>Select an exercise</button>
       </form>`
     );
-    HG.wireExercisePicker("swapExFilterBar", "pickSwapEx", exs);
-    // Pre-filter by the current exercise's primary muscle so similar swaps show up immediately
-    const mSel = HG.$("swapExFilterBar")?.querySelector("select");
-    if (mSel && ex.primary_muscles && ex.primary_muscles.length) {
-      mSel.value = ex.primary_muscles[0];
-      mSel.dispatchEvent(new Event("change"));
-    }
+    const submitBtn = HG.$("swapSessExSubmit");
+    const picker = HG.wireExerciseListPicker("swapExFilterBar", "swapExList", exs, {
+      defaultMuscle: ex.primary_muscles && ex.primary_muscles.length ? ex.primary_muscles[0] : "",
+      excludeId: ex.exercise_id,
+      onSelect: (picked) => {
+        submitBtn.disabled = !picked;
+        submitBtn.textContent = picked ? `Swap to ${picked.name}` : "Select an exercise";
+      },
+    });
     HG.$("swapSessExForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       HG.$("swapExErr").textContent = "";
-      const newExId = parseInt(HG.$("pickSwapEx").value, 10);
+      const newExId = picker.getSelectedId();
       if (!newExId) return;
+      submitBtn.disabled = true;
       try {
         activeSession = await HG.api(`api/sessions/${activeSession.id}/exercises/${ex.id}/swap`, {
           method: "POST",
@@ -1257,6 +1257,7 @@
         HG.closeModal();
         renderActiveSession(HG.$("view-workout"));
       } catch (err) {
+        submitBtn.disabled = false;
         HG.$("swapExErr").textContent = err.message;
       }
     });
