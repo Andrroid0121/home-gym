@@ -518,7 +518,7 @@
     `;
   }
 
-  function renderHrSummaryHtml(session) {
+  function renderHrSummaryHtml(session, opts = {}) {
     if (!session || !session.avg_hr) return "";
     const zones = session.hr_zones || {};
     const totalZoneSec = [1, 2, 3, 4, 5].reduce((acc, z) => acc + Number(zones[`z${z}`] || 0), 0);
@@ -544,6 +544,23 @@
       : "";
 
     const chartSvg = renderHrTimelineSvg(session.hr_samples || [], session.hr_zones_def || cachedProfile?.zones || []);
+    const hasSamples = Array.isArray(session.hr_samples) && session.hr_samples.length > 0;
+    const calSub =
+      session.gross_calories != null && session.est_calories != null && session.gross_calories > session.est_calories
+        ? `<span class="hr-kpi-sub">${session.gross_calories} total</span>`
+        : "";
+    const restPlaceholder = cachedProfile?.hr_resting ? `Profile (${cachedProfile.hr_resting})` : "e.g. 58";
+    const recalcHtml =
+      opts.allowRecalc && hasSamples
+        ? `<div class="hr-recalc-row">
+            <label class="hr-recalc-field">
+              <span class="muted small">Resting HR</span>
+              <input id="sessHrRestInp" type="number" min="30" max="120" value="${session.hr_resting != null ? session.hr_resting : ""}" placeholder="${restPlaceholder}">
+            </label>
+            <button type="button" class="btn small-btn" id="sessHrRecalcBtn" title="Recalculate HR zones &amp; calories">↻ Recalculate</button>
+          </div>
+          <div class="err" id="sessHrRecalcErr" style="min-height:0"></div>`
+        : "";
 
     return `
       <div class="panel hr-summary-card">
@@ -559,13 +576,15 @@
           </div>
           ${session.est_calories != null
             ? `<div class="hr-kpi">
-                <span class="hr-kpi-lbl">Est. Calories</span>
+                <span class="hr-kpi-lbl">Active Cal</span>
                 <strong class="hr-kpi-val">${session.est_calories} <span class="muted small">kcal</span></strong>
+                ${calSub}
               </div>`
             : ""}
         </div>
         ${chartSvg ? `<div class="hr-chart-wrap">${chartSvg}</div>` : ""}
         ${zoneRows ? `<div class="hr-zone-bars">${zoneRows}</div>` : ""}
+        ${recalcHtml}
       </div>
     `;
   }

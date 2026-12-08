@@ -2624,6 +2624,50 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
+.hr-kpi-sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hr-peak-hint {
+  background: none;
+  border: none;
+  padding: 2px 0 0;
+  color: var(--blue);
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hr-peak-hint:hover {
+  text-decoration: underline;
+}
+
+.hr-recalc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.hr-recalc-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hr-recalc-field input {
+  width: 112px;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 0.86rem;
+}
+
 .hr-chart-wrap {
   background: var(--bg);
   border: 1px solid var(--border);

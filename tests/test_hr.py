@@ -1,5 +1,12 @@
 """Tests for Garmin HRM-Pro Plus heart rate profile, sample ingestion, zones, and calories."""
-from app.hr import classify_zone, compute_zones, downsample_hr_samples, estimate_calories
+from app.hr import (
+    classify_zone,
+    compute_zones,
+    downsample_hr_samples,
+    effective_hr_max,
+    estimate_calories,
+    summarize_session_hr,
+)
 from tests.conftest import setup_admin_and_member
 
 
@@ -19,14 +26,36 @@ def test_hr_zones_and_calories_math():
     assert z_hrr[0]["min_bpm"] == 130  # 60 + 0.50 * 140
     assert z_hrr[2]["min_bpm"] == 158  # 60 + 0.70 * 140
 
-    # Keytel calorie estimation
+    # Tanaka Max HR default (208 - 0.7 * age) and explicit override
+    assert effective_hr_max(age=40) == 180  # round(208 - 28)
+    assert effective_hr_max(hr_max=195, age=40) == 195
+    assert effective_hr_max() == 190
+
+    # Keytel calorie estimation (active vs gross, lifting adjustment, low-HR floor)
     cal_m = estimate_calories(140, 1800, age=35, weight_lb=180, sex="male")
     cal_f = estimate_calories(140, 1800, age=35, weight_lb=180, sex="female")
     cal_u = estimate_calories(140, 1800, age=35, weight_lb=180, sex="")
-    assert 200 <= cal_m <= 600
-    assert 150 <= cal_f <= 500
+    cal_gross = estimate_calories(140, 1800, age=35, weight_lb=180, sex="male", active_only=False)
+    cal_cardio = estimate_calories(140, 1800, age=35, weight_lb=180, sex="male", is_lifting=False)
+    assert 200 <= cal_m <= 450
+    assert 120 <= cal_f <= 350
     assert cal_f < cal_u < cal_m
+    assert cal_m < cal_gross
+    assert cal_m < cal_cardio
     assert estimate_calories(0, 1800) == 0
+
+    # Low-HR rest floor prevents zero/negative drift during long rests
+    low_hr_cal = estimate_calories(72, 1800, age=35, weight_lb=180, sex="female", active_only=False)
+    assert low_hr_cal > 30
+
+    # Per-bucket summary computes both active (est_calories) and gross_calories
+    summ = summarize_session_hr(
+        [{"elapsed_sec": i * 5, "bpm": 80 if i % 2 == 0 else 145} for i in range(60)],
+        300,
+        {"hr_max": 190, "hr_resting": 58, "age": 35, "body_weight_lb": 180, "sex": "male"},
+    )
+    assert summ["est_calories"] > 0
+    assert summ["gross_calories"] > summ["est_calories"]
 
     # Downsampling caps length cleanly
     raw = [{"elapsed_sec": i * 5, "bpm": 120 + (i % 20)} for i in range(400)]
@@ -107,16 +136,43 @@ def test_session_hr_samples_summary_and_history(app_ctx):
     forbid = admin.post(f"/api/sessions/{sid}/hr-samples", json={"samples": [{"elapsed_sec": 50, "bpm": 140}]})
     assert forbid.status_code == 403
 
-    # End session -> computes avg_hr, max_hr, est_calories, hr_zones, and returns hr_samples
+    # End session -> computes avg_hr, max_hr, est_calories (active), gross_calories, hr_zones, and returns hr_samples
     ended = member.post(f"/api/sessions/{sid}/end", json={}).get_json()["session"]
     assert ended["avg_hr"] == 140
     assert ended["max_hr"] == 170
     assert ended["est_calories"] is not None and ended["est_calories"] >= 0
+    assert ended["gross_calories"] is not None and ended["gross_calories"] >= ended["est_calories"]
     assert ended["hr_zones"]["z1"] == 10
     assert ended["hr_zones"]["z2"] == 10
     assert ended["hr_zones"]["z3"] == 10
     assert ended["hr_zones"]["z4"] == 5
     assert len(ended["hr_samples"]) == 4
+
+    # HR profile now reports recorded_peak_hr from completed sessions
+    prof_after = member.get("/api/hr/profile").get_json()
+    assert prof_after["recorded_peak_hr"] == 170
+
+    # Recalculate past session with a per-session resting HR override (switches zones to Karvonen HRR)
+    recalc = member.post(f"/api/sessions/{sid}/recalculate-hr", json={"hr_resting": 60})
+    assert recalc.status_code == 200
+    rs = recalc.get_json()["session"]
+    assert rs["hr_resting"] == 60
+    assert rs["hr_zones_def"][0]["min_bpm"] == 130  # 60 + 0.50 * (200 - 60)
+    assert rs["hr_zones"]["z1"] == 10  # 130 bpm -> Z1 under Karvonen (110 bpm drops below Z1)
+    assert rs["hr_zones"]["z2"] == 10  # 150 bpm -> Z2
+    assert rs["hr_zones"]["z3"] == 5   # 170 bpm -> Z3
+
+    # Invalid resting HR is rejected
+    bad_recalc = member.post(f"/api/sessions/{sid}/recalculate-hr", json={"hr_resting": 195})
+    assert bad_recalc.status_code == 400
+
+    # Clearing per-session resting HR reverts to profile zones
+    clear_recalc = member.post(f"/api/sessions/{sid}/recalculate-hr", json={"hr_resting": None})
+    assert clear_recalc.status_code == 200
+    cs = clear_recalc.get_json()["session"]
+    assert cs["hr_resting"] is None
+    assert cs["hr_zones"]["z1"] == 10
+    assert cs["hr_zones"]["z4"] == 5
 
     # Cannot ingest samples after session has ended
     after = member.post(f"/api/sessions/{sid}/hr-samples", json={"samples": [{"elapsed_sec": 60, "bpm": 130}]})

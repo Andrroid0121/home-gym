@@ -14,14 +14,17 @@ ZONE_DEFS = (
 
 MIN_BPM = 30
 MAX_BPM = 240
+LIFTING_ACTIVE_MULTIPLIER = 0.85
+REST_FLOOR_METS = 1.5
+RESTING_KCAL_PER_KG_HR = 1.05
 
 
 def effective_hr_max(hr_max=None, age=None):
-    """Resolve effective max HR from explicit hr_max, age (220 - age), or default 190."""
+    """Resolve effective max HR from explicit hr_max, Tanaka (208 - 0.7 * age), or default 190."""
     if hr_max is not None:
         return max(100, min(230, int(hr_max)))
     if age is not None:
-        return max(120, min(220, 220 - int(age)))
+        return max(120, min(220, int(round(208.0 - 0.7 * float(age)))))
     return 190
 
 
@@ -63,30 +66,93 @@ def classify_zone(bpm, zones):
     return 5
 
 
-def estimate_calories(avg_hr, duration_sec, *, age=None, weight_lb=None, sex=""):
-    """Estimate calories burned using Keytel et al. (2005) HR-based equation."""
-    if not avg_hr or not duration_sec or duration_sec <= 0:
-        return 0
-    mins = float(duration_sec) / 60.0
-    hr = float(avg_hr)
+def resting_kcal_per_min(weight_lb=None):
+    """Baseline resting metabolic burn rate (~1.0 MET = 1.05 kcal/kg/hr)."""
+    w_kg = (float(weight_lb) if weight_lb is not None else 170.0) * 0.45359237
+    return (RESTING_KCAL_PER_KG_HR * w_kg) / 60.0
+
+
+def keytel_gross_kcal_per_min(hr, *, age=None, weight_lb=None, sex=""):
+    """Raw Keytel et al. (2005) gross kcal/min for a given heart rate."""
     a = float(age) if age is not None else 35.0
     w_kg = (float(weight_lb) if weight_lb is not None else 170.0) * 0.45359237
+    hr_f = float(hr)
 
-    kcal_m = ((-55.0969 + 0.6309 * hr + 0.1988 * w_kg + 0.2017 * a) / 4.184) * mins
-    kcal_f = ((-20.4022 + 0.4472 * hr - 0.1263 * w_kg + 0.0740 * a) / 4.184) * mins
+    kcal_m = (-55.0969 + 0.6309 * hr_f + 0.1988 * w_kg + 0.2017 * a) / 4.184
+    kcal_f = (-20.4022 + 0.4472 * hr_f - 0.1263 * w_kg + 0.0740 * a) / 4.184
 
     s = (sex or "").strip().lower()
     if s == "male":
-        kcal = kcal_m
-    elif s == "female":
-        kcal = kcal_f
+        return kcal_m
+    if s == "female":
+        return kcal_f
+    return (kcal_m + kcal_f) / 2.0
+
+
+def _low_hr_threshold(hr_resting=None):
+    if hr_resting is not None:
+        return max(90, min(115, int(hr_resting) + 30))
+    return 95
+
+
+def estimate_bucket_calories(
+    bpm,
+    dt_sec,
+    *,
+    age=None,
+    weight_lb=None,
+    sex="",
+    hr_resting=None,
+    is_lifting=True,
+):
+    """Return (active_kcal, gross_kcal) for a single HR bucket using Keytel + low-HR rest floor + lifting adjustment."""
+    if not bpm or not dt_sec or dt_sec <= 0:
+        return 0.0, 0.0
+    mins = float(dt_sec) / 60.0
+    rest_rate = resting_kcal_per_min(weight_lb)
+    floor_gross_rate = rest_rate * REST_FLOOR_METS
+    threshold = _low_hr_threshold(hr_resting)
+
+    if float(bpm) < threshold:
+        raw_gross_rate = floor_gross_rate
     else:
-        kcal = (kcal_m + kcal_f) / 2.0
-    return max(0, int(round(kcal)))
+        raw_gross_rate = max(floor_gross_rate, keytel_gross_kcal_per_min(bpm, age=age, weight_lb=weight_lb, sex=sex))
+
+    raw_active_rate = max(0.0, raw_gross_rate - rest_rate)
+    mult = LIFTING_ACTIVE_MULTIPLIER if is_lifting else 1.0
+    active_rate = raw_active_rate * mult
+    gross_rate = rest_rate + active_rate
+    return active_rate * mins, gross_rate * mins
+
+
+def estimate_calories(
+    avg_hr,
+    duration_sec,
+    *,
+    age=None,
+    weight_lb=None,
+    sex="",
+    hr_resting=None,
+    is_lifting=True,
+    active_only=True,
+):
+    """Estimate calories burned for a constant HR over duration_sec (active or gross)."""
+    if not avg_hr or not duration_sec or duration_sec <= 0:
+        return 0
+    active_kcal, gross_kcal = estimate_bucket_calories(
+        avg_hr,
+        duration_sec,
+        age=age,
+        weight_lb=weight_lb,
+        sex=sex,
+        hr_resting=hr_resting,
+        is_lifting=is_lifting,
+    )
+    return max(0, int(round(active_kcal if active_only else gross_kcal)))
 
 
 def get_user_hr_profile(gdb, user_id):
-    """Fetch per-user HR opt-in setting, profile fields, and computed zones."""
+    """Fetch per-user HR opt-in setting, profile fields, recorded peak HR, and computed zones."""
     row = gdb.execute(
         "SELECT hr_enabled, hr_max, hr_resting, age, body_weight_lb, sex "
         "FROM user_preferences WHERE user_id = ?",
@@ -100,10 +166,16 @@ def get_user_hr_profile(gdb, user_id):
     sex = (row["sex"] or "") if row and "sex" in row.keys() else ""
     eff_max = effective_hr_max(hr_max, age)
     zones = compute_zones(hr_max, hr_resting, age)
+    peak_row = gdb.execute(
+        "SELECT MAX(max_hr) AS peak FROM workout_sessions WHERE user_id = ? AND max_hr IS NOT NULL",
+        (user_id,),
+    ).fetchone()
+    recorded_peak_hr = int(peak_row["peak"]) if peak_row and peak_row["peak"] is not None else None
     return {
         "hr_enabled": hr_enabled,
         "hr_max": hr_max,
         "effective_hr_max": eff_max,
+        "recorded_peak_hr": recorded_peak_hr,
         "hr_resting": hr_resting,
         "age": age,
         "body_weight_lb": body_weight_lb,
@@ -113,23 +185,34 @@ def get_user_hr_profile(gdb, user_id):
     }
 
 
-def summarize_session_hr(samples, duration_sec, profile):
-    """Compute avg_hr, max_hr, est_calories, and seconds per zone from HR sample rows."""
+def summarize_session_hr(samples, duration_sec, profile, *, is_lifting=True, hr_resting_override=None):
+    """Compute avg_hr, max_hr, active est_calories, gross_calories, and seconds per zone from HR sample rows."""
     valid = [
         (int(s["elapsed_sec"]), int(s["bpm"]))
         for s in (samples or [])
         if MIN_BPM <= int(s["bpm"]) <= MAX_BPM
     ]
     if not valid:
-        return {"avg_hr": None, "max_hr": None, "est_calories": None, "hr_zones": {}}
+        return {
+            "avg_hr": None,
+            "max_hr": None,
+            "est_calories": None,
+            "gross_calories": None,
+            "hr_zones": {},
+        }
 
     valid.sort(key=lambda pair: pair[0])
     bpms = [b for _, b in valid]
     avg_hr = int(round(sum(bpms) / len(bpms)))
     max_hr = max(bpms)
 
-    zones = (profile or {}).get("zones") or compute_zones()
+    prof = profile or {}
+    eff_resting = hr_resting_override if hr_resting_override is not None else prof.get("hr_resting")
+    zones = compute_zones(prof.get("hr_max"), eff_resting, prof.get("age"))
+
     zone_sec = {"z1": 0, "z2": 0, "z3": 0, "z4": 0, "z5": 0}
+    total_active = 0.0
+    total_gross = 0.0
     for i, (t, b) in enumerate(valid):
         if i + 1 < len(valid):
             dt = max(1, min(30, valid[i + 1][0] - t))
@@ -138,22 +221,23 @@ def summarize_session_hr(samples, duration_sec, profile):
         z = classify_zone(b, zones)
         if 1 <= z <= 5:
             zone_sec[f"z{z}"] += dt
+        a_kcal, g_kcal = estimate_bucket_calories(
+            b,
+            dt,
+            age=prof.get("age"),
+            weight_lb=prof.get("body_weight_lb"),
+            sex=prof.get("sex", ""),
+            hr_resting=eff_resting,
+            is_lifting=is_lifting,
+        )
+        total_active += a_kcal
+        total_gross += g_kcal
 
-    eff_dur = int(duration_sec or 0)
-    if eff_dur <= 0:
-        eff_dur = max(5, valid[-1][0] - valid[0][0] + 5)
-
-    est_cal = estimate_calories(
-        avg_hr,
-        eff_dur,
-        age=(profile or {}).get("age"),
-        weight_lb=(profile or {}).get("body_weight_lb"),
-        sex=(profile or {}).get("sex", ""),
-    )
     return {
         "avg_hr": avg_hr,
         "max_hr": max_hr,
-        "est_calories": est_cal,
+        "est_calories": max(0, int(round(total_active))),
+        "gross_calories": max(0, int(round(total_gross))),
         "hr_zones": zone_sec,
     }
 

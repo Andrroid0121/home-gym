@@ -8,6 +8,7 @@ from app.database import get_adb, get_gdb
 from app.hr import (
     MAX_BPM,
     MIN_BPM,
+    compute_zones,
     downsample_hr_samples,
     get_user_hr_profile,
     summarize_session_hr,
@@ -24,6 +25,26 @@ from app.stats import (
 )
 from core.accounts import resolve_target_user
 from core.db import now_iso
+
+
+def _session_is_lifting(gdb, session_id):
+    """Return False only if the session has logged exercises and all of them are Cardio."""
+    rows = gdb.execute(
+        "SELECT e.primary_muscles_json, e.equipment_category FROM session_exercises se "
+        "JOIN exercises e ON e.id = se.exercise_id WHERE se.session_id = ?",
+        (session_id,),
+    ).fetchall()
+    if not rows:
+        return True
+    for r in rows:
+        cat = (r["equipment_category"] or "").strip().lower()
+        try:
+            muscles = [str(m).strip().lower() for m in json.loads(r["primary_muscles_json"] or "[]")]
+        except (TypeError, ValueError):
+            muscles = []
+        if cat != "cardio" and not (muscles and all(m == "cardio" for m in muscles)):
+            return True
+    return False
 
 
 def _clean_text(v, limit=200):
@@ -316,6 +337,8 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
         "avg_hr": sess_row["avg_hr"] if "avg_hr" in sess_row.keys() else None,
         "max_hr": sess_row["max_hr"] if "max_hr" in sess_row.keys() else None,
         "est_calories": sess_row["est_calories"] if "est_calories" in sess_row.keys() else None,
+        "gross_calories": sess_row["gross_calories"] if "gross_calories" in sess_row.keys() else None,
+        "hr_resting": sess_row["hr_resting"] if "hr_resting" in sess_row.keys() else None,
         "hr_zones": hr_zones,
         "notes": sess_row["notes"],
         "exercises": exercises,
@@ -326,7 +349,9 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
             (sess_row["id"],),
         ).fetchall()
         result["hr_samples"] = downsample_hr_samples(hr_rows)
-        result["hr_zones_def"] = get_user_hr_profile(gdb, sess_row["user_id"])["zones"]
+        prof = get_user_hr_profile(gdb, sess_row["user_id"])
+        sess_rest = result["hr_resting"] if result["hr_resting"] is not None else prof["hr_resting"]
+        result["hr_zones_def"] = compute_zones(prof["hr_max"], sess_rest, prof["age"])
     return result
 
 
@@ -493,11 +518,18 @@ def finalize_session(gdb, adb, sess_row, notes=None):
         (sess_row["id"],),
     ).fetchall()
     hr_profile = get_user_hr_profile(gdb, sess_row["user_id"])
-    hr_summary = summarize_session_hr(hr_rows, duration_sec, hr_profile)
+    sess_resting = sess_row["hr_resting"] if "hr_resting" in sess_row.keys() else None
+    hr_summary = summarize_session_hr(
+        hr_rows,
+        duration_sec,
+        hr_profile,
+        is_lifting=_session_is_lifting(gdb, sess_row["id"]),
+        hr_resting_override=sess_resting,
+    )
 
     gdb.execute(
         "UPDATE workout_sessions SET ended_at=?, paused_at=NULL, paused_sec=?, duration_sec=?, "
-        "total_volume_lb=?, avg_hr=?, max_hr=?, est_calories=?, hr_zones_json=?, notes=? WHERE id=?",
+        "total_volume_lb=?, avg_hr=?, max_hr=?, est_calories=?, gross_calories=?, hr_zones_json=?, notes=? WHERE id=?",
         (
             now,
             paused_total,
@@ -506,6 +538,7 @@ def finalize_session(gdb, adb, sess_row, notes=None):
             hr_summary["avg_hr"],
             hr_summary["max_hr"],
             hr_summary["est_calories"],
+            hr_summary["gross_calories"],
             json.dumps(hr_summary["hr_zones"]),
             final_notes,
             sess_row["id"],
@@ -1129,6 +1162,66 @@ def register_session_routes(app):
             )
             gdb.commit()
         return jsonify(inserted=len(rows_to_insert))
+
+    @app.post("/api/sessions/<int:sid>/recalculate-hr")
+    def recalculate_session_hr(sid):
+        adb = get_adb()
+        target_id, _actor_id, err = resolve_target_user(adb)
+        if err:
+            return err
+        gdb = get_gdb()
+        sess, serr = _check_session_owner(gdb, sid, target_id)
+        if serr:
+            return serr
+        body = request.get_json(silent=True) or {}
+        hr_profile = get_user_hr_profile(gdb, sess["user_id"])
+
+        sess_resting = sess["hr_resting"] if "hr_resting" in sess.keys() else None
+        if "hr_resting" in body:
+            raw_rest = body.get("hr_resting")
+            if raw_rest is None or raw_rest == "":
+                sess_resting = None
+            else:
+                try:
+                    rv = int(round(float(raw_rest)))
+                except (TypeError, ValueError):
+                    return jsonify(error="Resting HR must be a whole number."), 400
+                if rv < 30 or rv > 120:
+                    return jsonify(error="Resting HR must be between 30 and 120."), 400
+                if rv >= hr_profile["effective_hr_max"] - 20:
+                    return jsonify(error="Resting HR must be at least 20 bpm below Max HR."), 400
+                sess_resting = rv
+
+        hr_rows = gdb.execute(
+            "SELECT elapsed_sec, bpm FROM session_hr_samples WHERE session_id = ? ORDER BY elapsed_sec ASC, id ASC",
+            (sid,),
+        ).fetchall()
+        if not hr_rows:
+            return jsonify(error="No heart rate samples recorded for this session."), 400
+
+        hr_summary = summarize_session_hr(
+            hr_rows,
+            sess["duration_sec"],
+            hr_profile,
+            is_lifting=_session_is_lifting(gdb, sid),
+            hr_resting_override=sess_resting,
+        )
+        gdb.execute(
+            "UPDATE workout_sessions SET avg_hr=?, max_hr=?, est_calories=?, gross_calories=?, "
+            "hr_resting=?, hr_zones_json=? WHERE id=?",
+            (
+                hr_summary["avg_hr"],
+                hr_summary["max_hr"],
+                hr_summary["est_calories"],
+                hr_summary["gross_calories"],
+                sess_resting,
+                json.dumps(hr_summary["hr_zones"]),
+                sid,
+            ),
+        )
+        gdb.commit()
+        updated = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
+        return jsonify(session=hydrate_session(gdb, adb, updated, include_hr_samples=True))
 
     @app.post("/api/sessions/<int:sid>/end")
     def end_session(sid):

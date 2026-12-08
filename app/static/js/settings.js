@@ -485,6 +485,29 @@
     HG.hrm.subscribe(syncHrTestUi);
   }
 
+  function syncPeakHint(profile) {
+    const hint = HG.$("hrPeakHint");
+    if (!hint) return;
+    if (profile && profile.recorded_peak_hr) {
+      hint.textContent = `Highest recorded: ${profile.recorded_peak_hr} bpm (tap to use)`;
+      hint.dataset.peak = String(profile.recorded_peak_hr);
+      hint.hidden = false;
+    } else {
+      hint.hidden = true;
+      hint.textContent = "";
+      delete hint.dataset.peak;
+    }
+  }
+
+  HG.$("hrPeakHint")?.addEventListener("click", () => {
+    const hint = HG.$("hrPeakHint");
+    const inp = HG.$("hrMaxInp");
+    if (hint?.dataset.peak && inp) {
+      inp.value = hint.dataset.peak;
+      inp.focus();
+    }
+  });
+
   async function loadHrSettings() {
     HG.$("hrErr").textContent = "";
     HG.$("hrOk").textContent = "";
@@ -493,8 +516,10 @@
     HG.$("hrEnabledToggle").checked = enabled;
     HG.$("hrAgeInp").value = profile.age ?? "";
     HG.$("hrRestInp").value = profile.hr_resting ?? "";
+    HG.$("hrMaxInp").value = profile.hr_max ?? "";
     HG.$("hrWeightInp").value = profile.body_weight_lb ?? "";
     HG.$("hrSexInp").value = profile.sex || "";
+    syncPeakHint(profile);
     setHrConfigDisabled(!enabled);
     renderHrZonesPreview(profile);
     syncHrTestUi();
@@ -531,7 +556,7 @@
         method: "PUT",
         body: {
           hr_enabled: HG.$("hrEnabledToggle").checked,
-          hr_max: null,
+          hr_max: HG.$("hrMaxInp").value === "" ? null : Number(HG.$("hrMaxInp").value),
           hr_resting: HG.$("hrRestInp").value === "" ? null : Number(HG.$("hrRestInp").value),
           age: HG.$("hrAgeInp").value === "" ? null : Number(HG.$("hrAgeInp").value),
           body_weight_lb: HG.$("hrWeightInp").value === "" ? null : Number(HG.$("hrWeightInp").value),
@@ -540,6 +565,7 @@
       });
       HG.clearHrProfileCache();
       await HG.ensureHrProfile(true);
+      syncPeakHint(updated);
       renderHrZonesPreview(updated);
       HG.$("hrOk").textContent = "Heart rate profile saved.";
     } catch (err) {

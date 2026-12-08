@@ -37,7 +37,7 @@
         </div>
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
-        ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(s) : ""}
+        ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(s, { allowRecalc: Boolean(s.ended_at) }) : ""}
         ${exHtml}`,
         { onClose: opts.onBack || null }
       );
@@ -50,6 +50,28 @@
         if (HG.activeView === "history" && HG.renderHistoryView) await HG.renderHistoryView();
         else if (HG.activeView === "stats" && HG.renderStatsView) await HG.renderStatsView();
       });
+      const recalcBtn = HG.$("sessHrRecalcBtn");
+      if (recalcBtn) {
+        recalcBtn.addEventListener("click", async () => {
+          const restInp = HG.$("sessHrRestInp");
+          const errEl = HG.$("sessHrRecalcErr");
+          if (errEl) errEl.textContent = "";
+          const raw = restInp ? restInp.value.trim() : "";
+          recalcBtn.disabled = true;
+          try {
+            await HG.api(`api/sessions/${s.id}/recalculate-hr`, {
+              method: "POST",
+              body: { hr_resting: raw === "" ? null : Number(raw) },
+            });
+            await openSessionDetailModal(sessionId, false, opts);
+            if (HG.activeView === "history" && HG.renderHistoryView) HG.renderHistoryView();
+            else if (HG.activeView === "stats" && HG.renderStatsView) HG.renderStatsView();
+          } catch (err) {
+            recalcBtn.disabled = false;
+            if (errEl) errEl.textContent = err.message;
+          }
+        });
+      }
       const spBtn = HG.$("histSavePlanBtn");
       if (spBtn) {
         spBtn.addEventListener("click", async () => {

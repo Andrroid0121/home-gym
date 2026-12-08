@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS workout_sessions (
     avg_hr INTEGER,
     max_hr INTEGER,
     est_calories INTEGER,
+    gross_calories INTEGER,
+    hr_resting INTEGER,
     hr_zones_json TEXT NOT NULL DEFAULT '{}',
     notes TEXT NOT NULL DEFAULT ''
 );
@@ -655,6 +657,15 @@ def _step_19_heart_rate(conn):
         conn.execute("ALTER TABLE user_preferences ADD COLUMN sex TEXT NOT NULL DEFAULT ''")
 
 
+def _step_20_hr_calories_and_resting(conn):
+    """Add gross_calories and per-session hr_resting columns to workout_sessions."""
+    sess_cols = {r[1] for r in conn.execute("PRAGMA table_info(workout_sessions)").fetchall()}
+    if "gross_calories" not in sess_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN gross_calories INTEGER")
+    if "hr_resting" not in sess_cols:
+        conn.execute("ALTER TABLE workout_sessions ADD COLUMN hr_resting INTEGER")
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -675,6 +686,7 @@ GYM_STEPS = (
     _step_17_equipment_overhaul,
     _step_18_loading_pin_to_other,
     _step_19_heart_rate,
+    _step_20_hr_calories_and_resting,
 )
 
 # Curated stock exercise library:
