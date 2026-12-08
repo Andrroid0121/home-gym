@@ -222,7 +222,19 @@ window.HG = {
   },
 
   fmtEquipCat(c) {
-    return String(c || "").replaceAll("_", " ").replace(/\b\w/g, (m) => m.toUpperCase());
+    const labels = {
+      free_weights: "Free Weights",
+      barbell: "Barbells",
+      plates: "Plates",
+      other: "Other",
+      stations: "Stations",
+      bench: "Benches",
+      attachments: "Attachments",
+      accessory: "Accessories",
+      bodyweight: "Bodyweight",
+    };
+    const key = String(c || "").trim().toLowerCase();
+    return labels[key] || String(c || "").replaceAll("_", " ").replace(/\b\w/g, (m) => m.toUpperCase());
   },
 
   /**

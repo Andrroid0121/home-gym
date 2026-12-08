@@ -18,7 +18,7 @@
   const openExGroups = new Set();
 
   function fmtCat(c) {
-    return String(c || "").replaceAll("_", " ").replace(/\b\w/g, (m) => m.toUpperCase());
+    return HG.fmtEquipCat(c);
   }
 
   function fmtWeight(w) {

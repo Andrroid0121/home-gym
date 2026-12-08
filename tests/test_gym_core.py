@@ -103,7 +103,7 @@ def test_equipment_and_exercise_library_filtering(app_ctx):
     assert "Barbell Bench Press" in names_all
     # Plates are implied and hidden from display names; equipment displays by type
     bb_bench = next(e for e in avail_with_all if e["name"] == "Barbell Bench Press")
-    assert bb_bench["equipment_names"] == ["Barbell", "Stations", "Bench"]
+    assert bb_bench["equipment_names"] == ["Barbells", "Stations", "Benches"]
 
     # Member can see added equipment, but cannot edit or delete it
     member_eq = member.get("/api/equipment").get_json()["equipment"]

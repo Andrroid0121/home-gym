@@ -47,6 +47,17 @@ EQUIPMENT_DISPLAY_ORDER = (
     "plates",
 )
 _DISPLAY_RANK = {c: i for i, c in enumerate(EQUIPMENT_DISPLAY_ORDER)}
+_CATEGORY_LABELS = {
+    "free_weights": "Free Weights",
+    "barbell": "Barbells",
+    "plates": "Plates",
+    "other": "Other",
+    "stations": "Stations",
+    "bench": "Benches",
+    "attachments": "Attachments",
+    "accessory": "Accessories",
+    "bodyweight": "Bodyweight",
+}
 
 LATERALITIES = ("bilateral", "unilateral")
 LOAD_TYPES = ("total", "per_hand", "per_side", "bodyweight", "timed")
@@ -189,7 +200,7 @@ def exercise_dict(row, avail_cats=None, eq_by_id=None, avail_by_cat=None):
             continue
         if cat in cats_with_ids:
             continue
-        name_entries.append((cat, cat.replace("_", " ").title()))
+        name_entries.append((cat, _CATEGORY_LABELS.get(cat, cat.replace("_", " ").title())))
     name_entries.sort(key=lambda pair: (_DISPLAY_RANK.get(pair[0], 99), pair[1].lower()))
     eq_names = [name for _cat, name in name_entries]
 
