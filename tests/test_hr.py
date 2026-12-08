@@ -131,3 +131,24 @@ def test_session_hr_samples_summary_and_history(app_ctx):
     detail = member.get(f"/api/sessions/{sid}").get_json()
     assert len(detail["hr_samples"]) == 4
     assert len(detail["hr_zones_def"]) == 5
+
+    # Heart Rate stats endpoint returns aggregated metrics & zones when enabled
+    hr_st = member.get("/api/stats/heart-rate?days=30").get_json()
+    assert hr_st["hr_enabled"] is True
+    assert hr_st["session_count"] == 1
+    assert hr_st["avg_hr"] == 140
+    assert hr_st["peak_hr"] == 170
+    assert hr_st["hr_zones"]["z3"] == 10
+    assert len(hr_st["points"]) == 1
+
+    # Workout-days trend points include avg_hr & est_calories
+    wd = member.get("/api/stats/workout-days?days=30").get_json()["workouts"]
+    hr_pts = [p for w in wd for p in w["points"] if p["id"] == sid]
+    assert len(hr_pts) == 1
+    assert hr_pts[0]["avg_hr"] == 140
+
+    # Disabling HR hides stats data (returns hr_enabled=False)
+    member.put("/api/hr/profile", json={"hr_enabled": False})
+    hr_off = member.get("/api/stats/heart-rate?days=30").get_json()
+    assert hr_off["hr_enabled"] is False
+    assert hr_off["session_count"] == 0

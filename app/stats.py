@@ -596,7 +596,8 @@ def compute_workout_day_trends(gdb, user_id, days=30):
         params.append(cutoff)
 
     sess_rows = gdb.execute(
-        f"SELECT id, plan_id, plan_day_id, title, started_at, duration_sec, total_volume_lb "
+        f"SELECT id, plan_id, plan_day_id, title, started_at, duration_sec, total_volume_lb, "
+        f"avg_hr, max_hr, est_calories "
         f"FROM workout_sessions WHERE {where} ORDER BY started_at ASC, id ASC",
         params,
     ).fetchall()
@@ -665,6 +666,9 @@ def compute_workout_day_trends(gdb, user_id, days=30):
             "volume_lb": round(float(r["total_volume_lb"] or 0), 1),
             "duration_min": round(int(r["duration_sec"] or 0) / 60.0, 1),
             "working_sets": sets_by_sid.get(r["id"], 0),
+            "avg_hr": r["avg_hr"],
+            "max_hr": r["max_hr"],
+            "est_calories": r["est_calories"],
         }
         t_low = (r["title"] or "").strip().lower()
         target = day_id_to_bucket.get(r["plan_day_id"]) or title_to_bucket.get(t_low)
@@ -690,6 +694,87 @@ def compute_workout_day_trends(gdb, user_id, days=30):
         "days": days,
         "active_plan_name": active_plan_name,
         "workouts": active_buckets + other_sorted,
+    }
+
+
+def compute_hr_stats(gdb, user_id, days=30):
+    """Aggregate heart rate metrics, cumulative time-in-zones, and session trend points for a date range."""
+    pref = gdb.execute(
+        "SELECT hr_enabled FROM user_preferences WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    hr_enabled = bool(pref["hr_enabled"]) if pref and "hr_enabled" in pref.keys() else False
+    if not hr_enabled:
+        return {
+            "days": days,
+            "hr_enabled": False,
+            "session_count": 0,
+            "avg_hr": None,
+            "peak_hr": None,
+            "total_calories": 0,
+            "avg_calories": 0,
+            "hr_zones": {},
+            "points": [],
+        }
+
+    cutoff = _cutoff_iso(days)
+    params = [user_id]
+    where = "user_id = ? AND ended_at IS NOT NULL AND avg_hr IS NOT NULL"
+    if cutoff:
+        where += " AND started_at >= ?"
+        params.append(cutoff)
+
+    rows = gdb.execute(
+        f"SELECT id, title, started_at, avg_hr, max_hr, est_calories, hr_zones_json "
+        f"FROM workout_sessions WHERE {where} ORDER BY started_at ASC, id ASC",
+        params,
+    ).fetchall()
+
+    if not rows:
+        return {
+            "days": days,
+            "hr_enabled": True,
+            "session_count": 0,
+            "avg_hr": None,
+            "peak_hr": None,
+            "total_calories": 0,
+            "avg_calories": 0,
+            "hr_zones": {},
+            "points": [],
+        }
+
+    avg_hrs = [int(r["avg_hr"]) for r in rows if r["avg_hr"] is not None]
+    max_hrs = [int(r["max_hr"]) for r in rows if r["max_hr"] is not None]
+    cals = [int(r["est_calories"]) for r in rows if r["est_calories"] is not None]
+
+    cum_zones = {"z1": 0, "z2": 0, "z3": 0, "z4": 0, "z5": 0}
+    points = []
+    for r in rows:
+        try:
+            zmap = json.loads(r["hr_zones_json"] or "{}")
+        except (TypeError, ValueError):
+            zmap = {}
+        for k in cum_zones:
+            cum_zones[k] += int(zmap.get(k) or 0)
+        points.append({
+            "id": r["id"],
+            "date": r["started_at"][:10],
+            "title": r["title"],
+            "avg_hr": r["avg_hr"],
+            "max_hr": r["max_hr"],
+            "est_calories": r["est_calories"],
+        })
+
+    total_cal = sum(cals)
+    return {
+        "days": days,
+        "hr_enabled": True,
+        "session_count": len(rows),
+        "avg_hr": int(round(sum(avg_hrs) / len(avg_hrs))) if avg_hrs else None,
+        "peak_hr": max(max_hrs) if max_hrs else None,
+        "total_calories": total_cal,
+        "avg_calories": int(round(total_cal / len(cals))) if cals else 0,
+        "hr_zones": cum_zones,
+        "points": points,
     }
 
 
@@ -840,6 +925,17 @@ def register_stats_routes(app):
         except ValueError:
             days = 30
         return jsonify(compute_workout_day_trends(get_gdb(), target_id, days=days))
+
+    @app.get("/api/stats/heart-rate")
+    def api_stats_heart_rate():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 30))
+        except ValueError:
+            days = 30
+        return jsonify(compute_hr_stats(get_gdb(), target_id, days=days))
 
     @app.get("/api/stats/tracked-exercises")
     def api_stats_tracked_exercises_list():

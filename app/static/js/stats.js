@@ -1,9 +1,10 @@
 (() => {
   const HG = window.HG;
   let currentDays = 30;
-  const collapsed = { overview: false, chart: false, balance: false, exercises: false };
+  const collapsed = { overview: false, hr: false, chart: false, balance: false, exercises: false };
   const chartState = {
     workoutKey: null,
+    metric: "volume_lb",
   };
 
   function getExerciseMetricOptions(ex) {
@@ -309,11 +310,12 @@
     const root = HG.$("view-stats");
     const seq = ++statsRenderSeq;
 
-    const [overview, trackedData, musclesData, workoutDaysData] = await Promise.all([
+    const [overview, trackedData, musclesData, workoutDaysData, hrStats] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
       HG.api(`api/stats/tracked-exercises?days=${currentDays}`),
       HG.api(`api/stats/muscles?days=${currentDays}`),
       HG.api(`api/stats/workout-days?days=${currentDays}`),
+      HG.api(`api/stats/heart-rate?days=${currentDays}`),
     ]);
     if (seq !== statsRenderSeq) return;
 
@@ -321,6 +323,7 @@
     const loggedCounts = trackedData.logged_counts || {};
     const muscles = musclesData.muscles || [];
     const workoutDays = workoutDaysData.workouts || [];
+    const showHr = Boolean(hrStats && hrStats.hr_enabled);
 
     const rangeOpts = [
       { days: 7, label: "7D" },
@@ -374,6 +377,17 @@
         </div>
       </div>
 
+      ${showHr ? `
+      <div class="card">
+        <div class="card-head" style="margin-bottom:${collapsed.hr ? "0" : "12px"}">
+          <button type="button" class="section-toggle ${collapsed.hr ? "collapsed" : ""}" id="toggleHrSection" aria-expanded="${!collapsed.hr}">
+            <span class="caret">▾</span>
+            <span>Heart Rate</span>
+          </button>
+        </div>
+        <div id="statsHrBody" ${collapsed.hr ? "hidden" : ""}></div>
+      </div>` : ""}
+
       <div class="card">
         <div class="card-head" style="margin-bottom:${collapsed.balance ? "0" : "12px"}">
           <button type="button" class="section-toggle ${collapsed.balance ? "collapsed" : ""}" id="toggleBalanceSection" aria-expanded="${!collapsed.balance}">
@@ -395,6 +409,7 @@
           <div class="filter-bar">
             <select id="chartWorkoutSel"></select>
           </div>
+          <div id="chartMetricSegWrap" style="margin-bottom:10px" hidden></div>
           <div id="statsChartBody"></div>
         </div>
       </div>
@@ -422,6 +437,55 @@
       HG.$("statsOverviewBody").hidden = collapsed.overview;
       HG.$("toggleOverviewSection").parentElement.style.marginBottom = collapsed.overview ? "0" : "12px";
     });
+
+    if (showHr && HG.$("toggleHrSection")) {
+      HG.$("toggleHrSection").addEventListener("click", () => {
+        collapsed.hr = !collapsed.hr;
+        HG.$("toggleHrSection").classList.toggle("collapsed", collapsed.hr);
+        HG.$("toggleHrSection").setAttribute("aria-expanded", String(!collapsed.hr));
+        HG.$("statsHrBody").hidden = collapsed.hr;
+        HG.$("toggleHrSection").parentElement.style.marginBottom = collapsed.hr ? "0" : "12px";
+      });
+      const hrBody = HG.$("statsHrBody");
+      if (!hrStats.session_count) {
+        hrBody.innerHTML = '<p class="muted small" style="margin:0">No heart rate sessions logged in this range.</p>';
+      } else {
+        const zones = hrStats.hr_zones || {};
+        const totalZ = [1, 2, 3, 4, 5].reduce((acc, z) => acc + Number(zones[`z${z}`] || 0), 0);
+        const zColors = HG.hrm?.ZONE_COLORS || { 1: "#94a3b8", 2: "#60a5fa", 3: "#22c55e", 4: "#f59e0b", 5: "#ef4444" };
+        const zNames = HG.hrm?.ZONE_NAMES || { 1: "Warm-up", 2: "Easy", 3: "Aerobic", 4: "Threshold", 5: "Max" };
+        const zoneRows = totalZ > 0
+          ? [5, 4, 3, 2, 1]
+              .map((z) => {
+                const sec = Number(zones[`z${z}`] || 0);
+                if (sec <= 0) return "";
+                const pct = Math.round((sec / totalZ) * 100);
+                const col = zColors[z];
+                return `<div class="hr-zone-row">
+                  <span class="hr-zone-lbl" style="color:${col}">Z${z} ${zNames[z]}</span>
+                  <div class="hr-zone-track"><div class="hr-zone-fill" style="width:${Math.max(2, pct)}%;background:${col}"></div></div>
+                  <span class="hr-zone-val">${HG.fmtDuration(sec)} <span class="muted">(${pct}%)</span></span>
+                </div>`;
+              })
+              .join("")
+          : "";
+        hrBody.innerHTML = `
+          <div class="kpi-grid" style="margin-bottom:${zoneRows ? "12px" : "0"}">
+            <div class="kpi">
+              <div class="kpi-label">Peak HR</div>
+              <div class="kpi-val">${hrStats.peak_hr || hrStats.avg_hr} <span class="muted small">bpm</span></div>
+              <div class="kpi-sub">${hrStats.session_count} HR session${hrStats.session_count === 1 ? "" : "s"}</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Est. Calories</div>
+              <div class="kpi-val">${(hrStats.total_calories || 0).toLocaleString()} <span class="muted small">kcal</span></div>
+              <div class="kpi-sub">${hrStats.avg_calories || 0} kcal / session</div>
+            </div>
+          </div>
+          ${zoneRows ? `<div class="hr-zone-bars">${zoneRows}</div>` : ""}
+        `;
+      }
+    }
 
     HG.$("toggleChartSection").addEventListener("click", () => {
       collapsed.chart = !collapsed.chart;
@@ -462,9 +526,11 @@
       });
     });
 
-    // Progress Chart: weighted workouts by Volume (lb), defaulting to most recently performed
-    const weightedWorkouts = workoutDays
-      .filter((w) => (w.points || []).some((p) => Number(p.volume_lb || 0) > 0))
+    // Workout Trends: weighted workouts (plus HR-tracked workouts when HR is enabled), sorted by most recent
+    const trendWorkouts = workoutDays
+      .filter((w) =>
+        (w.points || []).some((p) => Number(p.volume_lb || 0) > 0 || (showHr && Number(p.avg_hr || 0) > 0))
+      )
       .sort((a, b) => {
         const la = a.points[a.points.length - 1];
         const lb = b.points[b.points.length - 1];
@@ -474,15 +540,15 @@
     const syncWorkoutDayDropdown = () => {
       const sel = HG.$("chartWorkoutSel");
       if (!sel) return;
-      if (!weightedWorkouts.length) {
-        sel.innerHTML = '<option value="">No weighted workouts in this range</option>';
+      if (!trendWorkouts.length) {
+        sel.innerHTML = '<option value="">No workouts in this range</option>';
         chartState.workoutKey = null;
         return;
       }
-      if (!weightedWorkouts.some((w) => w.key === chartState.workoutKey)) {
-        chartState.workoutKey = weightedWorkouts[0].key;
+      if (!trendWorkouts.some((w) => w.key === chartState.workoutKey)) {
+        chartState.workoutKey = trendWorkouts[0].key;
       }
-      sel.innerHTML = weightedWorkouts
+      sel.innerHTML = trendWorkouts
         .map((w) => {
           const cnt = (w.points || []).length;
           return `<option value="${HG.escapeHtml(w.key)}" ${chartState.workoutKey === w.key ? "selected" : ""}>${HG.escapeHtml(w.label)} (${cnt})</option>`;
@@ -492,18 +558,73 @@
 
     const renderChartBody = () => {
       const box = HG.$("statsChartBody");
-      const hit = weightedWorkouts.find((w) => w.key === chartState.workoutKey);
+      const segWrap = HG.$("chartMetricSegWrap");
+      const hit = trendWorkouts.find((w) => w.key === chartState.workoutKey);
       if (!hit || !(hit.points || []).length) {
-        box.innerHTML = '<p class="muted small" style="margin:0">Complete a weighted workout to view volume trends.</p>';
+        if (segWrap) segWrap.hidden = true;
+        box.innerHTML = '<p class="muted small" style="margin:0">Complete a workout to view trends.</p>';
         return;
       }
-      const pts = hit.points;
+      const allPts = hit.points;
+      const hasVol = allPts.some((p) => Number(p.volume_lb || 0) > 0);
+      const hasHr = showHr && allPts.some((p) => Number(p.avg_hr || 0) > 0);
+
+      const metricOpts = [];
+      if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
+      if (hasHr) {
+        metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
+        metricOpts.push({ key: "est_calories", label: "Calories", unit: "kcal" });
+      }
+      if (!metricOpts.length) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
+      if (!metricOpts.some((m) => m.key === chartState.metric)) {
+        chartState.metric = metricOpts[0].key;
+      }
+      const curM = metricOpts.find((m) => m.key === chartState.metric) || metricOpts[0];
+
+      if (segWrap) {
+        if (metricOpts.length > 1) {
+          segWrap.hidden = false;
+          segWrap.innerHTML = `
+            <div class="metric-seg" style="grid-template-columns:repeat(${metricOpts.length}, minmax(0, 1fr))" role="tablist" aria-label="Workout trend metric">
+              ${metricOpts
+                .map(
+                  (m) =>
+                    `<button type="button" class="metric-seg-btn ${curM.key === m.key ? "active" : ""}" data-wmetric="${m.key}" role="tab" aria-selected="${curM.key === m.key}">${HG.escapeHtml(m.label)}</button>`
+                )
+                .join("")}
+            </div>
+          `;
+          segWrap.querySelectorAll(".metric-seg-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const next = btn.dataset.wmetric;
+              if (chartState.metric === next) return;
+              chartState.metric = next;
+              renderChartBody();
+            });
+          });
+        } else {
+          segWrap.hidden = true;
+          segWrap.innerHTML = "";
+        }
+      }
+
+      const pts = curM.key === "volume_lb"
+        ? allPts
+        : allPts.filter((p) => p[curM.key] != null && Number(p[curM.key]) > 0);
+
+      if (!pts.length) {
+        box.innerHTML = `<p class="muted small" style="margin:0">No ${HG.escapeHtml(curM.label.toLowerCase())} data logged for this workout yet.</p>`;
+        return;
+      }
       if (pts.length === 1) {
         const p = pts[0];
-        box.innerHTML = `<p class="muted small" style="margin:0">1 session (${HG.escapeHtml(p.date)}): <strong style="color:var(--text)">${HG.fmtVolume(p.volume_lb)}</strong> — log 1 more for a trend chart.</p>`;
+        const valStr = curM.key === "volume_lb"
+          ? HG.fmtVolume(p.volume_lb)
+          : `${Math.round(Number(p[curM.key]))} ${curM.unit}`;
+        box.innerHTML = `<p class="muted small" style="margin:0">1 session (${HG.escapeHtml(p.date)}): <strong style="color:var(--text)">${valStr}</strong> — log 1 more for a trend chart.</p>`;
         return;
       }
-      box.innerHTML = HG.renderLineChart(pts, "volume_lb", "lb");
+      box.innerHTML = HG.renderLineChart(pts, curM.key, curM.unit);
     };
 
     HG.$("chartWorkoutSel").addEventListener("change", (e) => {

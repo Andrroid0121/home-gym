@@ -440,11 +440,21 @@
       .join("");
   }
 
+  function setHrConfigDisabled(disabled) {
+    const wrap = HG.$("hrConfigWrap");
+    if (!wrap) return;
+    wrap.classList.toggle("is-disabled", disabled);
+    wrap.querySelectorAll("input, select, button").forEach((el) => {
+      el.disabled = disabled;
+    });
+  }
+
   function syncHrTestUi() {
     const btn = HG.$("hrTestConnBtn");
     const statusEl = HG.$("hrTestStatus");
     const unsupported = HG.$("hrBleUnsupported");
     const controls = HG.$("hrBleControls");
+    const enabled = Boolean(HG.$("hrEnabledToggle")?.checked);
     if (!btn || !statusEl) return;
     if (!HG.hrm || !HG.hrm.isSupported()) {
       if (unsupported) unsupported.hidden = false;
@@ -456,17 +466,17 @@
     const st = HG.hrm.getState();
     if (st.status === "connected") {
       btn.textContent = "Disconnect";
-      btn.disabled = false;
+      btn.disabled = !enabled;
       statusEl.innerHTML = st.bpm != null
         ? `<strong style="color:${st.zoneColor}">♥ ${st.bpm} bpm</strong>${st.zone ? ` · Z${st.zone}` : ""} <span class="muted">(${HG.escapeHtml(st.deviceName)})</span>`
         : `<span class="muted">Connected to ${HG.escapeHtml(st.deviceName)} · waiting for pulse...</span>`;
     } else if (st.status === "connecting" || st.status === "reconnecting") {
       btn.textContent = st.status === "connecting" ? "Connecting..." : "Cancel";
-      btn.disabled = st.status === "connecting";
+      btn.disabled = !enabled || st.status === "connecting";
       statusEl.innerHTML = `<span class="muted">${st.status === "connecting" ? "Select your Garmin HRM..." : "Reconnecting..."}</span>`;
     } else {
       btn.textContent = "♥ Connect HRM";
-      btn.disabled = false;
+      btn.disabled = !enabled;
       statusEl.innerHTML = st.error ? `<span class="err">${HG.escapeHtml(st.error)}</span>` : '<span class="muted">Not connected</span>';
     }
   }
@@ -479,20 +489,20 @@
     HG.$("hrErr").textContent = "";
     HG.$("hrOk").textContent = "";
     const profile = await HG.ensureHrProfile(true);
-    HG.$("hrEnabledToggle").checked = Boolean(profile.hr_enabled);
-    HG.$("hrConfigWrap").hidden = !profile.hr_enabled;
-    HG.$("hrMaxInp").value = profile.hr_max ?? "";
-    HG.$("hrRestInp").value = profile.hr_resting ?? "";
+    const enabled = Boolean(profile.hr_enabled);
+    HG.$("hrEnabledToggle").checked = enabled;
     HG.$("hrAgeInp").value = profile.age ?? "";
+    HG.$("hrRestInp").value = profile.hr_resting ?? "";
     HG.$("hrWeightInp").value = profile.body_weight_lb ?? "";
     HG.$("hrSexInp").value = profile.sex || "";
+    setHrConfigDisabled(!enabled);
     renderHrZonesPreview(profile);
     syncHrTestUi();
   }
 
   HG.$("hrEnabledToggle").addEventListener("change", async (e) => {
     const enabled = Boolean(e.target.checked);
-    HG.$("hrConfigWrap").hidden = !enabled;
+    setHrConfigDisabled(!enabled);
     HG.$("hrErr").textContent = "";
     HG.$("hrOk").textContent = "";
     try {
@@ -521,7 +531,7 @@
         method: "PUT",
         body: {
           hr_enabled: HG.$("hrEnabledToggle").checked,
-          hr_max: HG.$("hrMaxInp").value === "" ? null : Number(HG.$("hrMaxInp").value),
+          hr_max: null,
           hr_resting: HG.$("hrRestInp").value === "" ? null : Number(HG.$("hrRestInp").value),
           age: HG.$("hrAgeInp").value === "" ? null : Number(HG.$("hrAgeInp").value),
           body_weight_lb: HG.$("hrWeightInp").value === "" ? null : Number(HG.$("hrWeightInp").value),

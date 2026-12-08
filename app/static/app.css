@@ -2508,6 +2508,16 @@ code {
   cursor: pointer;
 }
 
+.hr-config-wrap {
+  transition: opacity 0.18s ease;
+}
+
+.hr-config-wrap.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+  filter: grayscale(0.45);
+}
+
 .hr-zone-preview {
   display: flex;
   flex-direction: column;
