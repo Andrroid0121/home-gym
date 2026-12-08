@@ -813,6 +813,7 @@ textarea {
 .weight-picker {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 5px;
   margin-top: 6px;
   padding-top: 6px;
