@@ -294,7 +294,7 @@
       let y = PAD + 6;
       ctx.font = `700 14px ${FONT}`;
       ctx.fillStyle = "#22c55e";
-      ctx.fillText("HOME GYM", PAD, y + 14);
+      ctx.fillText("WCC NORTH GYM", PAD, y + 14);
       const dateStr = String(session.started_at || "").replace("T", " ").slice(0, 16);
       ctx.font = `500 14px ${FONT}`;
       ctx.fillStyle = "#98a4b8";
@@ -460,7 +460,7 @@
       ctx.font = `500 13px ${FONT}`;
       ctx.fillStyle = "#64748b";
       ctx.textAlign = "center";
-      ctx.fillText("Logged with Home Gym", W / 2, totalH - PAD + 6);
+      ctx.fillText("Logged at the WCC North Gym", W / 2, totalH - PAD + 6);
       ctx.textAlign = "left";
 
       // Build PNG File synchronously so navigator.share() preserves mobile user-gesture activation
