@@ -280,10 +280,7 @@ window.HG = {
         return;
       }
       sel.innerHTML = filtered
-        .map((e) => {
-          const names = e.equipment_names && e.equipment_names.length ? e.equipment_names : [this.fmtEquipCat(e.equipment_category)];
-          return `<option value="${e.id}">${this.escapeHtml(e.name)} (${this.escapeHtml(names.join(" + "))}${e.laterality === "unilateral" ? " · L/R" : ""})</option>`;
-        })
+        .map((e) => `<option value="${e.id}">${this.escapeHtml(e.name)}</option>`)
         .join("");
     };
 
