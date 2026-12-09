@@ -653,6 +653,7 @@ def compute_workout_day_trends(gdb, user_id, days=30):
                     b = {
                         "key": f"day:{d['id']}",
                         "label": d["name"],
+                        "plan_name": plan["name"],
                         "group": "active",
                         "points": [],
                     }
@@ -663,6 +664,7 @@ def compute_workout_day_trends(gdb, user_id, days=30):
                 b = {
                     "key": f"plan:{plan['id']}",
                     "label": plan["name"],
+                    "plan_name": None,
                     "group": "active",
                     "points": [],
                 }
@@ -691,9 +693,18 @@ def compute_workout_day_trends(gdb, user_id, days=30):
         else:
             key = f"title:{t_low}"
             if key not in other_buckets:
+                raw_title = (r["title"] or "Workout").strip()
+                if " — " in raw_title:
+                    p_name, d_label = raw_title.split(" — ", 1)
+                    b_label = d_label.strip() or raw_title
+                    b_plan = p_name.strip() or None
+                else:
+                    b_label = raw_title
+                    b_plan = None
                 other_buckets[key] = {
                     "key": key,
-                    "label": (r["title"] or "Workout").strip(),
+                    "label": b_label,
+                    "plan_name": b_plan,
                     "group": "other",
                     "points": [],
                 }
@@ -877,6 +888,7 @@ def compute_tracked_workouts(gdb, user_id, days=30):
         if not all_w and not win_w:
             continue
         label = (win_w or all_w)["label"]
+        plan_name = (win_w or all_w).get("plan_name")
         pts = (win_w["points"] if win_w else [])
         all_pts = (all_w["points"] if all_w else pts)
         best_vol = max((float(p.get("volume_lb") or 0) for p in all_pts), default=0.0)
@@ -884,6 +896,7 @@ def compute_tracked_workouts(gdb, user_id, days=30):
         pinned.append({
             "key": key,
             "label": label,
+            "plan_name": plan_name,
             "metric": metric,
             "total_sessions": len(all_pts),
             "best_volume_lb": round(best_vol, 1),
@@ -894,6 +907,7 @@ def compute_tracked_workouts(gdb, user_id, days=30):
         {
             "key": w["key"],
             "label": w["label"],
+            "plan_name": w.get("plan_name"),
             "group": w["group"],
             "session_count": len(w["points"]),
             "has_volume": any(float(p.get("volume_lb") or 0) > 0 for p in w["points"]),

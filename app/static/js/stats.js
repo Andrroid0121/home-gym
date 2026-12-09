@@ -540,6 +540,7 @@
           <div class="tracked-ex-head">
             <div class="tracked-ex-title">
               <strong>${HG.escapeHtml(w.label)}</strong>
+              ${w.plan_name ? `<span class="muted small">${HG.escapeHtml(w.plan_name)}</span>` : ""}
             </div>
             <div class="tracked-ex-menu-wrap">
               <button type="button" class="tracked-ex-more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Options for ${HG.escapeHtml(w.label)}" title="Card options">⋯</button>
@@ -652,23 +653,26 @@
 
       const renderPicker = () => {
         const q = qInp.value.trim().toLowerCase();
-        const filtered = candidates.filter((w) => !q || w.label.toLowerCase().includes(q));
+        const filtered = candidates.filter((w) => !q || w.label.toLowerCase().includes(q) || (w.plan_name || "").toLowerCase().includes(q));
         if (!filtered.length) {
           pickerList.innerHTML = '<p class="muted small" style="margin:0">No matching workouts available to add.</p>';
           return;
         }
         pickerList.innerHTML = filtered
-          .map((w) => `
+          .map((w) => {
+            const sub = w.plan_name || (w.group === "active" ? "Workout Plan" : "Custom Workout");
+            return `
             <div class="list-item">
               <div class="info">
                 <strong>${HG.escapeHtml(w.label)}</strong>
-                <span class="muted small">${w.group === "active" ? "Active Plan" : "Logged Workout"}</span>
+                <span class="muted small">${HG.escapeHtml(sub)}</span>
               </div>
               <div class="actions">
                 <span class="pill">${w.session_count} session${w.session_count === 1 ? "" : "s"}</span>
                 <button type="button" class="btn primary small-btn pick-track-wk-btn" data-wkey="${HG.escapeHtml(w.key)}">Add</button>
               </div>
-            </div>`)
+            </div>`;
+          })
           .join("");
 
         pickerList.querySelectorAll(".pick-track-wk-btn").forEach((btn) => {
