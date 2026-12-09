@@ -473,7 +473,7 @@
       return opts.length ? opts : [{ key: "volume_lb", label: "Volume", unit: "lb" }];
     };
 
-    const renderWorkoutChartHtml = (w, opt, hasTabs) => {
+    const renderWorkoutChartHtml = (w, opt, hasTabs, lockHeight = 0) => {
       const allPts = w.points || [];
       if (!allPts.length) {
         return '<p class="muted small" style="margin:0">No sessions logged in this range.</p>';
@@ -485,17 +485,18 @@
         ? allPts
         : allPts.filter((p) => p[opt.key] != null && Number(p[opt.key]) > 0);
       const isHrMetric = opt.key === "avg_hr" || opt.key === "est_calories";
+      const hStyle = lockHeight > 0 ? ` style="height:${lockHeight}px;aspect-ratio:auto"` : "";
       if (!pts.length) {
         const msg = isHrMetric
           ? "No heart rate data yet — record heart rate during at least 2 sessions of this workout to unlock this chart."
           : `No ${HG.escapeHtml(opt.label.toLowerCase())} data logged for this workout yet.`;
-        return hasTabs ? `<div class="chart-empty-box">${msg}</div>` : `<p class="muted small" style="margin:0">${msg}</p>`;
+        return hasTabs ? `<div class="chart-empty-box"${hStyle}>${msg}</div>` : `<p class="muted small" style="margin:0">${msg}</p>`;
       }
       if (pts.length === 1) {
         const msg = isHrMetric
           ? "Record heart rate during 1 more session to unlock this chart."
           : "Log another session to unlock this chart.";
-        return hasTabs ? `<div class="chart-empty-box">${msg}</div>` : `<p class="muted small" style="margin:0">${msg}</p>`;
+        return hasTabs ? `<div class="chart-empty-box"${hStyle}>${msg}</div>` : `<p class="muted small" style="margin:0">${msg}</p>`;
       }
       return HG.renderLineChart(pts, opt.key, opt.unit);
     };
@@ -582,10 +583,14 @@
         `;
 
         const chartEl = card.querySelector(".tracked-ex-chart");
+        let lastChartHeight = 0;
         card.querySelectorAll(".metric-seg-btn").forEach((btn) => {
           btn.addEventListener("click", () => {
             const nextKey = btn.dataset.metric;
             if (w.metric === nextKey) return;
+            if (chartEl.querySelector(".hg-chart-box") && chartEl.offsetHeight > 0) {
+              lastChartHeight = chartEl.offsetHeight;
+            }
             w.metric = nextKey;
             card.querySelectorAll(".metric-seg-btn").forEach((b) => {
               const on = b.dataset.metric === nextKey;
@@ -593,7 +598,7 @@
               b.setAttribute("aria-selected", String(on));
             });
             const nextOpt = opts.find((o) => o.key === w.metric) || opts[0];
-            chartEl.innerHTML = renderWorkoutChartHtml(w, nextOpt, showSeg);
+            chartEl.innerHTML = renderWorkoutChartHtml(w, nextOpt, showSeg, lastChartHeight);
             HG.api("api/stats/tracked-workouts", {
               method: "PATCH",
               body: { workout_key: w.key, metric: w.metric },

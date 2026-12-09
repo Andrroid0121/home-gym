@@ -566,13 +566,12 @@ window.HG = {
       })
       .join("");
 
-    const defaultSummary = `Latest: <strong style="color:var(--text)">${this.escapeHtml(fmtVal(lastVal))}</strong>`;
     const gradId = `hgChartFill_${(this._chartUid = (this._chartUid || 0) + 1)}`;
     this._bindChartClicks();
     return `
       <div class="hg-chart-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-          <span class="muted small hg-chart-readout" data-default="${this.escapeHtml(defaultSummary)}">${defaultSummary}</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:22px;margin-bottom:4px">
+          <span class="muted small hg-chart-readout" data-default=""></span>
           <span class="${deltaCls}">${deltaSign}${fmtNum(delta)} ${this.escapeHtml(unitLabel)}</span>
         </div>
         <div class="chart-wrap">

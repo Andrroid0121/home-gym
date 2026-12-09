@@ -1475,7 +1475,7 @@ textarea {
 }
 
 .chart-empty-box {
-  min-height: 190px;
+  aspect-ratio: 420 / 218;
   display: flex;
   align-items: center;
   justify-content: center;
