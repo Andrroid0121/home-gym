@@ -61,15 +61,10 @@
             HG.openSessionDetailModal(list[0].id);
             return;
           }
-          const dayNum = parseInt(iso.slice(8, 10), 10);
-          const dateLabel = `${MONTH_NAMES[data.month - 1].slice(0, 3)} ${dayNum}, ${data.year}`;
+          const dateLabel = HG.fmtSessionDate(iso, { includeYear: true });
           const rowsHtml = list
             .map((s) => {
-              const meta = [
-                HG.fmtDuration(s.duration_sec),
-                ...(Number(s.total_volume_lb || 0) > 0 ? [HG.fmtVolume(s.total_volume_lb)] : []),
-                ...(s.avg_hr ? [`♥ ${s.avg_hr} bpm`] : []),
-              ].join(" · ");
+              const meta = HG.fmtDuration(s.duration_sec);
               return `<button type="button" class="settings-menu-row open-cal-sess" data-sid="${s.id}">
                 <div class="info">
                   <strong>${HG.escapeHtml(s.title)}</strong>
@@ -120,27 +115,19 @@
       histList.innerHTML = '<div class="muted small">No completed sessions yet.</div>';
     } else {
       for (const s of sessions) {
-        const row = document.createElement("div");
-        row.className = "list-item";
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "settings-menu-row";
         const coachTag =
           s.logged_by_user_id && s.logged_by_name && s.logged_by_user_id !== (HG.actAsUserId || HG.user.id)
             ? ` · Logged by ${HG.escapeHtml(s.logged_by_name)}`
             : "";
-        const volTag = Number(s.total_volume_lb || 0) > 0 ? ` · ${HG.fmtVolume(s.total_volume_lb)}` : "";
-        const hrTag = s.avg_hr ? ` · ♥ ${s.avg_hr} bpm` : "";
         row.innerHTML = `<div class="info">
           <strong>${HG.escapeHtml(s.title)}</strong>
-          <span class="muted small">${HG.escapeHtml(s.started_at.slice(0, 10))} · ${HG.fmtDuration(s.duration_sec)} · ${s.set_count ?? 0} set${s.set_count === 1 ? "" : "s"}${volTag}${hrTag} · ${s.exercise_count} ex${coachTag}</span>
-        </div>`;
-        const acts = document.createElement("div");
-        acts.className = "actions";
-        const viewBtn = document.createElement("button");
-        viewBtn.type = "button";
-        viewBtn.className = "btn small-btn";
-        viewBtn.textContent = "Details";
-        viewBtn.addEventListener("click", () => HG.openSessionDetailModal(s.id));
-        acts.appendChild(viewBtn);
-        row.appendChild(acts);
+          <span class="muted small">${HG.escapeHtml(HG.fmtSessionDate(s.started_at))} · ${HG.fmtDuration(s.duration_sec)}${coachTag}</span>
+        </div>
+        <span class="settings-chevron">›</span>`;
+        row.addEventListener("click", () => HG.openSessionDetailModal(s.id));
         histList.appendChild(row);
       }
     }

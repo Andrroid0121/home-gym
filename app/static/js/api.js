@@ -73,6 +73,44 @@ window.HG = {
     return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} lb`;
   },
 
+  fmtSessionDate(isoStr, { includeYear = false } = {}) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoStr || ""));
+    if (!m) return String(isoStr || "");
+    const y = parseInt(m[1], 10);
+    const dt = new Date(y, parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+    const showYear = includeYear || y !== new Date().getFullYear();
+    return dt.toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      ...(showYear ? { year: "numeric" } : {}),
+    });
+  },
+
+  fmtSessionDateTime(isoStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(isoStr || ""));
+    if (!m) return String(isoStr || "");
+    const dt = new Date(
+      parseInt(m[1], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[3], 10),
+      m[4] != null ? parseInt(m[4], 10) : 0,
+      m[5] != null ? parseInt(m[5], 10) : 0
+    );
+    const datePart = dt.toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    if (m[4] == null) return datePart;
+    const timePart = dt.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return `${datePart} · ${timePart}`;
+  },
+
   fmtPlanMeta(exCount, totalSets, estMinutes) {
     const parts = [
       `${exCount} exercise${exCount === 1 ? "" : "s"}`,

@@ -1478,9 +1478,9 @@
         ${secondKpi}
       </div>
       ${fin.notes ? `<p class="small">${HG.escapeHtml(fin.notes)}</p>` : ""}
-      ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(fin) : ""}
       ${prHtml}
       ${exHtml}
+      ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(fin) : ""}
       <div class="ok" id="savePlanOk" style="margin-bottom:8px"></div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <button type="button" class="btn blue full" id="recapShareBtn">Share Summary Image</button>

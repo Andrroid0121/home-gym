@@ -543,12 +543,14 @@
           .join("")
       : "";
 
-    const chartSvg = renderHrTimelineSvg(session.hr_samples || [], session.hr_zones_def || cachedProfile?.zones || []);
+    const zonesDef = session.hr_zones_def || cachedProfile?.zones || [];
+    const avgZone = classifyZone(session.avg_hr, zonesDef);
+    const maxBpm = session.max_hr || session.avg_hr;
+    const maxZone = classifyZone(maxBpm, zonesDef);
+    const avgCol = avgZone > 0 ? ZONE_COLORS[avgZone] : "var(--text)";
+    const maxCol = maxZone > 0 ? ZONE_COLORS[maxZone] : "var(--text)";
+    const chartSvg = renderHrTimelineSvg(session.hr_samples || [], zonesDef);
     const hasSamples = Array.isArray(session.hr_samples) && session.hr_samples.length > 0;
-    const calSub =
-      session.gross_calories != null && session.est_calories != null && session.gross_calories > session.est_calories
-        ? `<span class="hr-kpi-sub">${session.gross_calories} total</span>`
-        : "";
     const restPlaceholder = cachedProfile?.hr_resting ? `Profile (${cachedProfile.hr_resting})` : "e.g. 58";
     const recalcHtml =
       opts.allowRecalc && hasSamples
@@ -568,17 +570,16 @@
         <div class="hr-kpi-row">
           <div class="hr-kpi">
             <span class="hr-kpi-lbl">Avg HR</span>
-            <strong class="hr-kpi-val">${session.avg_hr} <span class="muted small">bpm</span></strong>
+            <strong class="hr-kpi-val"><span style="color:${avgCol}">${session.avg_hr}</span> <span class="muted small">bpm</span></strong>
           </div>
           <div class="hr-kpi">
             <span class="hr-kpi-lbl">Max HR</span>
-            <strong class="hr-kpi-val">${session.max_hr || session.avg_hr} <span class="muted small">bpm</span></strong>
+            <strong class="hr-kpi-val"><span style="color:${maxCol}">${maxBpm}</span> <span class="muted small">bpm</span></strong>
           </div>
           ${session.est_calories != null
             ? `<div class="hr-kpi">
                 <span class="hr-kpi-lbl">Active Cal</span>
                 <strong class="hr-kpi-val">${session.est_calories} <span class="muted small">kcal</span></strong>
-                ${calSub}
               </div>`
             : ""}
         </div>

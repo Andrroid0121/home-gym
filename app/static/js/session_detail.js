@@ -6,6 +6,7 @@
 
     if (!editMode) {
       const exHtml = HG.renderSessionExercisesHtml(s);
+      const exCount = (s.exercises || []).length;
       const totalSets = (s.exercises || []).reduce(
         (acc, ex) =>
           acc +
@@ -16,29 +17,29 @@
       );
 
       const metaParts = [
-        HG.escapeHtml(s.started_at.replace("T", " ")),
+        HG.escapeHtml(HG.fmtSessionDateTime(s.started_at)),
         HG.fmtDuration(s.duration_sec),
+        `${exCount} exercise${exCount === 1 ? "" : "s"}`,
         `${totalSets} set${totalSets === 1 ? "" : "s"}`,
       ];
       if (Number(s.total_volume_lb || 0) > 0) metaParts.push(HG.fmtVolume(s.total_volume_lb));
-      if (s.avg_hr) metaParts.push(`♥ ${s.avg_hr} bpm`);
-      if (s.est_calories) metaParts.push(`${s.est_calories} kcal`);
 
+      const hasExercises = Boolean(s.exercises && s.exercises.length);
       HG.openModal(
         s.title,
-        `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <span class="muted small">${metaParts.join(" · ")}</span>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn blue small-btn" id="histShareBtn">Share</button>
-            <button type="button" class="btn small-btn" id="editSessBtn">Edit</button>
-            ${s.exercises && s.exercises.length ? '<button type="button" class="btn small-btn" id="histSavePlanBtn">Save as Plan</button>' : ""}
-            <button type="button" class="btn danger small-btn" id="delSessBtn">Delete</button>
+        `<div style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
+          <div style="display:grid;grid-template-columns:repeat(${hasExercises ? 4 : 3}, minmax(0, 1fr));gap:6px">
+            <button type="button" class="btn blue small-btn" id="histShareBtn" style="padding:7px 6px;white-space:nowrap">Share</button>
+            <button type="button" class="btn small-btn" id="editSessBtn" style="padding:7px 6px;white-space:nowrap">Edit</button>
+            ${hasExercises ? '<button type="button" class="btn small-btn" id="histSavePlanBtn" title="Save as Plan" style="padding:7px 6px;white-space:nowrap">Save Plan</button>' : ""}
+            <button type="button" class="btn danger small-btn" id="delSessBtn" style="padding:7px 6px;white-space:nowrap">Delete</button>
           </div>
+          <div class="muted small">${metaParts.join(" · ")}</div>
         </div>
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
-        ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(s, { allowRecalc: Boolean(s.ended_at) }) : ""}
-        ${exHtml}`,
+        ${exHtml}
+        ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(s, { allowRecalc: Boolean(s.ended_at) }) : ""}`,
         { onClose: opts.onBack || null }
       );
       HG.$("histShareBtn").addEventListener("click", (e) => HG.shareSessionImage(s, [], e.currentTarget));
