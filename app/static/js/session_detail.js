@@ -16,13 +16,15 @@
         0
       );
 
-      const metaParts = [
+      const whenLine = [
         HG.escapeHtml(HG.fmtSessionDateTime(s.started_at)),
         HG.fmtDuration(s.duration_sec),
+      ].join(" · ");
+      const statParts = [
         `${exCount} exercise${exCount === 1 ? "" : "s"}`,
         `${totalSets} set${totalSets === 1 ? "" : "s"}`,
       ];
-      if (Number(s.total_volume_lb || 0) > 0) metaParts.push(HG.fmtVolume(s.total_volume_lb));
+      if (Number(s.total_volume_lb || 0) > 0) statParts.push(HG.fmtVolume(s.total_volume_lb));
 
       const hasExercises = Boolean(s.exercises && s.exercises.length);
       HG.openModal(
@@ -34,7 +36,10 @@
             ${hasExercises ? '<button type="button" class="btn small-btn" id="histSavePlanBtn" title="Save as Plan" style="padding:7px 6px;white-space:nowrap">Save Plan</button>' : ""}
             <button type="button" class="btn danger small-btn" id="delSessBtn" style="padding:7px 6px;white-space:nowrap">Delete</button>
           </div>
-          <div class="muted small">${metaParts.join(" · ")}</div>
+          <div class="muted small" style="display:flex;flex-direction:column;gap:2px">
+            <div>${whenLine}</div>
+            <div>${statParts.join(" · ")}</div>
+          </div>
         </div>
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
