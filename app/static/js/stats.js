@@ -764,12 +764,14 @@
         const curOpt = opts.find((o) => o.key === ex.metric) || opts[0];
 
         const showSeg = (ex.points || []).length >= 2 && opts.length > 1;
+        const musclesSub = (ex.primary_muscles || []).join(", ") || HG.fmtEquipCat(ex.equipment_category);
         const card = document.createElement("div");
         card.className = "tracked-ex-card";
         card.innerHTML = `
           <div class="tracked-ex-head">
             <div class="tracked-ex-title">
               <strong>${HG.escapeHtml(ex.exercise_name)}</strong>
+              ${musclesSub ? `<span class="muted small">${HG.escapeHtml(musclesSub)}</span>` : ""}
             </div>
             <div class="tracked-ex-menu-wrap">
               <button type="button" class="tracked-ex-more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Options for ${HG.escapeHtml(ex.exercise_name)}" title="Card options">⋯</button>
