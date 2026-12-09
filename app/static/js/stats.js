@@ -30,26 +30,6 @@
     ];
   }
 
-  function formatTrackedPrSummary(ex) {
-    const pr = ex.pr || {};
-    if (!pr.total_sets) return "No working sets logged yet";
-    if (ex.load_type === "timed") {
-      return `Best Hold: ${HG.fmtDuration(pr.best_duration_sec)} · ${pr.total_sets} set${pr.total_sets === 1 ? "" : "s"}`;
-    }
-    if (ex.load_type === "bodyweight") {
-      const parts = [];
-      if (pr.max_reps > 0) parts.push(`Most Reps: ${pr.max_reps}`);
-      if (pr.max_weight_lb > 0) parts.push(`Best Weight: ${pr.max_weight_lb} lb`);
-      parts.push(`${pr.total_sets} set${pr.total_sets === 1 ? "" : "s"}`);
-      return parts.join(" · ");
-    }
-    const parts = [];
-    if (pr.max_weight_lb > 0) parts.push(`Weight: ${pr.max_weight_lb} lb`);
-    if (pr.best_est_1rm_lb > 0) parts.push(`Est. 1RM: ${pr.best_est_1rm_lb} lb`);
-    if (pr.best_session_volume_lb > 0) parts.push(`Vol: ${HG.fmtVolume(pr.best_session_volume_lb)}`);
-    return parts.length ? parts.join(" · ") : `${pr.total_sets} set${pr.total_sets === 1 ? "" : "s"}`;
-  }
-
   function renderTrackedChartHtml(points, opt) {
     if (!points || !points.length) {
       return '<p class="muted small" style="margin:0">No sessions logged in this range.</p>';
@@ -554,17 +534,12 @@
         }
         const curOpt = opts.find((o) => o.key === w.metric) || opts[0];
         const showSeg = (w.points || []).length >= 2 && opts.length > 1;
-        const subText = Number(w.best_volume_lb || 0) > 0
-          ? `Best Vol: ${HG.fmtVolume(w.best_volume_lb)}`
-          : `${w.total_sessions || 0} session${w.total_sessions === 1 ? "" : "s"}`;
-
         const card = document.createElement("div");
         card.className = "tracked-ex-card";
         card.innerHTML = `
           <div class="tracked-ex-head">
             <div class="tracked-ex-title">
               <strong>${HG.escapeHtml(w.label)}</strong>
-              <span class="muted small">${HG.escapeHtml(subText)}</span>
             </div>
             <div class="tracked-ex-menu-wrap">
               <button type="button" class="tracked-ex-more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Options for ${HG.escapeHtml(w.label)}" title="Card options">⋯</button>
@@ -791,7 +766,6 @@
           <div class="tracked-ex-head">
             <div class="tracked-ex-title">
               <strong>${HG.escapeHtml(ex.exercise_name)}</strong>
-              <span class="muted small">${HG.escapeHtml(formatTrackedPrSummary(ex))}</span>
             </div>
             <div class="tracked-ex-menu-wrap">
               <button type="button" class="tracked-ex-more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Options for ${HG.escapeHtml(ex.exercise_name)}" title="Card options">⋯</button>

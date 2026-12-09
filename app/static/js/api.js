@@ -519,6 +519,11 @@ window.HG = {
     const span = maxV - minV || 1;
     const midV = minV + span / 2;
     const fmtNum = (n) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
+    const fmtAxis = (n) => {
+      const r = Math.round(n);
+      if (Math.abs(r) >= 100000) return `${Math.round(r / 1000)}k`;
+      return r.toLocaleString();
+    };
     const fmtVal = (n) => (unitLabel === "sec" ? this.fmtDuration(n) : `${fmtNum(n)} ${unitLabel}`);
     const fmtShortDate = (iso) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
@@ -529,11 +534,7 @@ window.HG = {
 
     const W = 420;
     const H = 200;
-    const maxLblLen = Math.max(
-      fmtNum(Math.round(maxV)).length,
-      fmtNum(Math.round(minV)).length
-    );
-    const padL = Math.max(46, maxLblLen * 8.5 + 12);
+    const padL = 58;
     const padR = 14;
     const padT = 16;
     const padB = 30;
@@ -587,9 +588,9 @@ window.HG = {
             <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#2e3644"/>
             <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#2e3644"/>
             <line class="hg-chart-guide" x1="0" y1="${padT}" x2="0" y2="${H - padB}" stroke="#60a5fa" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>
-            <text x="${padL - 7}" y="${padT + 5}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtNum(Math.round(maxV))}</text>
-            <text x="${padL - 7}" y="${midY + 5}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtNum(Math.round(midV))}</text>
-            <text x="${padL - 7}" y="${H - padB + 4}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtNum(Math.round(minV))}</text>
+            <text x="${padL - 7}" y="${padT + 5}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtAxis(maxV)}</text>
+            <text x="${padL - 7}" y="${midY + 5}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtAxis(midV)}</text>
+            <text x="${padL - 7}" y="${H - padB + 4}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtAxis(minV)}</text>
             <text x="${padL}" y="${H - 7}" text-anchor="start" fill="#98a4b8" font-size="13.5">${this.escapeHtml(fmtShortDate(coords[0].date))}</text>
             <text x="${W - padR}" y="${H - 7}" text-anchor="end" fill="#98a4b8" font-size="13.5">${this.escapeHtml(fmtShortDate(coords[coords.length - 1].date))}</text>
             <polygon fill="url(#${gradId})" points="${area}"/>
