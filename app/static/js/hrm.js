@@ -456,14 +456,55 @@
     }
   });
 
+  let hrChartClickBound = false;
+  function bindHrChartClicks() {
+    if (hrChartClickBound) return;
+    hrChartClickBound = true;
+    const activate = (pt) => {
+      const wrap = pt.closest(".hr-chart-wrap");
+      if (!wrap) return;
+      const readout = wrap.querySelector(".hr-chart-readout");
+      const guide = wrap.querySelector(".hr-chart-guide");
+      const wasActive = pt.classList.contains("active");
+      wrap.querySelectorAll(".hr-chart-pt.active").forEach((el) => el.classList.remove("active"));
+      if (wasActive) {
+        if (guide) guide.setAttribute("visibility", "hidden");
+        if (readout) readout.innerHTML = readout.dataset.default || "";
+        return;
+      }
+      pt.classList.add("active");
+      if (guide) {
+        guide.setAttribute("x1", pt.dataset.x);
+        guide.setAttribute("x2", pt.dataset.x);
+        guide.setAttribute("visibility", "visible");
+      }
+      if (readout) {
+        const zLbl = pt.dataset.zname ? ` · ${HG.escapeHtml(pt.dataset.zname)}` : "";
+        readout.innerHTML = `${HG.escapeHtml(pt.dataset.t)} · <strong style="color:${pt.dataset.col}">${HG.escapeHtml(pt.dataset.bpm)} bpm</strong>${zLbl}`;
+      }
+    };
+    document.addEventListener("click", (ev) => {
+      const pt = ev.target.closest(".hr-chart-pt");
+      if (pt) activate(pt);
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const pt = ev.target.closest(".hr-chart-pt");
+      if (!pt) return;
+      ev.preventDefault();
+      activate(pt);
+    });
+  }
+
   function renderHrTimelineSvg(samples, zonesDef) {
     if (!Array.isArray(samples) || samples.length < 2) return "";
-    const W = 520;
-    const H = 138;
-    const padL = 36;
+    bindHrChartClicks();
+    const W = 420;
+    const H = 185;
+    const padL = 42;
     const padR = 12;
-    const padT = 14;
-    const padB = 24;
+    const padT = 16;
+    const padB = 28;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
@@ -488,16 +529,51 @@
       const z = classifyZone(midB, zonesDef);
       const col = ZONE_COLORS[z] || "#22c55e";
       segs.push(
-        `<line x1="${sx(a.t).toFixed(1)}" y1="${sy(a.bpm).toFixed(1)}" x2="${sx(b.t).toFixed(1)}" y2="${sy(b.bpm).toFixed(1)}" stroke="${col}" stroke-width="2.4" stroke-linecap="round" />`
+        `<line x1="${sx(a.t).toFixed(1)}" y1="${sy(a.bpm).toFixed(1)}" x2="${sx(b.t).toFixed(1)}" y2="${sy(b.bpm).toFixed(1)}" stroke="${col}" stroke-width="2.6" stroke-linecap="round" />`
       );
     }
+
+    // Select clickable point indices along the line (all if <= 20, else ~14 evenly spaced + peak)
+    const ptIdxSet = new Set();
+    if (samples.length <= 20) {
+      for (let i = 0; i < samples.length; i++) ptIdxSet.add(i);
+    } else {
+      const target = 14;
+      for (let k = 0; k < target; k++) {
+        ptIdxSet.add(Math.round((k / (target - 1)) * (samples.length - 1)));
+      }
+      let peakIdx = 0;
+      for (let i = 1; i < samples.length; i++) {
+        if (Number(samples[i].bpm) > Number(samples[peakIdx].bpm)) peakIdx = i;
+      }
+      ptIdxSet.add(peakIdx);
+    }
+    const dots = [...ptIdxSet]
+      .sort((a, b) => a - b)
+      .map((i) => {
+        const s = samples[i];
+        const bpm = Math.round(Number(s.bpm));
+        const x = sx(s.t).toFixed(1);
+        const y = sy(s.bpm).toFixed(1);
+        const z = classifyZone(bpm, zonesDef);
+        const col = z > 0 ? ZONE_COLORS[z] : "#98a4b8";
+        const zname = z > 0 ? `Z${z} ${ZONE_NAMES[z]}` : "";
+        const tLbl = HG.fmtDuration(s.t);
+        const title = `${tLbl} · ${bpm} bpm${zname ? " (" + zname + ")" : ""}`;
+        return `<g class="hr-chart-pt" data-t="${HG.escapeHtml(tLbl)}" data-bpm="${bpm}" data-zname="${HG.escapeHtml(zname)}" data-col="${col}" data-x="${x}" tabindex="0" role="button" aria-label="${HG.escapeHtml(title)}">
+          <title>${HG.escapeHtml(title)}</title>
+          <circle class="hr-pt-hit" cx="${x}" cy="${y}" r="13" fill="transparent"/>
+          <circle class="hr-pt-dot" cx="${x}" cy="${y}" r="4" fill="${col}" stroke="#111317" stroke-width="1.6"/>
+        </g>`;
+      })
+      .join("");
 
     const midB = Math.round((minB + maxB) / 2);
     const yTicks = [minB, midB, maxB]
       .map(
         (v) =>
           `<line x1="${padL}" y1="${sy(v).toFixed(1)}" x2="${W - padR}" y2="${sy(v).toFixed(1)}" stroke="#242b36" stroke-width="1" />` +
-          `<text x="${padL - 6}" y="${(sy(v) + 3).toFixed(1)}" text-anchor="end" fill="#98a4b8" font-size="10">${v}</text>`
+          `<text x="${padL - 7}" y="${(sy(v) + 5).toFixed(1)}" text-anchor="end" fill="#98a4b8" font-size="13.5">${v}</text>`
       )
       .join("");
 
@@ -505,14 +581,18 @@
     const xTicks = [minT, midT, maxT]
       .map(
         (t, idx) =>
-          `<text x="${sx(t).toFixed(1)}" y="${H - 6}" text-anchor="${idx === 0 ? "start" : idx === 2 ? "end" : "middle"}" fill="#98a4b8" font-size="10">${HG.fmtDuration(t)}</text>`
+          `<text x="${sx(t).toFixed(1)}" y="${H - 7}" text-anchor="${idx === 0 ? "start" : idx === 2 ? "end" : "middle"}" fill="#98a4b8" font-size="13.5">${HG.fmtDuration(t)}</text>`
       )
       .join("");
 
+    const defaultReadout = "Tap a point for exact HR";
     return `
+      <div class="hr-chart-readout" data-default="${defaultReadout}">${defaultReadout}</div>
       <svg class="hr-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Heart rate timeline">
         ${yTicks}
+        <line class="hr-chart-guide" x1="0" y1="${padT}" x2="0" y2="${H - padB}" stroke="#60a5fa" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>
         ${segs.join("")}
+        ${dots}
         ${xTicks}
       </svg>
     `;

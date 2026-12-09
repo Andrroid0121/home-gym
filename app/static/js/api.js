@@ -513,17 +513,30 @@ window.HG = {
     if (!points || points.length < 2) {
       return '<p class="muted small">Complete at least 2 sessions in this range to view a trend chart.</p>';
     }
-    const W = 540;
-    const H = 185;
-    const padL = 50;
-    const padR = 16;
-    const padT = 18;
-    const padB = 30;
     const vals = points.map((p) => Number(p[valueKey] || 0));
     const minV = Math.min(...vals);
     const maxV = Math.max(...vals);
     const span = maxV - minV || 1;
     const midV = minV + span / 2;
+    const fmtNum = (n) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
+    const fmtVal = (n) => (unitLabel === "sec" ? this.fmtDuration(n) : `${fmtNum(n)} ${unitLabel}`);
+    const fmtShortDate = (iso) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+      if (!m) return String(iso || "");
+      const dt = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+      return dt.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    };
+
+    const W = 420;
+    const H = 200;
+    const maxLblLen = Math.max(
+      fmtNum(Math.round(maxV)).length,
+      fmtNum(Math.round(minV)).length
+    );
+    const padL = Math.max(46, maxLblLen * 8.5 + 12);
+    const padR = 14;
+    const padT = 16;
+    const padB = 30;
 
     const coords = points.map((p, i) => {
       const x = padL + (i / (points.length - 1)) * (W - padL - padR);
@@ -536,45 +549,93 @@ window.HG = {
     const delta = Math.round((lastVal - firstVal) * 10) / 10;
     const deltaSign = delta > 0 ? "+" : "";
     const deltaCls = delta > 0 ? "pill" : delta < 0 ? "pill amber" : "pill muted-pill";
-    const fmtNum = (n) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
     const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
     const area = `${coords[0].x.toFixed(1)},${H - padB} ${poly} ${coords[coords.length - 1].x.toFixed(1)},${H - padB}`;
     const midY = (padT + (H - padB)) / 2;
     const dots = coords
-      .map(
-        (c) =>
-          `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.2" fill="#22c55e" stroke="#111317" stroke-width="1.5"><title>${this.escapeHtml(c.date)}${c.title ? " — " + this.escapeHtml(c.title) : ""}: ${fmtNum(c.val)} ${unitLabel}</title></circle>`
-      )
+      .map((c, idx) => {
+        const niceDate = this.fmtSessionDate(c.date);
+        const valText = fmtVal(c.val);
+        const label = `${niceDate}${c.title ? " — " + c.title : ""}: ${valText}`;
+        return `<g class="hg-chart-pt" data-idx="${idx}" data-date="${this.escapeHtml(niceDate)}" data-val="${this.escapeHtml(valText)}" data-x="${c.x.toFixed(1)}" tabindex="0" role="button" aria-label="${this.escapeHtml(label)}">
+          <title>${this.escapeHtml(label)}</title>
+          <circle class="hg-pt-hit" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="14" fill="transparent"/>
+          <circle class="hg-pt-dot" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5" fill="#22c55e" stroke="#111317" stroke-width="1.8"/>
+        </g>`;
+      })
       .join("");
 
+    const defaultSummary = `Latest: <strong style="color:var(--text)">${this.escapeHtml(fmtVal(lastVal))}</strong> (${points.length} sessions)`;
     const gradId = `hgChartFill_${(this._chartUid = (this._chartUid || 0) + 1)}`;
+    this._bindChartClicks();
     return `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-        <span class="muted small">Latest: <strong style="color:var(--text)">${fmtNum(lastVal)} ${this.escapeHtml(unitLabel)}</strong> (${points.length} sessions)</span>
-        <span class="${deltaCls}">${deltaSign}${fmtNum(delta)} ${this.escapeHtml(unitLabel)}</span>
-      </div>
-      <div class="chart-wrap">
-        <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Progression chart">
-          <defs>
-            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#22c55e" stop-opacity="0.28"/>
-              <stop offset="100%" stop-color="#22c55e" stop-opacity="0.01"/>
-            </linearGradient>
-          </defs>
-          <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#242b36" stroke-dasharray="3 3"/>
-          <line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="#242b36" stroke-dasharray="3 3"/>
-          <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#2e3644"/>
-          <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#2e3644"/>
-          <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="#98a4b8" font-size="11">${fmtNum(Math.round(maxV))}</text>
-          <text x="${padL - 6}" y="${midY + 4}" text-anchor="end" fill="#98a4b8" font-size="11">${fmtNum(Math.round(midV))}</text>
-          <text x="${padL - 6}" y="${H - padB}" text-anchor="end" fill="#98a4b8" font-size="11">${fmtNum(Math.round(minV))}</text>
-          <text x="${padL}" y="${H - 8}" text-anchor="start" fill="#98a4b8" font-size="11">${this.escapeHtml(coords[0].date)}</text>
-          <text x="${W - padR}" y="${H - 8}" text-anchor="end" fill="#98a4b8" font-size="11">${this.escapeHtml(coords[coords.length - 1].date)}</text>
-          <polygon fill="url(#${gradId})" points="${area}"/>
-          <polyline fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linejoin="round" points="${poly}"/>
-          ${dots}
-        </svg>
+      <div class="hg-chart-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+          <span class="muted small hg-chart-readout" data-default="${this.escapeHtml(defaultSummary)}">${defaultSummary}</span>
+          <span class="${deltaCls}">${deltaSign}${fmtNum(delta)} ${this.escapeHtml(unitLabel)}</span>
+        </div>
+        <div class="chart-wrap">
+          <svg class="hg-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Progression chart">
+            <defs>
+              <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#22c55e" stop-opacity="0.28"/>
+                <stop offset="100%" stop-color="#22c55e" stop-opacity="0.01"/>
+              </linearGradient>
+            </defs>
+            <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#242b36" stroke-dasharray="3 3"/>
+            <line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="#242b36" stroke-dasharray="3 3"/>
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#2e3644"/>
+            <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#2e3644"/>
+            <line class="hg-chart-guide" x1="0" y1="${padT}" x2="0" y2="${H - padB}" stroke="#60a5fa" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>
+            <text x="${padL - 7}" y="${padT + 5}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtNum(Math.round(maxV))}</text>
+            <text x="${padL - 7}" y="${midY + 5}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtNum(Math.round(midV))}</text>
+            <text x="${padL - 7}" y="${H - padB + 4}" text-anchor="end" fill="#98a4b8" font-size="13.5">${fmtNum(Math.round(minV))}</text>
+            <text x="${padL}" y="${H - 7}" text-anchor="start" fill="#98a4b8" font-size="13.5">${this.escapeHtml(fmtShortDate(coords[0].date))}</text>
+            <text x="${W - padR}" y="${H - 7}" text-anchor="end" fill="#98a4b8" font-size="13.5">${this.escapeHtml(fmtShortDate(coords[coords.length - 1].date))}</text>
+            <polygon fill="url(#${gradId})" points="${area}"/>
+            <polyline fill="none" stroke="#22c55e" stroke-width="2.6" stroke-linejoin="round" points="${poly}"/>
+            ${dots}
+          </svg>
+        </div>
       </div>`;
+  },
+
+  _bindChartClicks() {
+    if (this._chartClickBound) return;
+    this._chartClickBound = true;
+    const activate = (pt) => {
+      const box = pt.closest(".hg-chart-box");
+      if (!box) return;
+      const readout = box.querySelector(".hg-chart-readout");
+      const guide = box.querySelector(".hg-chart-guide");
+      const wasActive = pt.classList.contains("active");
+      box.querySelectorAll(".hg-chart-pt.active").forEach((el) => el.classList.remove("active"));
+      if (wasActive) {
+        if (guide) guide.setAttribute("visibility", "hidden");
+        if (readout) readout.innerHTML = readout.dataset.default || "";
+        return;
+      }
+      pt.classList.add("active");
+      if (guide) {
+        guide.setAttribute("x1", pt.dataset.x);
+        guide.setAttribute("x2", pt.dataset.x);
+        guide.setAttribute("visibility", "visible");
+      }
+      if (readout) {
+        readout.innerHTML = `${this.escapeHtml(pt.dataset.date)}: <strong style="color:var(--text)">${this.escapeHtml(pt.dataset.val)}</strong>`;
+      }
+    };
+    document.addEventListener("click", (ev) => {
+      const pt = ev.target.closest(".hg-chart-pt");
+      if (pt) activate(pt);
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const pt = ev.target.closest(".hg-chart-pt");
+      if (!pt) return;
+      ev.preventDefault();
+      activate(pt);
+    });
   },
 };

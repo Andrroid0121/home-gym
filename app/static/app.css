@@ -1471,8 +1471,35 @@ textarea {
 
 .chart-wrap {
   width: 100%;
-  overflow-x: auto;
-  margin-top: 8px;
+  margin-top: 6px;
+}
+
+.hg-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.hg-chart-pt,
+.hr-chart-pt {
+  cursor: pointer;
+  outline: none;
+}
+
+.hg-chart-pt:hover .hg-pt-dot,
+.hg-chart-pt:focus-visible .hg-pt-dot,
+.hg-chart-pt.active .hg-pt-dot {
+  r: 7;
+  stroke: #eef2f7;
+  stroke-width: 2.2;
+}
+
+.hr-chart-pt:hover .hr-pt-dot,
+.hr-chart-pt:focus-visible .hr-pt-dot,
+.hr-chart-pt.active .hr-pt-dot {
+  r: 6.2;
+  stroke: #eef2f7;
+  stroke-width: 2;
 }
 
 .stats-range-sticky {
@@ -2672,8 +2699,15 @@ code {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 6px;
+  padding: 6px 4px 2px;
   margin-bottom: 10px;
+}
+
+.hr-chart-readout {
+  font-size: 0.8rem;
+  color: var(--muted);
+  padding: 0 6px 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hr-chart-svg {
