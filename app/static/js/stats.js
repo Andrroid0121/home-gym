@@ -392,11 +392,15 @@
           </button>
         </div>
         <div id="statsChartWrap" ${collapsed.chart ? "hidden" : ""}>
-          <div class="filter-bar">
-            <select id="chartWorkoutSel"></select>
+          <div class="tracked-ex-card">
+            <div class="tracked-ex-head">
+              <div class="tracked-ex-title" style="width:100%">
+                <select id="chartWorkoutSel"></select>
+              </div>
+            </div>
+            <div id="chartMetricSegWrap" hidden></div>
+            <div class="tracked-ex-chart" id="statsChartBody"></div>
           </div>
-          <div id="chartMetricSegWrap" style="margin-bottom:10px" hidden></div>
-          <div id="statsChartBody"></div>
         </div>
       </div>
 
@@ -504,18 +508,19 @@
       }
       const allPts = hit.points;
       const hasVol = allPts.some((p) => Number(p.volume_lb || 0) > 0);
-      const hrCount = showHr ? allPts.filter((p) => Number(p.avg_hr || 0) > 0).length : 0;
-      const calCount = showHr ? allPts.filter((p) => Number(p.est_calories || 0) > 0).length : 0;
+      const hasHr = showHr && allPts.some((p) => Number(p.avg_hr || 0) > 0);
 
       const metricOpts = [];
       if (allPts.length >= 2) {
         if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
-        if (hrCount >= 2) metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
-        if (calCount >= 2) metricOpts.push({ key: "est_calories", label: "Calories", unit: "kcal" });
+        if (showHr) {
+          metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
+          metricOpts.push({ key: "est_calories", label: "Calories", unit: "kcal" });
+        }
       }
       if (!metricOpts.length) {
         if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
-        else if (hrCount > 0) metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
+        else if (hasHr) metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
         else metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
       }
       if (!metricOpts.some((m) => m.key === chartState.metric)) {
@@ -554,12 +559,17 @@
         ? allPts
         : allPts.filter((p) => p[curM.key] != null && Number(p[curM.key]) > 0);
 
+      const isHrMetric = curM.key === "avg_hr" || curM.key === "est_calories";
       if (!pts.length) {
-        box.innerHTML = `<p class="muted small" style="margin:0">No ${HG.escapeHtml(curM.label.toLowerCase())} data logged for this workout yet.</p>`;
+        box.innerHTML = isHrMetric
+          ? '<p class="muted small" style="margin:0">No heart rate data yet — record heart rate during at least 2 sessions of this workout to unlock this chart.</p>'
+          : `<p class="muted small" style="margin:0">No ${HG.escapeHtml(curM.label.toLowerCase())} data logged for this workout yet.</p>`;
         return;
       }
       if (pts.length === 1) {
-        box.innerHTML = '<p class="muted small" style="margin:0">Log another session to unlock this chart.</p>';
+        box.innerHTML = isHrMetric && allPts.length >= 2
+          ? '<p class="muted small" style="margin:0">Record heart rate during 1 more session to unlock this chart.</p>'
+          : '<p class="muted small" style="margin:0">Log another session to unlock this chart.</p>';
         return;
       }
       box.innerHTML = HG.renderLineChart(pts, curM.key, curM.unit);

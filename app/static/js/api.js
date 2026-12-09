@@ -566,7 +566,7 @@ window.HG = {
       })
       .join("");
 
-    const defaultSummary = `Latest: <strong style="color:var(--text)">${this.escapeHtml(fmtVal(lastVal))}</strong> (${points.length} sessions)`;
+    const defaultSummary = `Latest: <strong style="color:var(--text)">${this.escapeHtml(fmtVal(lastVal))}</strong>`;
     const gradId = `hgChartFill_${(this._chartUid = (this._chartUid || 0) + 1)}`;
     this._bindChartClicks();
     return `
