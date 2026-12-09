@@ -509,22 +509,27 @@
       }
       const allPts = hit.points;
       const hasVol = allPts.some((p) => Number(p.volume_lb || 0) > 0);
-      const hasHr = showHr && allPts.some((p) => Number(p.avg_hr || 0) > 0);
+      const hrCount = showHr ? allPts.filter((p) => Number(p.avg_hr || 0) > 0).length : 0;
+      const calCount = showHr ? allPts.filter((p) => Number(p.est_calories || 0) > 0).length : 0;
 
       const metricOpts = [];
-      if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
-      if (hasHr) {
-        metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
-        metricOpts.push({ key: "est_calories", label: "Calories", unit: "kcal" });
+      if (allPts.length >= 2) {
+        if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
+        if (hrCount >= 2) metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
+        if (calCount >= 2) metricOpts.push({ key: "est_calories", label: "Calories", unit: "kcal" });
       }
-      if (!metricOpts.length) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
+      if (!metricOpts.length) {
+        if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
+        else if (hrCount > 0) metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
+        else metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
+      }
       if (!metricOpts.some((m) => m.key === chartState.metric)) {
         chartState.metric = metricOpts[0].key;
       }
       const curM = metricOpts.find((m) => m.key === chartState.metric) || metricOpts[0];
 
       if (segWrap) {
-        if (metricOpts.length > 1) {
+        if (allPts.length >= 2 && metricOpts.length > 1) {
           segWrap.hidden = false;
           segWrap.innerHTML = `
             <div class="metric-seg" style="grid-template-columns:repeat(${metricOpts.length}, minmax(0, 1fr))" role="tablist" aria-label="Workout trend metric">
