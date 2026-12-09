@@ -1,7 +1,7 @@
 (() => {
   const HG = window.HG;
   let currentDays = 30;
-  const collapsed = { overview: false, hr: false, chart: false, balance: false, exercises: false };
+  const collapsed = { overview: false, chart: false, balance: false, exercises: false };
   const chartState = {
     workoutKey: null,
     metric: "volume_lb",
@@ -312,12 +312,12 @@
     const root = HG.$("view-stats");
     const seq = ++statsRenderSeq;
 
-    const [overview, trackedData, musclesData, workoutDaysData, hrStats] = await Promise.all([
+    const [overview, trackedData, musclesData, workoutDaysData, hrProf] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
       HG.api(`api/stats/tracked-exercises?days=${currentDays}`),
       HG.api(`api/stats/muscles?days=${currentDays}`),
       HG.api(`api/stats/workout-days?days=${currentDays}`),
-      HG.api(`api/stats/heart-rate?days=${currentDays}`),
+      HG.ensureHrProfile ? HG.ensureHrProfile() : Promise.resolve({ hr_enabled: false }),
     ]);
     if (seq !== statsRenderSeq) return;
 
@@ -325,7 +325,7 @@
     const loggedCounts = trackedData.logged_counts || {};
     const muscles = musclesData.muscles || [];
     const workoutDays = workoutDaysData.workouts || [];
-    const showHr = Boolean(hrStats && hrStats.hr_enabled);
+    const showHr = Boolean(hrProf && hrProf.hr_enabled);
 
     const rangeOpts = [
       { days: 7, label: "7D" },
@@ -379,17 +379,6 @@
         </div>
       </div>
 
-      ${showHr ? `
-      <div class="card">
-        <div class="card-head" style="margin-bottom:${collapsed.hr ? "0" : "12px"}">
-          <button type="button" class="section-toggle ${collapsed.hr ? "collapsed" : ""}" id="toggleHrSection" aria-expanded="${!collapsed.hr}">
-            <span class="caret">▾</span>
-            <span>Heart Rate</span>
-          </button>
-        </div>
-        <div id="statsHrBody" ${collapsed.hr ? "hidden" : ""}></div>
-      </div>` : ""}
-
       <div class="card">
         <div class="card-head" style="margin-bottom:${collapsed.balance ? "0" : "12px"}">
           <button type="button" class="section-toggle ${collapsed.balance ? "collapsed" : ""}" id="toggleBalanceSection" aria-expanded="${!collapsed.balance}">
@@ -439,55 +428,6 @@
       HG.$("statsOverviewBody").hidden = collapsed.overview;
       HG.$("toggleOverviewSection").parentElement.style.marginBottom = collapsed.overview ? "0" : "12px";
     });
-
-    if (showHr && HG.$("toggleHrSection")) {
-      HG.$("toggleHrSection").addEventListener("click", () => {
-        collapsed.hr = !collapsed.hr;
-        HG.$("toggleHrSection").classList.toggle("collapsed", collapsed.hr);
-        HG.$("toggleHrSection").setAttribute("aria-expanded", String(!collapsed.hr));
-        HG.$("statsHrBody").hidden = collapsed.hr;
-        HG.$("toggleHrSection").parentElement.style.marginBottom = collapsed.hr ? "0" : "12px";
-      });
-      const hrBody = HG.$("statsHrBody");
-      if (!hrStats.session_count) {
-        hrBody.innerHTML = '<p class="muted small" style="margin:0">No heart rate sessions logged in this range.</p>';
-      } else {
-        const zones = hrStats.hr_zones || {};
-        const totalZ = [1, 2, 3, 4, 5].reduce((acc, z) => acc + Number(zones[`z${z}`] || 0), 0);
-        const zColors = HG.hrm?.ZONE_COLORS || { 1: "#94a3b8", 2: "#60a5fa", 3: "#22c55e", 4: "#f59e0b", 5: "#ef4444" };
-        const zNames = HG.hrm?.ZONE_NAMES || { 1: "Warm-up", 2: "Easy", 3: "Aerobic", 4: "Threshold", 5: "Max" };
-        const zoneRows = totalZ > 0
-          ? [5, 4, 3, 2, 1]
-              .map((z) => {
-                const sec = Number(zones[`z${z}`] || 0);
-                if (sec <= 0) return "";
-                const pct = Math.round((sec / totalZ) * 100);
-                const col = zColors[z];
-                return `<div class="hr-zone-row">
-                  <span class="hr-zone-lbl" style="color:${col}">Z${z} ${zNames[z]}</span>
-                  <div class="hr-zone-track"><div class="hr-zone-fill" style="width:${Math.max(2, pct)}%;background:${col}"></div></div>
-                  <span class="hr-zone-val">${HG.fmtDuration(sec)} <span class="muted">(${pct}%)</span></span>
-                </div>`;
-              })
-              .join("")
-          : "";
-        hrBody.innerHTML = `
-          <div class="kpi-grid" style="margin-bottom:${zoneRows ? "12px" : "0"}">
-            <div class="kpi">
-              <div class="kpi-label">Peak HR</div>
-              <div class="kpi-val">${hrStats.peak_hr || hrStats.avg_hr} <span class="muted small">bpm</span></div>
-              <div class="kpi-sub">${hrStats.session_count} HR session${hrStats.session_count === 1 ? "" : "s"}</div>
-            </div>
-            <div class="kpi">
-              <div class="kpi-label">Est. Calories</div>
-              <div class="kpi-val">${(hrStats.total_calories || 0).toLocaleString()} <span class="muted small">kcal</span></div>
-              <div class="kpi-sub">${hrStats.avg_calories || 0} kcal / session</div>
-            </div>
-          </div>
-          ${zoneRows ? `<div class="hr-zone-bars">${zoneRows}</div>` : ""}
-        `;
-      }
-    }
 
     HG.$("toggleChartSection").addEventListener("click", () => {
       collapsed.chart = !collapsed.chart;
