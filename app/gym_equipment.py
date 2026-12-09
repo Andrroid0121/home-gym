@@ -29,6 +29,7 @@ MUSCLE_GROUPS = (
     "Quads",
     "Hamstrings",
     "Glutes",
+    "Hip Flexors",
     "Calves",
     "Abs",
     "Obliques",
