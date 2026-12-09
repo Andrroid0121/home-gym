@@ -173,6 +173,15 @@ CREATE TABLE IF NOT EXISTS user_tracked_exercises (
     FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS user_tracked_workouts (
+    user_id INTEGER NOT NULL,
+    workout_key TEXT NOT NULL,
+    metric TEXT NOT NULL DEFAULT 'volume_lb',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, workout_key)
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON workout_sessions(user_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_session_ex_session ON session_exercises(session_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_session_sets_ex ON session_sets(session_exercise_id, set_number);
@@ -666,6 +675,22 @@ def _step_20_hr_calories_and_resting(conn):
         conn.execute("ALTER TABLE workout_sessions ADD COLUMN hr_resting INTEGER")
 
 
+def _step_21_tracked_workouts(conn):
+    """Add user_tracked_workouts table for pinning workouts on the Stats page."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_tracked_workouts (
+            user_id INTEGER NOT NULL,
+            workout_key TEXT NOT NULL,
+            metric TEXT NOT NULL DEFAULT 'volume_lb',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, workout_key)
+        )
+        """
+    )
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -687,6 +712,7 @@ GYM_STEPS = (
     _step_18_loading_pin_to_other,
     _step_19_heart_rate,
     _step_20_hr_calories_and_resting,
+    _step_21_tracked_workouts,
 )
 
 # Curated stock exercise library:

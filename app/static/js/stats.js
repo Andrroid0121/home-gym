@@ -2,10 +2,6 @@
   const HG = window.HG;
   let currentDays = 30;
   const collapsed = { overview: false, chart: false, balance: false, exercises: false };
-  const chartState = {
-    workoutKey: null,
-    metric: "volume_lb",
-  };
 
   function getExerciseMetricOptions(ex) {
     const loadType = typeof ex === "string" ? ex : ex?.load_type;
@@ -28,8 +24,8 @@
       return opts;
     }
     return [
-      { key: "best_est_1rm_lb", label: "Est. 1RM", unit: "lb" },
       { key: "best_weight_lb", label: "Weight", unit: "lb" },
+      { key: "best_est_1rm_lb", label: "Est. 1RM", unit: "lb" },
       { key: "total_volume_lb", label: "Volume", unit: "lb" },
     ];
   }
@@ -48,8 +44,9 @@
       return parts.join(" · ");
     }
     const parts = [];
-    if (pr.max_weight_lb > 0) parts.push(`Best: ${pr.max_weight_lb} lb`);
+    if (pr.max_weight_lb > 0) parts.push(`Weight: ${pr.max_weight_lb} lb`);
     if (pr.best_est_1rm_lb > 0) parts.push(`Est. 1RM: ${pr.best_est_1rm_lb} lb`);
+    if (pr.best_session_volume_lb > 0) parts.push(`Vol: ${HG.fmtVolume(pr.best_session_volume_lb)}`);
     return parts.length ? parts.join(" · ") : `${pr.total_sets} set${pr.total_sets === 1 ? "" : "s"}`;
   }
 
@@ -307,11 +304,11 @@
     const root = HG.$("view-stats");
     const seq = ++statsRenderSeq;
 
-    const [overview, trackedData, musclesData, workoutDaysData, hrProf] = await Promise.all([
+    const [overview, trackedData, musclesData, trackedWorkoutsData, hrProf] = await Promise.all([
       HG.api(`api/stats/overview?days=${currentDays}`),
       HG.api(`api/stats/tracked-exercises?days=${currentDays}`),
       HG.api(`api/stats/muscles?days=${currentDays}`),
-      HG.api(`api/stats/workout-days?days=${currentDays}`),
+      HG.api(`api/stats/tracked-workouts?days=${currentDays}`),
       HG.ensureHrProfile ? HG.ensureHrProfile() : Promise.resolve({ hr_enabled: false }),
     ]);
     if (seq !== statsRenderSeq) return;
@@ -319,7 +316,8 @@
     let trackedExercises = trackedData.exercises || [];
     const loggedCounts = trackedData.logged_counts || {};
     const muscles = musclesData.muscles || [];
-    const workoutDays = workoutDaysData.workouts || [];
+    let trackedWorkouts = trackedWorkoutsData.workouts || [];
+    const availableWorkouts = trackedWorkoutsData.available || [];
     const showHr = Boolean(hrProf && hrProf.hr_enabled);
 
     const rangeOpts = [
@@ -392,14 +390,9 @@
           </button>
         </div>
         <div id="statsChartWrap" ${collapsed.chart ? "hidden" : ""}>
-          <div class="tracked-ex-card">
-            <div class="tracked-ex-head">
-              <div class="tracked-ex-title" style="width:100%">
-                <select id="chartWorkoutSel"></select>
-              </div>
-            </div>
-            <div id="chartMetricSegWrap" hidden></div>
-            <div class="tracked-ex-chart" id="statsChartBody"></div>
+          <div id="statsWorkoutsList"></div>
+          <div style="display:flex;justify-content:center;margin-top:12px">
+            <button type="button" class="btn primary small-btn" id="addTrackedWorkoutBtn">+ Add Workout</button>
           </div>
         </div>
       </div>
@@ -467,122 +460,270 @@
       });
     });
 
-    // Workout Trends: weighted workouts (plus HR-tracked workouts when HR is enabled), sorted by most recent
-    const trendWorkouts = workoutDays
-      .filter((w) =>
-        (w.points || []).some((p) => Number(p.volume_lb || 0) > 0 || (showHr && Number(p.avg_hr || 0) > 0))
-      )
-      .sort((a, b) => {
-        const la = a.points[a.points.length - 1];
-        const lb = b.points[b.points.length - 1];
-        return String(lb.date || "").localeCompare(String(la.date || "")) || (lb.id || 0) - (la.id || 0);
-      });
-
-    const syncWorkoutDayDropdown = () => {
-      const sel = HG.$("chartWorkoutSel");
-      if (!sel) return;
-      if (!trendWorkouts.length) {
-        sel.innerHTML = '<option value="">No workouts in this range</option>';
-        chartState.workoutKey = null;
-        return;
+    // Pinned Workouts (Workout Trends) section
+    const getWorkoutMetricOptions = (w) => {
+      const allPts = w.points || [];
+      const hasVol = allPts.some((p) => Number(p.volume_lb || 0) > 0);
+      const opts = [];
+      if (hasVol || !showHr) opts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
+      if (showHr) {
+        opts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
+        opts.push({ key: "est_calories", label: "Calories", unit: "kcal" });
       }
-      if (!trendWorkouts.some((w) => w.key === chartState.workoutKey)) {
-        chartState.workoutKey = trendWorkouts[0].key;
-      }
-      sel.innerHTML = trendWorkouts
-        .map((w) => {
-          const cnt = (w.points || []).length;
-          return `<option value="${HG.escapeHtml(w.key)}" ${chartState.workoutKey === w.key ? "selected" : ""}>${HG.escapeHtml(w.label)} (${cnt})</option>`;
-        })
-        .join("");
+      return opts.length ? opts : [{ key: "volume_lb", label: "Volume", unit: "lb" }];
     };
 
-    const renderChartBody = () => {
-      const box = HG.$("statsChartBody");
-      const segWrap = HG.$("chartMetricSegWrap");
-      const hit = trendWorkouts.find((w) => w.key === chartState.workoutKey);
-      if (!hit || !(hit.points || []).length) {
-        if (segWrap) segWrap.hidden = true;
-        box.innerHTML = '<p class="muted small" style="margin:0">Complete a workout to view trends.</p>';
-        return;
+    const renderWorkoutChartHtml = (w, opt, hasTabs) => {
+      const allPts = w.points || [];
+      if (!allPts.length) {
+        return '<p class="muted small" style="margin:0">No sessions logged in this range.</p>';
       }
-      const allPts = hit.points;
-      const hasVol = allPts.some((p) => Number(p.volume_lb || 0) > 0);
-      const hasHr = showHr && allPts.some((p) => Number(p.avg_hr || 0) > 0);
-
-      const metricOpts = [];
-      if (allPts.length >= 2) {
-        if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
-        if (showHr) {
-          metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
-          metricOpts.push({ key: "est_calories", label: "Calories", unit: "kcal" });
-        }
+      if (allPts.length === 1) {
+        return '<p class="muted small" style="margin:0">Log another session to unlock this chart.</p>';
       }
-      if (!metricOpts.length) {
-        if (hasVol) metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
-        else if (hasHr) metricOpts.push({ key: "avg_hr", label: "Avg HR", unit: "bpm" });
-        else metricOpts.push({ key: "volume_lb", label: "Volume", unit: "lb" });
-      }
-      if (!metricOpts.some((m) => m.key === chartState.metric)) {
-        chartState.metric = metricOpts[0].key;
-      }
-      const curM = metricOpts.find((m) => m.key === chartState.metric) || metricOpts[0];
-
-      if (segWrap) {
-        if (allPts.length >= 2 && metricOpts.length > 1) {
-          segWrap.hidden = false;
-          segWrap.innerHTML = `
-            <div class="metric-seg" style="grid-template-columns:repeat(${metricOpts.length}, minmax(0, 1fr))" role="tablist" aria-label="Workout trend metric">
-              ${metricOpts
-                .map(
-                  (m) =>
-                    `<button type="button" class="metric-seg-btn ${curM.key === m.key ? "active" : ""}" data-wmetric="${m.key}" role="tab" aria-selected="${curM.key === m.key}">${HG.escapeHtml(m.label)}</button>`
-                )
-                .join("")}
-            </div>
-          `;
-          segWrap.querySelectorAll(".metric-seg-btn").forEach((btn) => {
-            btn.addEventListener("click", () => {
-              const next = btn.dataset.wmetric;
-              if (chartState.metric === next) return;
-              chartState.metric = next;
-              renderChartBody();
-            });
-          });
-        } else {
-          segWrap.hidden = true;
-          segWrap.innerHTML = "";
-        }
-      }
-
-      const pts = curM.key === "volume_lb"
+      const pts = opt.key === "volume_lb"
         ? allPts
-        : allPts.filter((p) => p[curM.key] != null && Number(p[curM.key]) > 0);
-
-      const isHrMetric = curM.key === "avg_hr" || curM.key === "est_calories";
+        : allPts.filter((p) => p[opt.key] != null && Number(p[opt.key]) > 0);
+      const isHrMetric = opt.key === "avg_hr" || opt.key === "est_calories";
       if (!pts.length) {
-        box.innerHTML = isHrMetric
-          ? '<p class="muted small" style="margin:0">No heart rate data yet — record heart rate during at least 2 sessions of this workout to unlock this chart.</p>'
-          : `<p class="muted small" style="margin:0">No ${HG.escapeHtml(curM.label.toLowerCase())} data logged for this workout yet.</p>`;
-        return;
+        const msg = isHrMetric
+          ? "No heart rate data yet — record heart rate during at least 2 sessions of this workout to unlock this chart."
+          : `No ${HG.escapeHtml(opt.label.toLowerCase())} data logged for this workout yet.`;
+        return hasTabs ? `<div class="chart-empty-box">${msg}</div>` : `<p class="muted small" style="margin:0">${msg}</p>`;
       }
       if (pts.length === 1) {
-        box.innerHTML = isHrMetric && allPts.length >= 2
-          ? '<p class="muted small" style="margin:0">Record heart rate during 1 more session to unlock this chart.</p>'
-          : '<p class="muted small" style="margin:0">Log another session to unlock this chart.</p>';
-        return;
+        const msg = isHrMetric
+          ? "Record heart rate during 1 more session to unlock this chart."
+          : "Log another session to unlock this chart.";
+        return hasTabs ? `<div class="chart-empty-box">${msg}</div>` : `<p class="muted small" style="margin:0">${msg}</p>`;
       }
-      box.innerHTML = HG.renderLineChart(pts, curM.key, curM.unit);
+      return HG.renderLineChart(pts, opt.key, opt.unit);
     };
 
-    HG.$("chartWorkoutSel").addEventListener("change", (e) => {
-      chartState.workoutKey = e.target.value;
-      renderChartBody();
-    });
+    if (!window._hgTrackedMenuBound) {
+      window._hgTrackedMenuBound = true;
+      document.addEventListener("click", (ev) => {
+        if (ev.target.closest(".tracked-ex-menu-wrap")) return;
+        document.querySelectorAll(".tracked-ex-menu").forEach((m) => {
+          m.hidden = true;
+          const b = m.parentElement?.querySelector(".tracked-ex-more-btn");
+          if (b) b.setAttribute("aria-expanded", "false");
+        });
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Escape") return;
+        document.querySelectorAll(".tracked-ex-menu").forEach((m) => {
+          m.hidden = true;
+          const b = m.parentElement?.querySelector(".tracked-ex-more-btn");
+          if (b) b.setAttribute("aria-expanded", "false");
+        });
+      });
+    }
 
-    syncWorkoutDayDropdown();
-    HG.enhanceSelect(HG.$("chartWorkoutSel"));
-    renderChartBody();
+    const renderTrackedWorkouts = () => {
+      const body = HG.$("statsWorkoutsList");
+      if (!body) return;
+      if (!trackedWorkouts.length) {
+        body.innerHTML = '<p class="muted small" style="margin:0">Track your workout sessions over time. Tap <strong>+ Add Workout</strong> to pin a workout and view its trend chart.</p>';
+        return;
+      }
+      body.innerHTML = '<div class="tracked-ex-list"></div>';
+      const list = body.querySelector(".tracked-ex-list");
+
+      const closeAllMenus = (except) => {
+        list.querySelectorAll(".tracked-ex-menu").forEach((m) => {
+          if (m === except) return;
+          m.hidden = true;
+          const b = m.parentElement?.querySelector(".tracked-ex-more-btn");
+          if (b) b.setAttribute("aria-expanded", "false");
+        });
+      };
+
+      const persistOrder = () => {
+        HG.api("api/stats/tracked-workouts/order", {
+          method: "PUT",
+          body: { workout_keys: trackedWorkouts.map((w) => w.key) },
+        }).catch(() => {});
+      };
+
+      trackedWorkouts.forEach((w, idx) => {
+        const opts = getWorkoutMetricOptions(w);
+        if (!opts.some((o) => o.key === w.metric)) {
+          w.metric = opts[0].key;
+        }
+        const curOpt = opts.find((o) => o.key === w.metric) || opts[0];
+        const showSeg = (w.points || []).length >= 2 && opts.length > 1;
+        const subText = Number(w.best_volume_lb || 0) > 0
+          ? `Best Vol: ${HG.fmtVolume(w.best_volume_lb)}`
+          : `${w.total_sessions || 0} session${w.total_sessions === 1 ? "" : "s"}`;
+
+        const card = document.createElement("div");
+        card.className = "tracked-ex-card";
+        card.innerHTML = `
+          <div class="tracked-ex-head">
+            <div class="tracked-ex-title">
+              <strong>${HG.escapeHtml(w.label)}</strong>
+              <span class="muted small">${HG.escapeHtml(subText)}</span>
+            </div>
+            <div class="tracked-ex-menu-wrap">
+              <button type="button" class="tracked-ex-more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Options for ${HG.escapeHtml(w.label)}" title="Card options">⋯</button>
+              <div class="tracked-ex-menu" role="menu" hidden>
+                <button type="button" class="tracked-ex-menu-item act-up" role="menuitem" ${idx === 0 ? "disabled" : ""}>Move Up</button>
+                <button type="button" class="tracked-ex-menu-item act-down" role="menuitem" ${idx === trackedWorkouts.length - 1 ? "disabled" : ""}>Move Down</button>
+                <div class="tracked-ex-menu-sep"></div>
+                <button type="button" class="tracked-ex-menu-item danger act-rm" role="menuitem">Remove</button>
+              </div>
+            </div>
+          </div>
+          ${showSeg ? `<div class="metric-seg" style="grid-template-columns:repeat(${opts.length}, minmax(0, 1fr))" role="tablist" aria-label="Metric for ${HG.escapeHtml(w.label)}">
+            ${opts.map((o) => `<button type="button" class="metric-seg-btn ${w.metric === o.key ? "active" : ""}" data-metric="${o.key}" role="tab" aria-selected="${w.metric === o.key}">${HG.escapeHtml(o.label)}</button>`).join("")}
+          </div>` : ""}
+          <div class="tracked-ex-chart">${renderWorkoutChartHtml(w, curOpt, showSeg)}</div>
+        `;
+
+        const chartEl = card.querySelector(".tracked-ex-chart");
+        card.querySelectorAll(".metric-seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextKey = btn.dataset.metric;
+            if (w.metric === nextKey) return;
+            w.metric = nextKey;
+            card.querySelectorAll(".metric-seg-btn").forEach((b) => {
+              const on = b.dataset.metric === nextKey;
+              b.classList.toggle("active", on);
+              b.setAttribute("aria-selected", String(on));
+            });
+            const nextOpt = opts.find((o) => o.key === w.metric) || opts[0];
+            chartEl.innerHTML = renderWorkoutChartHtml(w, nextOpt, showSeg);
+            HG.api("api/stats/tracked-workouts", {
+              method: "PATCH",
+              body: { workout_key: w.key, metric: w.metric },
+            }).catch(() => {});
+          });
+        });
+
+        const moreBtn = card.querySelector(".tracked-ex-more-btn");
+        const menuEl = card.querySelector(".tracked-ex-menu");
+        moreBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const willOpen = menuEl.hidden;
+          closeAllMenus(willOpen ? menuEl : null);
+          menuEl.hidden = !willOpen;
+          moreBtn.setAttribute("aria-expanded", String(willOpen));
+        });
+
+        card.querySelector(".act-up").addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          menuEl.hidden = true;
+          if (idx <= 0) return;
+          [trackedWorkouts[idx - 1], trackedWorkouts[idx]] = [trackedWorkouts[idx], trackedWorkouts[idx - 1]];
+          persistOrder();
+          renderTrackedWorkouts();
+        });
+
+        card.querySelector(".act-down").addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          menuEl.hidden = true;
+          if (idx >= trackedWorkouts.length - 1) return;
+          [trackedWorkouts[idx], trackedWorkouts[idx + 1]] = [trackedWorkouts[idx + 1], trackedWorkouts[idx]];
+          persistOrder();
+          renderTrackedWorkouts();
+        });
+
+        card.querySelector(".act-rm").addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          menuEl.hidden = true;
+          try {
+            await HG.api("api/stats/tracked-workouts", {
+              method: "DELETE",
+              body: { workout_key: w.key },
+            });
+            trackedWorkouts = trackedWorkouts.filter((item) => item.key !== w.key);
+            renderTrackedWorkouts();
+          } catch (err) {
+            alert(err.message);
+          }
+        });
+
+        list.appendChild(card);
+      });
+    };
+
+    const openAddTrackedWorkoutModal = () => {
+      const pinnedSet = new Set(trackedWorkouts.map((w) => w.key));
+      const candidates = availableWorkouts.filter((w) => !pinnedSet.has(w.key));
+      if (!candidates.length) {
+        const msg = availableWorkouts.length
+          ? "All of your logged workouts are already being tracked."
+          : "Complete a workout first to start tracking workouts here.";
+        HG.openModal("Add Workout", `<p class="muted small" style="margin:0">${msg}</p>`);
+        return;
+      }
+
+      HG.openModal(
+        "Add Workout",
+        `<div class="filter-bar">
+          <input id="trackWorkoutSearch" type="search" placeholder="Search workouts...">
+        </div>
+        <div class="ex-picker-list" id="trackWorkoutPickerList"></div>`
+      );
+
+      const qInp = HG.$("trackWorkoutSearch");
+      const pickerList = HG.$("trackWorkoutPickerList");
+
+      const renderPicker = () => {
+        const q = qInp.value.trim().toLowerCase();
+        const filtered = candidates.filter((w) => !q || w.label.toLowerCase().includes(q));
+        if (!filtered.length) {
+          pickerList.innerHTML = '<p class="muted small" style="margin:0">No matching workouts available to add.</p>';
+          return;
+        }
+        pickerList.innerHTML = filtered
+          .map((w) => `
+            <div class="list-item">
+              <div class="info">
+                <strong>${HG.escapeHtml(w.label)}</strong>
+                <span class="muted small">${w.group === "active" ? "Active Plan" : "Logged Workout"}</span>
+              </div>
+              <div class="actions">
+                <span class="pill">${w.session_count} session${w.session_count === 1 ? "" : "s"}</span>
+                <button type="button" class="btn primary small-btn pick-track-wk-btn" data-wkey="${HG.escapeHtml(w.key)}">Add</button>
+              </div>
+            </div>`)
+          .join("");
+
+        pickerList.querySelectorAll(".pick-track-wk-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const wkey = btn.dataset.wkey;
+            btn.disabled = true;
+            try {
+              await HG.api("api/stats/tracked-workouts", {
+                method: "POST",
+                body: { workout_key: wkey },
+              });
+              collapsed.chart = false;
+              HG.closeModal();
+              const refreshed = await HG.api(`api/stats/tracked-workouts?days=${currentDays}`);
+              trackedWorkouts = refreshed.workouts || [];
+              HG.$("toggleChartSection").classList.remove("collapsed");
+              HG.$("toggleChartSection").setAttribute("aria-expanded", "true");
+              HG.$("statsChartWrap").hidden = false;
+              HG.$("toggleChartSection").parentElement.style.marginBottom = "12px";
+              renderTrackedWorkouts();
+            } catch (err) {
+              btn.disabled = false;
+              alert(err.message);
+            }
+          });
+        });
+      };
+
+      qInp.addEventListener("input", renderPicker);
+      renderPicker();
+      qInp.focus();
+    };
+
+    HG.$("addTrackedWorkoutBtn").addEventListener("click", openAddTrackedWorkoutModal);
+    renderTrackedWorkouts();
 
     // Tracked Exercises section
     const renderTrackedExercises = () => {

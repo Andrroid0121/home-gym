@@ -23,12 +23,19 @@ VALID_EXERCISE_METRICS = {
 }
 
 
+VALID_WORKOUT_METRICS = {
+    "volume_lb",
+    "avg_hr",
+    "est_calories",
+}
+
+
 def default_exercise_metric(load_type):
     if load_type == "timed":
         return "best_duration_sec"
     if load_type == "bodyweight":
         return "max_reps"
-    return "best_est_1rm_lb"
+    return "best_weight_lb"
 
 
 def set_is_warmup(s):
@@ -251,6 +258,7 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
     ).fetchall()
 
     prs = {}
+    sess_vol = {}
     for r in rows:
         if set_is_warmup(r) or not set_is_completed(r["laterality"], r):
             continue
@@ -275,6 +283,7 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
                 "best_est_1rm_date": None,
                 "best_set_volume_lb": 0.0,
                 "best_set_volume_date": None,
+                "best_session_volume_lb": 0.0,
                 "max_reps": 0,
                 "max_reps_date": None,
                 "best_duration_sec": 0,
@@ -293,6 +302,11 @@ def compute_personal_records(gdb, user_id, *, exclude_session_id=None):
         if vol > rec["best_set_volume_lb"]:
             rec["best_set_volume_lb"] = vol
             rec["best_set_volume_date"] = d
+        if vol > 0:
+            sv_key = (eid, r["session_id"])
+            sess_vol[sv_key] = round(sess_vol.get(sv_key, 0.0) + vol, 1)
+            if sess_vol[sv_key] > rec["best_session_volume_lb"]:
+                rec["best_session_volume_lb"] = sess_vol[sv_key]
         if peak_reps > rec["max_reps"]:
             rec["max_reps"] = peak_reps
             rec["max_reps_date"] = d
@@ -826,6 +840,7 @@ def compute_tracked_exercises(gdb, user_id, days=30):
                 "max_weight_lb": pr["max_weight_lb"] if pr else 0.0,
                 "best_est_1rm_lb": pr["best_est_1rm_lb"] if pr else 0.0,
                 "best_set_volume_lb": pr["best_set_volume_lb"] if pr else 0.0,
+                "best_session_volume_lb": pr["best_session_volume_lb"] if pr else 0.0,
                 "max_reps": pr["max_reps"] if pr else 0,
                 "best_duration_sec": pr["best_duration_sec"] if pr else 0,
                 "total_sets": pr["total_sets"] if pr else 0,
@@ -837,6 +852,61 @@ def compute_tracked_exercises(gdb, user_id, days=30):
         "days": days,
         "exercises": items,
         "logged_counts": logged_counts,
+    }
+
+
+def compute_tracked_workouts(gdb, user_id, days=30):
+    """Return user's pinned/tracked workouts with windowed trend points and all available workouts to pin."""
+    rows = gdb.execute(
+        "SELECT workout_key, metric, sort_order FROM user_tracked_workouts "
+        "WHERE user_id = ? ORDER BY sort_order ASC, created_at ASC",
+        (user_id,),
+    ).fetchall()
+
+    all_time = compute_workout_day_trends(gdb, user_id, days=0)["workouts"]
+    windowed = all_time if (not days or days <= 0) else compute_workout_day_trends(gdb, user_id, days=days)["workouts"]
+
+    all_by_key = {w["key"]: w for w in all_time}
+    win_by_key = {w["key"]: w for w in windowed}
+
+    pinned = []
+    for r in rows:
+        key = r["workout_key"]
+        all_w = all_by_key.get(key)
+        win_w = win_by_key.get(key)
+        if not all_w and not win_w:
+            continue
+        label = (win_w or all_w)["label"]
+        pts = (win_w["points"] if win_w else [])
+        all_pts = (all_w["points"] if all_w else pts)
+        best_vol = max((float(p.get("volume_lb") or 0) for p in all_pts), default=0.0)
+        metric = r["metric"] if r["metric"] in VALID_WORKOUT_METRICS else "volume_lb"
+        pinned.append({
+            "key": key,
+            "label": label,
+            "metric": metric,
+            "total_sessions": len(all_pts),
+            "best_volume_lb": round(best_vol, 1),
+            "points": pts,
+        })
+
+    available = [
+        {
+            "key": w["key"],
+            "label": w["label"],
+            "group": w["group"],
+            "session_count": len(w["points"]),
+            "has_volume": any(float(p.get("volume_lb") or 0) > 0 for p in w["points"]),
+            "has_hr": any(float(p.get("avg_hr") or 0) > 0 for p in w["points"]),
+        }
+        for w in all_time
+        if w["points"]
+    ]
+
+    return {
+        "days": days,
+        "workouts": pinned,
+        "available": available,
     }
 
 
@@ -1027,6 +1097,102 @@ def register_stats_routes(app):
             gdb.execute(
                 "UPDATE user_tracked_exercises SET sort_order=? WHERE user_id=? AND exercise_id=?",
                 (idx, target_id, eid),
+            )
+        gdb.commit()
+        return jsonify(ok=True)
+
+    @app.get("/api/stats/tracked-workouts")
+    def api_stats_tracked_workouts_list():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        try:
+            days = int(request.args.get("days", 30))
+        except ValueError:
+            days = 30
+        return jsonify(compute_tracked_workouts(get_gdb(), target_id, days=days))
+
+    @app.post("/api/stats/tracked-workouts")
+    def api_stats_tracked_workouts_add():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        workout_key = (body.get("workout_key") or "").strip()
+        if not workout_key:
+            return jsonify(error="workout_key is required."), 400
+        metric = body.get("metric")
+        if metric not in VALID_WORKOUT_METRICS:
+            metric = "volume_lb"
+        gdb = get_gdb()
+        max_order = gdb.execute(
+            "SELECT COALESCE(MAX(sort_order), -1) FROM user_tracked_workouts WHERE user_id=?",
+            (target_id,),
+        ).fetchone()[0]
+        gdb.execute(
+            "INSERT OR IGNORE INTO user_tracked_workouts (user_id, workout_key, metric, sort_order, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (target_id, workout_key, metric, max_order + 1, now_iso()),
+        )
+        gdb.commit()
+        return jsonify(ok=True, workout_key=workout_key, metric=metric), 201
+
+    @app.patch("/api/stats/tracked-workouts")
+    def api_stats_tracked_workouts_update():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        workout_key = (body.get("workout_key") or "").strip()
+        metric = body.get("metric")
+        if not workout_key:
+            return jsonify(error="workout_key is required."), 400
+        if metric not in VALID_WORKOUT_METRICS:
+            return jsonify(error="Invalid metric."), 400
+        gdb = get_gdb()
+        cur = gdb.execute(
+            "UPDATE user_tracked_workouts SET metric=? WHERE user_id=? AND workout_key=?",
+            (metric, target_id, workout_key),
+        )
+        if cur.rowcount == 0:
+            return jsonify(error="Tracked workout not found."), 404
+        gdb.commit()
+        return jsonify(ok=True, workout_key=workout_key, metric=metric)
+
+    @app.delete("/api/stats/tracked-workouts")
+    def api_stats_tracked_workouts_delete():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        workout_key = (body.get("workout_key") or request.args.get("workout_key") or "").strip()
+        if not workout_key:
+            return jsonify(error="workout_key is required."), 400
+        gdb = get_gdb()
+        gdb.execute(
+            "DELETE FROM user_tracked_workouts WHERE user_id=? AND workout_key=?",
+            (target_id, workout_key),
+        )
+        gdb.commit()
+        return jsonify(ok=True)
+
+    @app.put("/api/stats/tracked-workouts/order")
+    def api_stats_tracked_workouts_reorder():
+        target_id, _actor_id, err = resolve_target_user(get_adb())
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        raw_keys = body.get("workout_keys")
+        if not isinstance(raw_keys, list):
+            return jsonify(error="workout_keys list is required."), 400
+        gdb = get_gdb()
+        for idx, raw_k in enumerate(raw_keys):
+            k = str(raw_k or "").strip()
+            if not k:
+                continue
+            gdb.execute(
+                "UPDATE user_tracked_workouts SET sort_order=? WHERE user_id=? AND workout_key=?",
+                (idx, target_id, k),
             )
         gdb.commit()
         return jsonify(ok=True)

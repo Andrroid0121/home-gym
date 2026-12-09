@@ -1474,6 +1474,19 @@ textarea {
   margin-top: 6px;
 }
 
+.chart-empty-box {
+  min-height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .hg-chart-svg {
   width: 100%;
   height: auto;
