@@ -58,12 +58,7 @@
       return '<p class="muted small" style="margin:0">No sessions logged in this range.</p>';
     }
     if (points.length === 1) {
-      const p = points[0];
-      const raw = Number(p[opt.key] || 0);
-      const valStr = opt.unit === "sec"
-        ? HG.fmtDuration(raw)
-        : `${Number.isInteger(raw) ? raw.toLocaleString() : raw.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${HG.escapeHtml(opt.unit)}`;
-      return `<p class="muted small" style="margin:0">1 session (${HG.escapeHtml(p.date)}): <strong style="color:var(--text)">${valStr}</strong> — log 1 more for a trend chart.</p>`;
+      return '<p class="muted small" style="margin:0">Log another session to unlock this chart.</p>';
     }
     return HG.renderLineChart(points, opt.key, opt.unit);
   }
@@ -564,11 +559,7 @@
         return;
       }
       if (pts.length === 1) {
-        const p = pts[0];
-        const valStr = curM.key === "volume_lb"
-          ? HG.fmtVolume(p.volume_lb)
-          : `${Math.round(Number(p[curM.key]))} ${curM.unit}`;
-        box.innerHTML = `<p class="muted small" style="margin:0">1 session (${HG.escapeHtml(p.date)}): <strong style="color:var(--text)">${valStr}</strong> — log 1 more for a trend chart.</p>`;
+        box.innerHTML = '<p class="muted small" style="margin:0">Log another session to unlock this chart.</p>';
         return;
       }
       box.innerHTML = HG.renderLineChart(pts, curM.key, curM.unit);
@@ -637,6 +628,7 @@
         }
         const curOpt = opts.find((o) => o.key === ex.metric) || opts[0];
 
+        const showSeg = (ex.points || []).length >= 2 && opts.length > 1;
         const card = document.createElement("div");
         card.className = "tracked-ex-card";
         card.innerHTML = `
@@ -655,9 +647,9 @@
               </div>
             </div>
           </div>
-          <div class="metric-seg" style="grid-template-columns:repeat(${opts.length}, minmax(0, 1fr))" role="tablist" aria-label="Metric for ${HG.escapeHtml(ex.exercise_name)}">
+          ${showSeg ? `<div class="metric-seg" style="grid-template-columns:repeat(${opts.length}, minmax(0, 1fr))" role="tablist" aria-label="Metric for ${HG.escapeHtml(ex.exercise_name)}">
             ${opts.map((o) => `<button type="button" class="metric-seg-btn ${ex.metric === o.key ? "active" : ""}" data-metric="${o.key}" role="tab" aria-selected="${ex.metric === o.key}">${HG.escapeHtml(o.label)}</button>`).join("")}
-          </div>
+          </div>` : ""}
           <div class="tracked-ex-chart">${renderTrackedChartHtml(ex.points || [], curOpt)}</div>
         `;
 
