@@ -133,9 +133,11 @@ window.HG = {
     document.body.classList.toggle("modal-open", anyOpen);
   },
 
-  openModal(title, html, { onClose = null } = {}) {
+  openModal(title, html, { onClose = null, fixedHeight = false } = {}) {
     this._modalOnClose = onClose;
     this.$("appModalTitle").textContent = title;
+    const modalEl = this.$("appModal").querySelector(".modal");
+    if (modalEl) modalEl.classList.toggle("modal-fixed-height", Boolean(fixedHeight));
     const body = this.$("appModalBody");
     body.innerHTML = html;
     body.scrollTop = 0;
@@ -150,6 +152,8 @@ window.HG = {
       cb();
       return;
     }
+    const modalEl = this.$("appModal").querySelector(".modal");
+    if (modalEl) modalEl.classList.remove("modal-fixed-height");
     this.$("appModal").hidden = true;
     this.$("appModalBody").innerHTML = "";
     this.syncBodyScrollLock();

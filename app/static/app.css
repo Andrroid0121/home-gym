@@ -2118,7 +2118,8 @@ textarea {
 
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
 
-#settingsModal .modal {
+#settingsModal .modal,
+.modal.modal-fixed-height {
   height: min(680px, 100%);
 }
 

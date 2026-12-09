@@ -646,7 +646,6 @@
 
     return `
       <div class="panel hr-summary-card">
-        <h3>♥ Heart Rate</h3>
         <div class="hr-kpi-row">
           <div class="hr-kpi">
             <span class="hr-kpi-lbl">Avg HR</span>

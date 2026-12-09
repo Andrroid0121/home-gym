@@ -55,7 +55,7 @@
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
         ${bodyTabsHtml}`,
-        { onClose: opts.onBack || null }
+        { onClose: opts.onBack || null, fixedHeight: Boolean(hrHtml) }
       );
       const tabBar = HG.$("sessDetailTabs");
       if (tabBar) {

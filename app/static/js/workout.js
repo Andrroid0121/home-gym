@@ -1495,7 +1495,8 @@
         <button type="button" class="btn blue full" id="recapShareBtn">Share Summary Image</button>
         ${fin.exercises && fin.exercises.length ? '<button type="button" class="btn full" id="saveAsPlanBtn">Save as Plan</button>' : ""}
         <button type="button" class="btn primary full" id="doneSummaryBtn">Done</button>
-      </div>`
+      </div>`,
+      { fixedHeight: Boolean(hrHtml) }
     );
     const recapTabBar = HG.$("recapTabs");
     if (recapTabBar) {
