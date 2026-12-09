@@ -1471,6 +1471,16 @@
       ? `<div class="kpi"><div class="kpi-label">Total Volume</div><div class="kpi-val">${HG.fmtVolume(fin.total_volume_lb)}</div></div>`
       : `<div class="kpi"><div class="kpi-label">Sets</div><div class="kpi-val">${totalSets}</div></div>`;
 
+    const hrHtml = HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(fin) : "";
+    const recapBodyHtml = hrHtml
+      ? `<div class="metric-seg" id="recapTabs" style="grid-template-columns:repeat(2, minmax(0, 1fr));margin-bottom:10px" role="tablist" aria-label="Recap sections">
+          <button type="button" class="metric-seg-btn active" data-tab="exercises" role="tab" aria-selected="true">Exercises</button>
+          <button type="button" class="metric-seg-btn" data-tab="hr" role="tab" aria-selected="false">Heart Rate</button>
+        </div>
+        <div id="recapTabExercises">${exHtml}</div>
+        <div id="recapTabHr" hidden>${hrHtml}</div>`
+      : exHtml;
+
     HG.openModal(
       "Workout Complete!",
       `<div class="kpi-grid">
@@ -1479,8 +1489,7 @@
       </div>
       ${fin.notes ? `<p class="small">${HG.escapeHtml(fin.notes)}</p>` : ""}
       ${prHtml}
-      ${exHtml}
-      ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(fin) : ""}
+      ${recapBodyHtml}
       <div class="ok" id="savePlanOk" style="margin-bottom:8px"></div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <button type="button" class="btn blue full" id="recapShareBtn">Share Summary Image</button>
@@ -1488,6 +1497,21 @@
         <button type="button" class="btn primary full" id="doneSummaryBtn">Done</button>
       </div>`
     );
+    const recapTabBar = HG.$("recapTabs");
+    if (recapTabBar) {
+      recapTabBar.querySelectorAll(".metric-seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tab = btn.dataset.tab;
+          recapTabBar.querySelectorAll(".metric-seg-btn").forEach((b) => {
+            const on = b.dataset.tab === tab;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-selected", String(on));
+          });
+          HG.$("recapTabExercises").hidden = tab !== "exercises";
+          HG.$("recapTabHr").hidden = tab !== "hr";
+        });
+      });
+    }
     HG.$("recapShareBtn").addEventListener("click", (e) => HG.shareSessionImage(fin, prs, e.currentTarget));
     const savePlanBtn = HG.$("saveAsPlanBtn");
     if (savePlanBtn) {

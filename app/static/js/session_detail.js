@@ -27,6 +27,17 @@
       if (Number(s.total_volume_lb || 0) > 0) statParts.push(HG.fmtVolume(s.total_volume_lb));
 
       const hasExercises = Boolean(s.exercises && s.exercises.length);
+      const hrHtml = HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(s, { allowRecalc: Boolean(s.ended_at) }) : "";
+      const activeTab = hrHtml && opts.initialTab === "hr" ? "hr" : "exercises";
+      const bodyTabsHtml = hrHtml
+        ? `<div class="metric-seg" id="sessDetailTabs" style="grid-template-columns:repeat(2, minmax(0, 1fr));margin-bottom:10px" role="tablist" aria-label="Session sections">
+            <button type="button" class="metric-seg-btn ${activeTab === "exercises" ? "active" : ""}" data-tab="exercises" role="tab" aria-selected="${activeTab === "exercises"}">Exercises</button>
+            <button type="button" class="metric-seg-btn ${activeTab === "hr" ? "active" : ""}" data-tab="hr" role="tab" aria-selected="${activeTab === "hr"}">Heart Rate</button>
+          </div>
+          <div id="sessTabExercises" ${activeTab === "exercises" ? "" : "hidden"}>${exHtml}</div>
+          <div id="sessTabHr" ${activeTab === "hr" ? "" : "hidden"}>${hrHtml}</div>`
+        : exHtml;
+
       HG.openModal(
         s.title,
         `<div style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
@@ -43,10 +54,24 @@
         </div>
         <div class="ok" id="histSavePlanOk" style="margin-bottom:8px"></div>
         ${s.notes ? `<p class="small">${HG.escapeHtml(s.notes)}</p>` : ""}
-        ${exHtml}
-        ${HG.renderHrSummaryHtml ? HG.renderHrSummaryHtml(s, { allowRecalc: Boolean(s.ended_at) }) : ""}`,
+        ${bodyTabsHtml}`,
         { onClose: opts.onBack || null }
       );
+      const tabBar = HG.$("sessDetailTabs");
+      if (tabBar) {
+        tabBar.querySelectorAll(".metric-seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const tab = btn.dataset.tab;
+            tabBar.querySelectorAll(".metric-seg-btn").forEach((b) => {
+              const on = b.dataset.tab === tab;
+              b.classList.toggle("active", on);
+              b.setAttribute("aria-selected", String(on));
+            });
+            HG.$("sessTabExercises").hidden = tab !== "exercises";
+            HG.$("sessTabHr").hidden = tab !== "hr";
+          });
+        });
+      }
       HG.$("histShareBtn").addEventListener("click", (e) => HG.shareSessionImage(s, [], e.currentTarget));
       HG.$("editSessBtn").addEventListener("click", () => openSessionDetailModal(sessionId, true, opts));
       HG.$("delSessBtn").addEventListener("click", async () => {
@@ -69,7 +94,7 @@
               method: "POST",
               body: { hr_resting: raw === "" ? null : Number(raw) },
             });
-            await openSessionDetailModal(sessionId, false, opts);
+            await openSessionDetailModal(sessionId, false, { ...opts, initialTab: "hr" });
             if (HG.activeView === "history" && HG.renderHistoryView) HG.renderHistoryView();
             else if (HG.activeView === "stats" && HG.renderStatsView) HG.renderStatsView();
           } catch (err) {
