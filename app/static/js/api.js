@@ -545,12 +545,6 @@ window.HG = {
       return { x, y, val: Number(p[valueKey] || 0), date: p.date || "", title: p.title || "" };
     });
 
-    const firstVal = vals[0];
-    const lastVal = vals[vals.length - 1];
-    const delta = Math.round((lastVal - firstVal) * 10) / 10;
-    const deltaSign = delta > 0 ? "+" : "";
-    const deltaCls = delta > 0 ? "pill" : delta < 0 ? "pill amber" : "pill muted-pill";
-
     const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
     const area = `${coords[0].x.toFixed(1)},${H - padB} ${poly} ${coords[coords.length - 1].x.toFixed(1)},${H - padB}`;
     const midY = (padT + (H - padB)) / 2;
@@ -571,10 +565,7 @@ window.HG = {
     this._bindChartClicks();
     return `
       <div class="hg-chart-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:22px;margin-bottom:4px">
-          <span class="muted small hg-chart-readout" data-default=""></span>
-          <span class="${deltaCls}">${deltaSign}${fmtNum(delta)} ${this.escapeHtml(unitLabel)}</span>
-        </div>
+        <div class="hg-chart-tip hg-chart-readout" hidden></div>
         <div class="chart-wrap">
           <svg class="hg-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Progression chart">
             <defs>
@@ -613,7 +604,10 @@ window.HG = {
       box.querySelectorAll(".hg-chart-pt.active").forEach((el) => el.classList.remove("active"));
       if (wasActive) {
         if (guide) guide.setAttribute("visibility", "hidden");
-        if (readout) readout.innerHTML = readout.dataset.default || "";
+        if (readout) {
+          readout.hidden = true;
+          readout.innerHTML = "";
+        }
         return;
       }
       pt.classList.add("active");
@@ -623,7 +617,8 @@ window.HG = {
         guide.setAttribute("visibility", "visible");
       }
       if (readout) {
-        readout.innerHTML = `${this.escapeHtml(pt.dataset.date)}: <strong style="color:var(--text)">${this.escapeHtml(pt.dataset.val)}</strong>`;
+        readout.innerHTML = `${this.escapeHtml(pt.dataset.date)} · <strong>${this.escapeHtml(pt.dataset.val)}</strong>`;
+        readout.hidden = false;
       }
     };
     document.addEventListener("click", (ev) => {
