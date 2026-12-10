@@ -4,15 +4,43 @@ Self-hosted, mobile-first workout tracking web application for Windows built wit
 
 ## Features
 
-- **Live Workout Tracking:** Log sets, reps, weights, and timed holds with warm-up toggles, supersets, bilateral/unilateral support, pause/resume, a floating rest timer, and an automatic barbell plate calculator.
-- **Workout Plans:** Create single-day or multi-day workout splits with automatic next-day rotation, personal plans, and shared Gym Plan templates.
-- **Equipment & Exercise Library:** Configure your gym's barbells, plates, dumbbells, and machines; browse a stock exercise library filtered to your available equipment or add custom exercises.
-- **History & Sharing:** Calendar and session history, retroactive workout editing, shareable PNG workout summary cards, and CSV export.
-- **Stats & Progress:** Personal records, workout day trends, weekly muscle-group set volume, and customizable tracked exercises and workouts.
-- **Heart Rate Monitor (Web Bluetooth):** Connect a BLE heart rate strap (over HTTPS in Chrome/Edge) for live BPM, HR zone breakdowns, and calorie estimation.
-- **Multi-User & Coaching Mode:** Admin and member accounts, single-use invite links, and trainer/client assignments so trainers can log workouts on behalf of clients.
-- **AI / MCP Integration:** Built-in Streamable HTTP MCP server (`/mcp`) with Bearer tokens and OAuth 2.1 + PKCE so MCP-compatible AI assistants can read history/stats and build workout plans.
-- **Automatic Backups:** Online-safe daily SQLite backups (last 30 kept), pre-update backups, and one-click manual backup/restore from the Admin panel.
+### Live Workout Tracking
+- **Flexible Set Logging:** Supports bilateral lifts, unilateral exercises (separate Left/Right weight & reps), bodyweight movements, and timed/isometric holds (in seconds).
+- **Warm-ups, Supersets & Circuits:** Toggle warm-up sets (excluded from working set counts and volume), group 2+ exercises into supersets or circuits with automatic round progression, and add/remove/swap exercises mid-workout.
+- **Built-in Training Aids:** Floating rest timer with `+15s`/skip controls, session pause/resume, automatic next-set pre-filling from previous performance, and a **Barbell Plate Calculator** based on your actual bar weights and plate inventory.
+
+### Workout Plans & Equipment Library
+- **Single-Day & Multi-Day Splits:** Build custom programs (e.g. Push / Pull / Legs) with per-exercise sets, rep ranges, rest timers, supersets, and automatic next-day rotation when starting a workout.
+- **Personal & Shared Gym Plans:** Admins can publish shared Gym Plan templates that any member can copy and customize; completed workouts can also be saved directly as reusable plans.
+- **Equipment-Aware Exercise Library:** Configure your exact barbells, bumper/iron plates, dumbbells, bands, pulleys, racks, benches, and attachments. The stock exercise library automatically filters to exercises you can perform with your gear, and admins can add custom exercises with muscle mappings, notes, and form-video URLs.
+
+### History, Stats & Sharing
+- **Workout History & Editing:** Browse past sessions by list or calendar, inspect full set-by-set details, retroactively edit past workouts, export all workout data as **CSV**, or generate **shareable PNG summary cards**.
+- **Progress Analytics:** Track Personal Records (max weight, estimated 1RM, best set volume, max reps, longest hold), workout-day trends, muscle-group set volume (primary = 1.0x, secondary = 0.5x), and customizable pinned/tracked exercises and workouts.
+
+### Heart Rate Monitor (Web Bluetooth)
+- Connect a BLE heart rate chest strap or armband directly in Chrome or Edge (requires HTTPS).
+- View live BPM and HR zones during workouts, configure a personal HR profile (age, resting HR, max HR / Tanaka auto-estimate, weight, sex), and record average/max HR, time-in-zone breakdowns, and estimated calories per session.
+
+### Multi-User Accounts, Coaching Mode & Backups
+- **Accounts & Invites:** Admin and member roles, direct user creation with one-time temporary passwords, and single-use 7-day invite links.
+- **Trainer / Coaching Mode:** Admins can assign trainers to clients; trainers can switch into Coaching Mode (`X-Act-As-User`) to manage plans, view stats, and log live workouts on a client's behalf.
+- **Automatic & Manual Backups:** Online-safe daily SQLite backups (last 30 kept), pre-update snapshots, and one-click backup/restore from the Admin panel.
+
+### Built-in AI / MCP Server (`/mcp`)
+Home Gym includes a built-in **Streamable HTTP MCP server** so MCP-compatible AI assistants (such as Claude Desktop, Claude Mobile/Web, Cursor, or custom agents) can act as an AI strength coach grounded in your real gym equipment and training log.
+
+- **Two Ways to Connect:**
+  - **OAuth 2.1 + PKCE:** Built-in discovery (`/.well-known/oauth-*`) and dynamic client registration for web/mobile MCP clients—sign in with your Home Gym account directly in the browser.
+  - **Private Bearer Tokens:** Generate and revoke per-account Connector URLs from **Settings → AI / MCP** (tokens are stored hashed in `accounts.db`).
+- **Role-Based Permissions:** Every tool call is scoped to the authenticated user. Admin-only tools are only exposed and callable when connected with an Admin account; trainers can pass `client_username` to read or plan for assigned clients.
+- **What an AI Assistant Can Do:**
+  - **Know Your Exact Gym:** Inspect your equipment inventory, available dumbbell/plate weights, and filterable exercise library (`list_equipment`, `list_exercises`).
+  - **Build & Maintain Workout Plans:** Create, update, copy, or delete single-day and multi-day programs complete with supersets, circuits, rep ranges, and rest periods (`list_plans`, `create_workout_plan`, `update_workout_plan`, `delete_workout_plan`, `download_plan`).
+  - **Analyze Training & Recovery:** Review overall stats, personal records, session-by-session exercise progression, and muscle-group set volume (`get_stats_overview`, `get_personal_records`, `get_exercise_progress`, `get_muscle_usage`).
+  - **Inspect & Log Workouts:** Read recent workout history, drill into full set-by-set details and notes, check an in-progress live session, or log a completed workout directly (`get_recent_sessions`, `get_session_detail`, `get_active_session`, `log_workout_session`).
+  - **Coach Clients (Trainers):** List assigned clients (`list_clients`) and view stats, build plans, or log sessions for them.
+  - **Manage the Gym (Admins Only):** Add, update, or remove gym equipment and exercises, publish shared Gym Plans, and assign trainer-client relationships (`add_equipment`, `update_equipment`, `delete_equipment`, `add_exercise`, `update_exercise`, `delete_exercise`, `assign_trainer_client`).
 
 ## Requirements
 
