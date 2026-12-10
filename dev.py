@@ -72,11 +72,14 @@ def seed_dev_accounts():
 
 
 def seed_dev_gym_data():
-    """Populate realistic sample equipment, Gym Library plans, and past sessions in .dev-data/data/gym.db."""
+    """Populate realistic sample equipment, Gym Library plans, HR profiles, and past sessions in .dev-data/data/gym.db."""
+    import json
+    import math
     from datetime import datetime, timedelta
 
     from app.database import GYM_SCHEMA, GYM_STEPS, seed_stock_exercises
     from app.gym_equipment import create_equipment_record
+    from app.hr import get_user_hr_profile, summarize_session_hr
     from app.plans import create_plan_record, download_plan_for_user
     from app.sessions import finalize_session
     from core import config
@@ -98,6 +101,11 @@ def seed_dev_gym_data():
             "name": "Hex Dumbbells",
             "category": "free_weights",
             "config": {"weights": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50], "pair": True},
+        })
+        create_equipment_record(gdb, {
+            "name": "Kettlebells",
+            "category": "free_weights",
+            "config": {"weights": [15, 25, 35, 45], "pair": False},
         })
         create_equipment_record(gdb, {
             "name": "Resistance Bands",
@@ -140,8 +148,8 @@ def seed_dev_gym_data():
             "config": {},
         })
         create_equipment_record(gdb, {
-            "name": "Tricep Rope",
-            "category": "accessory",
+            "name": "Lat Pulldown Bar",
+            "category": "attachments",
             "config": {},
         })
         create_equipment_record(gdb, {
@@ -158,10 +166,10 @@ def seed_dev_gym_data():
         def ex_id(name):
             return gdb.execute("SELECT id FROM exercises WHERE name=?", (name,)).fetchone()["id"]
 
-        # 2. Sample Admin Gym Plans (multi-day PPL + single-day Express)
+        # 2. Sample Admin Gym Plans (multi-day PPL + single-day Express + Circuit)
         ppl_plan = create_plan_record(gdb, {
             "name": "Push / Pull / Legs",
-            "description": "3-day split with supersets and unilateral core work.",
+            "description": "3-day strength & hypertrophy split with supersets and unilateral work.",
             "default_sets": 3,
             "default_rep_min": 8,
             "default_rep_max": 12,
@@ -226,18 +234,53 @@ def seed_dev_gym_data():
             ],
         }, owner_user_id=admin_id, is_template=True)
 
-        download_plan_for_user(gdb, ppl_plan["id"], admin_id)
+        admin_ppl = download_plan_for_user(gdb, ppl_plan["id"], admin_id)
         download_plan_for_user(gdb, express_plan["id"], admin_id)
         download_plan_for_user(gdb, circuit_plan["id"], admin_id)
-        download_plan_for_user(gdb, ppl_plan["id"], member_id)
+        member_ppl = download_plan_for_user(gdb, ppl_plan["id"], member_id)
         download_plan_for_user(gdb, circuit_plan["id"], member_id)
 
-        # 3. Sample Past Completed Sessions (~6 weeks of progressive overload for charts, PRs & muscle usage)
-        def seed_session(uid, actor_id, title, days_ago, dur_min, ex_sets):
-            started = (datetime.now() - timedelta(days=days_ago)).isoformat(timespec="seconds")
+        admin_day_ids = {d["name"]: d["id"] for d in admin_ppl["days"]}
+        member_day_ids = {d["name"]: d["id"] for d in member_ppl["days"]}
+
+        # Configure Active Plan & HR Profile for Admin and Member
+        gdb.execute(
+            "INSERT OR REPLACE INTO user_preferences "
+            "(user_id, active_plan_id, hr_enabled, hr_max, hr_resting, age, body_weight_lb, sex) "
+            "VALUES (?, ?, 1, 188, 56, 32, 178, 'male')",
+            (admin_id, admin_ppl["id"]),
+        )
+        gdb.execute(
+            "INSERT OR REPLACE INTO user_preferences "
+            "(user_id, active_plan_id, hr_enabled, hr_max, hr_resting, age, body_weight_lb, sex) "
+            "VALUES (?, ?, 0, NULL, NULL, NULL, NULL, '')",
+            (member_id, member_ppl["id"]),
+        )
+        gdb.commit()
+
+        # 3. Sample Past Completed Sessions (~6 weeks of progressive overload for charts, PRs, HR & muscle usage)
+        def seed_session(
+            uid,
+            actor_id,
+            title,
+            days_ago,
+            dur_min,
+            ex_sets,
+            *,
+            plan_id=None,
+            plan_day_id=None,
+            notes="",
+            hr_base=None,
+            hr_amp=18,
+            is_lifting=True,
+        ):
+            started_dt = datetime.now() - timedelta(days=days_ago)
+            started = started_dt.isoformat(timespec="seconds")
+            ended = (started_dt + timedelta(minutes=dur_min)).isoformat(timespec="seconds")
             cur = gdb.execute(
-                "INSERT INTO workout_sessions (user_id, logged_by_user_id, title, started_at) VALUES (?, ?, ?, ?)",
-                (uid, actor_id, title, started),
+                "INSERT INTO workout_sessions (user_id, logged_by_user_id, plan_id, plan_day_id, title, started_at, notes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (uid, actor_id, plan_id, plan_day_id, title, started, notes),
             )
             sid = cur.lastrowid
             for idx, (ename, sets) in enumerate(ex_sets):
@@ -248,145 +291,280 @@ def seed_dev_gym_data():
                 )
                 se_id = se_cur.lastrowid
                 for s_num, st in enumerate(sets, start=1):
+                    w, r = st[0], st[1]
+                    is_wu = 1 if (len(st) >= 3 and st[2]) else 0
+                    snote = st[3] if len(st) >= 4 else ""
                     if ex["laterality"] == "unilateral":
-                        w, r = st
                         gdb.execute(
-                            "INSERT INTO session_sets (session_exercise_id, set_number, left_weight_lb, left_reps, left_done, right_weight_lb, right_reps, right_done, completed_at) "
-                            "VALUES (?, ?, ?, ?, 1, ?, ?, 1, ?)",
-                            (se_id, s_num, w, r, w, r, started),
+                            "INSERT INTO session_sets (session_exercise_id, set_number, is_warmup, left_weight_lb, left_reps, left_done, right_weight_lb, right_reps, right_done, notes, completed_at) "
+                            "VALUES (?, ?, ?, ?, ?, 1, ?, ?, 1, ?, ?)",
+                            (se_id, s_num, is_wu, w, r, w, r, snote, started),
                         )
                     else:
-                        w, r = st
                         gdb.execute(
-                            "INSERT INTO session_sets (session_exercise_id, set_number, weight_lb, reps, done, completed_at) "
-                            "VALUES (?, ?, ?, ?, 1, ?)",
-                            (se_id, s_num, w, r, started),
+                            "INSERT INTO session_sets (session_exercise_id, set_number, is_warmup, weight_lb, reps, done, notes, completed_at) "
+                            "VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+                            (se_id, s_num, is_wu, w, r, snote, started),
                         )
+
+            dur_sec = dur_min * 60
+            if hr_base is not None:
+                step = 30
+                samples = []
+                for elapsed in range(0, dur_sec + 1, step):
+                    frac = elapsed / max(1, dur_sec)
+                    warmup = min(1.0, frac / 0.12)
+                    cooldown = min(1.0, (1.0 - frac) / 0.08) if frac > 0.92 else 1.0
+                    wave = math.sin(elapsed / 95.0) * hr_amp + math.sin(elapsed / 31.0) * 4.0
+                    bpm = int(round(88 + (hr_base - 88) * warmup * cooldown + wave * warmup * cooldown))
+                    bpm = max(72, min(184, bpm))
+                    rec_at = (started_dt + timedelta(seconds=elapsed)).isoformat(timespec="seconds")
+                    samples.append((sid, elapsed, bpm, rec_at))
+                gdb.executemany(
+                    "INSERT INTO session_hr_samples (session_id, elapsed_sec, bpm, recorded_at) VALUES (?, ?, ?, ?)",
+                    samples,
+                )
+
             gdb.commit()
             row = gdb.execute("SELECT * FROM workout_sessions WHERE id=?", (sid,)).fetchone()
             finalize_session(gdb, adb, row)
-            gdb.execute("UPDATE workout_sessions SET duration_sec=? WHERE id=?", (dur_min * 60, sid))
+
+            # Re-apply exact duration, ended_at, and HR summary calculated with dur_sec
+            if hr_base is not None:
+                hr_rows = gdb.execute(
+                    "SELECT elapsed_sec, bpm FROM session_hr_samples WHERE session_id=? ORDER BY elapsed_sec ASC",
+                    (sid,),
+                ).fetchall()
+                hr_profile = get_user_hr_profile(gdb, uid)
+                hr_summary = summarize_session_hr(hr_rows, dur_sec, hr_profile, is_lifting=is_lifting)
+                gdb.execute(
+                    "UPDATE workout_sessions SET ended_at=?, duration_sec=?, avg_hr=?, max_hr=?, "
+                    "est_calories=?, gross_calories=?, hr_zones_json=? WHERE id=?",
+                    (
+                        ended,
+                        dur_sec,
+                        hr_summary["avg_hr"],
+                        hr_summary["max_hr"],
+                        hr_summary["est_calories"],
+                        hr_summary["gross_calories"],
+                        json.dumps(hr_summary["hr_zones"]),
+                        sid,
+                    ),
+                )
+            else:
+                gdb.execute("UPDATE workout_sessions SET ended_at=?, duration_sec=? WHERE id=?", (ended, dur_sec, sid))
             gdb.commit()
 
-        # Admin: 12 progressive sessions across ~6 weeks (Push, Pull & Core, Legs)
-        seed_session(admin_id, admin_id, "Push Day A", 38, 40, [
-            ("Dumbbell Bench Press", [(30, 10), (30, 10), (30, 9)]),
-            ("Incline Dumbbell Press", [(25, 10), (25, 10), (25, 8)]),
-            ("Dumbbell Lateral Raise", [(10, 14), (10, 14), (10, 12)]),
-            ("Cable Tricep Pushdown", [(40, 12), (40, 12), (40, 10)]),
-        ])
-        seed_session(admin_id, admin_id, "Pull & Core", 35, 42, [
-            ("Single-Arm Dumbbell Row", [(30, 10), (30, 10), (35, 8)]),
-            ("Lat Pulldown", [(90, 10), (90, 10), (100, 8)]),
-            ("Alternating Dumbbell Curl", [(20, 10), (20, 10), (20, 9)]),
-            ("Cable Woodchop", [(20, 12), (20, 12), (20, 12)]),
-        ])
-        seed_session(admin_id, admin_id, "Leg Day", 32, 48, [
-            ("Barbell Back Squat", [(135, 8), (135, 8), (145, 6)]),
-            ("Barbell Romanian Deadlift", [(115, 10), (115, 10), (125, 8)]),
-            ("Bulgarian Split Squat", [(20, 8), (20, 8), (20, 8)]),
-            ("Standing Calf Raise", [(25, 15), (25, 15), (25, 14)]),
-        ])
+        # Admin: 12 progressive PPL sessions + 1 bodyweight finisher across ~6 weeks
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Push", 38, 42,
+            [
+                ("Dumbbell Bench Press", [(20, 10, True), (30, 10), (30, 10), (30, 9)]),
+                ("Incline Dumbbell Press", [(25, 10), (25, 10), (25, 8)]),
+                ("Dumbbell Lateral Raise", [(10, 14), (10, 14), (10, 12)]),
+                ("Cable Tricep Pushdown", [(40, 12), (40, 12), (40, 10)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Push"], hr_base=126,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Pull", 35, 44,
+            [
+                ("Single-Arm Dumbbell Row", [(30, 10), (30, 10), (35, 8)]),
+                ("Lat Pulldown", [(90, 10), (90, 10), (100, 8)]),
+                ("Alternating Dumbbell Curl", [(20, 10), (20, 10), (20, 9)]),
+                ("Cable Woodchop", [(20, 12), (20, 12), (20, 12)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Pull"], hr_base=128,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Legs", 32, 48,
+            [
+                ("Barbell Back Squat", [(95, 8, True), (135, 8), (135, 8), (145, 6)]),
+                ("Barbell Romanian Deadlift", [(115, 10), (115, 10), (125, 8)]),
+                ("Bulgarian Split Squat", [(20, 8), (20, 8), (20, 8)]),
+                ("Standing Calf Raise", [(25, 15), (25, 15), (25, 14)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Legs"], hr_base=138, hr_amp=22,
+        )
 
-        seed_session(admin_id, admin_id, "Push Day A", 28, 43, [
-            ("Dumbbell Bench Press", [(35, 10), (35, 10), (35, 9)]),
-            ("Incline Dumbbell Press", [(25, 12), (30, 10), (30, 9)]),
-            ("Dumbbell Lateral Raise", [(12.5, 12), (12.5, 12), (12.5, 12)]),
-            ("Cable Tricep Pushdown", [(50, 12), (50, 12), (50, 10)]),
-        ])
-        seed_session(admin_id, admin_id, "Pull & Core", 25, 44, [
-            ("Single-Arm Dumbbell Row", [(35, 10), (35, 10), (40, 8)]),
-            ("Lat Pulldown", [(100, 10), (100, 10), (110, 8)]),
-            ("Alternating Dumbbell Curl", [(20, 12), (25, 10), (25, 8)]),
-            ("Cable Woodchop", [(25, 12), (25, 12), (25, 12)]),
-        ])
-        seed_session(admin_id, admin_id, "Leg Day", 21, 50, [
-            ("Barbell Back Squat", [(145, 8), (155, 8), (155, 7)]),
-            ("Barbell Romanian Deadlift", [(125, 10), (135, 9), (135, 8)]),
-            ("Bulgarian Split Squat", [(25, 8), (25, 8), (25, 8)]),
-            ("Standing Calf Raise", [(30, 15), (30, 15), (30, 15)]),
-        ])
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Push", 28, 44,
+            [
+                ("Dumbbell Bench Press", [(20, 10, True), (35, 10), (35, 10), (35, 9)]),
+                ("Incline Dumbbell Press", [(25, 12), (30, 10), (30, 9)]),
+                ("Dumbbell Lateral Raise", [(12.5, 12), (12.5, 12), (12.5, 12)]),
+                ("Cable Tricep Pushdown", [(50, 12), (50, 12), (50, 10)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Push"], hr_base=129,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Pull", 25, 45,
+            [
+                ("Single-Arm Dumbbell Row", [(35, 10), (35, 10), (40, 8)]),
+                ("Lat Pulldown", [(100, 10), (100, 10), (110, 8)]),
+                ("Alternating Dumbbell Curl", [(20, 12), (25, 10), (25, 8)]),
+                ("Cable Woodchop", [(25, 12), (25, 12), (25, 12)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Pull"], hr_base=131,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Legs", 21, 50,
+            [
+                ("Barbell Back Squat", [(95, 8, True), (145, 8), (155, 8), (155, 7)]),
+                ("Barbell Romanian Deadlift", [(125, 10), (135, 9), (135, 8)]),
+                ("Bulgarian Split Squat", [(25, 8), (25, 8), (25, 8)]),
+                ("Standing Calf Raise", [(30, 15), (30, 15), (30, 15)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Legs"], hr_base=141, hr_amp=22,
+        )
 
-        seed_session(admin_id, admin_id, "Push Day A", 16, 44, [
-            ("Dumbbell Bench Press", [(35, 10), (40, 10), (40, 9)]),
-            ("Incline Dumbbell Press", [(30, 10), (30, 10), (35, 8)]),
-            ("Dumbbell Lateral Raise", [(15, 12), (15, 12), (15, 10)]),
-            ("Cable Tricep Pushdown", [(50, 14), (60, 12), (60, 10)]),
-        ])
-        seed_session(admin_id, admin_id, "Pull & Core", 12, 46, [
-            ("Single-Arm Dumbbell Row", [(40, 10), (40, 10), (45, 8)]),
-            ("Lat Pulldown", [(110, 10), (110, 10), (120, 8)]),
-            ("Alternating Dumbbell Curl", [(25, 10), (25, 10), (25, 10)]),
-            ("Cable Woodchop", [(30, 12), (30, 12), (30, 12)]),
-        ])
-        seed_session(admin_id, admin_id, "Leg Day", 9, 52, [
-            ("Barbell Back Squat", [(155, 8), (165, 8), (175, 6)]),
-            ("Barbell Romanian Deadlift", [(135, 10), (145, 10), (145, 8)]),
-            ("Bulgarian Split Squat", [(25, 10), (30, 8), (30, 8)]),
-            ("Standing Calf Raise", [(35, 15), (35, 15), (35, 14)]),
-        ])
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Push", 16, 45,
+            [
+                ("Dumbbell Bench Press", [(25, 10, True), (35, 10), (40, 10), (40, 9)]),
+                ("Incline Dumbbell Press", [(30, 10), (30, 10), (35, 8)]),
+                ("Dumbbell Lateral Raise", [(15, 12), (15, 12), (15, 10)]),
+                ("Cable Tricep Pushdown", [(50, 14), (60, 12), (60, 10)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Push"], hr_base=130,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Pull", 12, 46,
+            [
+                ("Single-Arm Dumbbell Row", [(40, 10), (40, 10), (45, 8)]),
+                ("Lat Pulldown", [(110, 10), (110, 10), (120, 8)]),
+                ("Alternating Dumbbell Curl", [(25, 10), (25, 10), (25, 10)]),
+                ("Cable Woodchop", [(30, 12), (30, 12), (30, 12)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Pull"], hr_base=133,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Legs", 9, 52,
+            [
+                ("Barbell Back Squat", [(115, 6, True), (155, 8), (165, 8), (175, 6)]),
+                ("Barbell Romanian Deadlift", [(135, 10), (145, 10), (145, 8)]),
+                ("Bulgarian Split Squat", [(25, 10), (30, 8), (30, 8)]),
+                ("Standing Calf Raise", [(35, 15), (35, 15), (35, 14)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Legs"], hr_base=143, hr_amp=23,
+        )
 
-        seed_session(admin_id, admin_id, "Push Day A", 5, 45, [
-            ("Dumbbell Bench Press", [(40, 10), (45, 10), (45, 9), (50, 6)]),
-            ("Incline Dumbbell Press", [(35, 10), (35, 10), (40, 8)]),
-            ("Dumbbell Lateral Raise", [(15, 15), (15, 14), (15, 14)]),
-            ("Cable Tricep Pushdown", [(60, 12), (60, 12), (70, 10)]),
-        ])
-        seed_session(admin_id, admin_id, "Pull & Core", 3, 47, [
-            ("Single-Arm Dumbbell Row", [(45, 10), (45, 10), (50, 8)]),
-            ("Lat Pulldown", [(120, 10), (120, 10), (130, 8)]),
-            ("Alternating Dumbbell Curl", [(25, 12), (30, 10), (30, 9)]),
-            ("Cable Woodchop", [(30, 14), (35, 12), (35, 12)]),
-        ])
-        seed_session(admin_id, admin_id, "Leg Day", 1, 51, [
-            ("Barbell Back Squat", [(165, 8), (175, 8), (185, 6)]),
-            ("Barbell Romanian Deadlift", [(145, 10), (155, 9), (155, 8)]),
-            ("Bulgarian Split Squat", [(30, 10), (30, 10), (35, 8)]),
-            ("Standing Calf Raise", [(40, 15), (40, 15), (40, 15)]),
-        ])
-        seed_session(admin_id, admin_id, "Core & Bodyweight Finisher", 1, 14, [
-            ("Push-Up", [(0, 15), (0, 12), (0, 10)]),
-            ("Plank", [(0, 60), (0, 50), (0, 45)]),
-            ("Hanging Leg Raise", [(0, 12), (0, 10), (0, 10)]),
-        ])
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Push", 5, 46,
+            [
+                ("Dumbbell Bench Press", [(25, 10, True), (40, 10), (45, 10), (45, 9), (50, 6, False, "New PR! Clean lockouts")]),
+                ("Incline Dumbbell Press", [(35, 10), (35, 10), (40, 8)]),
+                ("Dumbbell Lateral Raise", [(15, 15), (15, 14), (15, 14)]),
+                ("Cable Tricep Pushdown", [(60, 12), (60, 12), (70, 10)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Push"],
+            notes="Great energy on press variations; ready for 50s on top set next week.",
+            hr_base=134, hr_amp=19,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Pull", 3, 47,
+            [
+                ("Single-Arm Dumbbell Row", [(45, 10), (45, 10), (50, 8, False, "Strict form, brief pause at top")]),
+                ("Lat Pulldown", [(120, 10), (120, 10), (130, 8)]),
+                ("Alternating Dumbbell Curl", [(25, 12), (30, 10), (30, 9)]),
+                ("Cable Woodchop", [(30, 14), (35, 12), (35, 12)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Pull"],
+            notes="Back felt dialed in; curls + woodchops superset moved fast.",
+            hr_base=135, hr_amp=20,
+        )
+        seed_session(
+            admin_id, admin_id, "Push / Pull / Legs — Legs", 1, 51,
+            [
+                ("Barbell Back Squat", [(115, 6, True), (165, 8), (175, 8), (185, 6, False, "Solid depth on all 6 reps")]),
+                ("Barbell Romanian Deadlift", [(145, 10), (155, 9), (155, 8)]),
+                ("Bulgarian Split Squat", [(30, 10), (30, 10), (35, 8)]),
+                ("Standing Calf Raise", [(40, 15), (40, 15), (40, 15)]),
+            ],
+            plan_id=admin_ppl["id"], plan_day_id=admin_day_ids["Legs"],
+            notes="Hit 185x6 on squat—bump working sets by 5 lb next cycle.",
+            hr_base=145, hr_amp=24,
+        )
+        seed_session(
+            admin_id, admin_id, "Core & Bodyweight Finisher", 2, 16,
+            [
+                ("Push-Up", [(0, 18), (0, 15), (0, 12)]),
+                ("Plank", [(0, 65), (0, 55), (0, 50)]),
+                ("Hanging Leg Raise", [(0, 12), (0, 10), (0, 10)]),
+            ],
+            notes="Quick conditioning finisher between lifting days.",
+            hr_base=132, hr_amp=15, is_lifting=False,
+        )
 
         # Member: 8 progressive sessions across ~5 weeks (mix of self-logged and coached by Admin)
-        seed_session(member_id, admin_id, "Coached Push Day", 32, 34, [
-            ("Dumbbell Bench Press", [(15, 10), (15, 10), (15, 10)]),
-            ("Cable Tricep Pushdown", [(25, 12), (25, 12), (25, 10)]),
-        ])
-        seed_session(member_id, admin_id, "Coached Pull & Core", 28, 36, [
-            ("Single-Arm Dumbbell Row", [(15, 10), (15, 10), (20, 8)]),
-            ("Cable Woodchop", [(10, 12), (10, 12), (10, 12)]),
-        ])
-        seed_session(member_id, member_id, "Push Day A", 23, 35, [
-            ("Dumbbell Bench Press", [(20, 10), (20, 10), (20, 9)]),
-            ("Cable Tricep Pushdown", [(30, 12), (30, 12), (30, 10)]),
-        ])
-        seed_session(member_id, admin_id, "Coached Pull & Core", 19, 38, [
-            ("Single-Arm Dumbbell Row", [(20, 10), (20, 10), (25, 8)]),
-            ("Cable Woodchop", [(15, 12), (15, 12), (15, 12)]),
-        ])
-        seed_session(member_id, admin_id, "Coached Push Day", 14, 38, [
-            ("Dumbbell Bench Press", [(20, 12), (25, 10), (25, 8)]),
-            ("Cable Tricep Pushdown", [(35, 12), (35, 12), (35, 10)]),
-        ])
-        seed_session(member_id, member_id, "Pull & Core", 10, 39, [
-            ("Single-Arm Dumbbell Row", [(25, 10), (25, 10), (25, 9)]),
-            ("Cable Woodchop", [(15, 14), (20, 12), (20, 12)]),
-        ])
-        seed_session(member_id, admin_id, "Coached Push Day", 5, 40, [
-            ("Dumbbell Bench Press", [(25, 10), (25, 10), (30, 8)]),
-            ("Cable Tricep Pushdown", [(40, 12), (40, 12), (40, 12)]),
-        ])
-        seed_session(member_id, admin_id, "Coached Pull & Core", 2, 41, [
-            ("Single-Arm Dumbbell Row", [(25, 12), (30, 10), (30, 9)]),
-            ("Cable Woodchop", [(20, 12), (25, 12), (25, 10)]),
-        ])
+        seed_session(
+            member_id, admin_id, "Push / Pull / Legs — Push", 32, 34,
+            [
+                ("Dumbbell Bench Press", [(15, 10), (15, 10), (15, 10)]),
+                ("Cable Tricep Pushdown", [(25, 12), (25, 12), (25, 10)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Push"],
+        )
+        seed_session(
+            member_id, admin_id, "Push / Pull / Legs — Pull", 28, 36,
+            [
+                ("Single-Arm Dumbbell Row", [(15, 10), (15, 10), (20, 8)]),
+                ("Cable Woodchop", [(10, 12), (10, 12), (10, 12)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Pull"],
+        )
+        seed_session(
+            member_id, member_id, "Push / Pull / Legs — Push", 23, 35,
+            [
+                ("Dumbbell Bench Press", [(20, 10), (20, 10), (20, 9)]),
+                ("Cable Tricep Pushdown", [(30, 12), (30, 12), (30, 10)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Push"],
+        )
+        seed_session(
+            member_id, admin_id, "Push / Pull / Legs — Pull", 19, 38,
+            [
+                ("Single-Arm Dumbbell Row", [(20, 10), (20, 10), (25, 8)]),
+                ("Cable Woodchop", [(15, 12), (15, 12), (15, 12)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Pull"],
+        )
+        seed_session(
+            member_id, admin_id, "Push / Pull / Legs — Push", 14, 38,
+            [
+                ("Dumbbell Bench Press", [(20, 12), (25, 10), (25, 8)]),
+                ("Cable Tricep Pushdown", [(35, 12), (35, 12), (35, 10)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Push"],
+        )
+        seed_session(
+            member_id, member_id, "Push / Pull / Legs — Pull", 10, 39,
+            [
+                ("Single-Arm Dumbbell Row", [(25, 10), (25, 10), (25, 9)]),
+                ("Cable Woodchop", [(15, 14), (20, 12), (20, 12)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Pull"],
+        )
+        seed_session(
+            member_id, admin_id, "Push / Pull / Legs — Push", 5, 40,
+            [
+                ("Dumbbell Bench Press", [(25, 10), (25, 10), (30, 8)]),
+                ("Cable Tricep Pushdown", [(40, 12), (40, 12), (40, 12)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Push"],
+        )
+        seed_session(
+            member_id, admin_id, "Push / Pull / Legs — Pull", 2, 41,
+            [
+                ("Single-Arm Dumbbell Row", [(25, 12), (30, 10), (30, 9)]),
+                ("Cable Woodchop", [(20, 12), (25, 12), (25, 10)]),
+            ],
+            plan_id=member_ppl["id"], plan_day_id=member_day_ids["Pull"],
+        )
 
-        # Pin a few core lifts for Admin so Exercise Trends is populated out of the box
+        # Pin core lifts & active plan days for Admin so Stats Trends are populated out of the box
         now_str = datetime.now().isoformat(timespec="seconds")
-        for order_idx, ex_name in enumerate(("Barbell Back Squat", "Dumbbell Bench Press", "Single-Arm Dumbbell Row")):
+        for order_idx, ex_name in enumerate(("Barbell Back Squat", "Dumbbell Bench Press", "Single-Arm Dumbbell Row", "Lat Pulldown")):
             ex_row = gdb.execute("SELECT id FROM exercises WHERE name=? COLLATE NOCASE", (ex_name,)).fetchone()
             if ex_row:
                 gdb.execute(
@@ -394,8 +572,14 @@ def seed_dev_gym_data():
                     "VALUES (?, ?, NULL, ?, ?)",
                     (admin_id, ex_row["id"], order_idx, now_str),
                 )
+        for order_idx, day_name in enumerate(("Push", "Pull", "Legs")):
+            gdb.execute(
+                "INSERT OR IGNORE INTO user_tracked_workouts (user_id, workout_key, metric, sort_order, created_at) "
+                "VALUES (?, ?, 'volume_lb', ?, ?)",
+                (admin_id, f"day:{admin_day_ids[day_name]}", order_idx, now_str),
+            )
         gdb.commit()
-        print("Seeded sample gym equipment, 3 library plans, and 21 progressive sessions.", flush=True)
+        print("Seeded sample gym equipment, 3 library plans, HR profile, and 21 progressive sessions.", flush=True)
     finally:
         gdb.close()
         adb.close()

@@ -2,6 +2,42 @@
 
 Self-hosted, mobile-first workout tracking web application for Windows built with Python, Flask, Waitress, SQLite, and vanilla JavaScript.
 
+## Screenshots
+
+| Workout Home | Live Session & Plates | Session Heart Rate | Stats & Muscle Balance |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/01-workout-home.png" alt="Workout Home" width="200"> | <img src="docs/screenshots/03-live-workout.png" alt="Live Workout and Plate Calculator" width="200"> | <img src="docs/screenshots/07-session-heart-rate.png" alt="Session Recap Heart Rate and Zones" width="200"> | <img src="docs/screenshots/08-stats-overview.png" alt="Stats Overview and Muscle Balance" width="200"> |
+
+<details>
+<summary><strong>View all 16 screenshots</strong> (Live Workouts, History &amp; Recaps, Muscle Balance, Trends, Plans, Equipment &amp; Exercises)</summary>
+
+### Live Workouts
+| Workout Home | Active Workout Overview | Live Session & Plates | Circuits & Timed Holds |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/01-workout-home.png" alt="Workout Home" width="200"> | <img src="docs/screenshots/02-workout-overview.png" alt="Active Workout Overview" width="200"> | <img src="docs/screenshots/03-live-workout.png" alt="Live Workout and Plate Calculator" width="200"> | <img src="docs/screenshots/04-live-timed-circuit.png" alt="Circuits and Timed Hold Timer" width="200"> |
+
+### History & Session Recaps
+| Calendar & Recent Sessions | Session Recap — Exercises | Session Recap — Heart Rate |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/05-history.png" alt="Workout History Calendar" width="200"> | <img src="docs/screenshots/06-session-exercises.png" alt="Session Recap Exercises" width="200"> | <img src="docs/screenshots/07-session-heart-rate.png" alt="Session Recap Heart Rate and Zones" width="200"> |
+
+### Stats & Muscle Balance
+| Overview & All | Upper Body | Lower Body | Core |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/08-stats-overview.png" alt="Stats Overview and Muscle Balance" width="200"> | <img src="docs/screenshots/09-stats-muscle-upper.png" alt="Muscle Balance Upper" width="200"> | <img src="docs/screenshots/10-stats-muscle-lower.png" alt="Muscle Balance Lower" width="200"> | <img src="docs/screenshots/11-stats-muscle-core.png" alt="Muscle Balance Core" width="200"> |
+
+### Progress Trends
+| Workout Trends | Exercise Trends |
+| :---: | :---: |
+| <img src="docs/screenshots/12-stats-workout-trends.png" alt="Workout Trends" width="200"> | <img src="docs/screenshots/13-stats-exercise-trends.png" alt="Exercise Trends" width="200"> |
+
+### Plans, Equipment & Exercises
+| Multi-Day Workout Plans | Gym Equipment Inventory | Exercise Library |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/14-plans.png" alt="Workout Plans" width="200"> | <img src="docs/screenshots/15-equipment.png" alt="Gym Equipment" width="200"> | <img src="docs/screenshots/16-exercises.png" alt="Exercise Library" width="200"> |
+
+</details>
+
 ## Features
 
 ### Live Workout Tracking
