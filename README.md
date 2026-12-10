@@ -4,46 +4,30 @@ Self-hosted, mobile-first workout tracking web application for Windows built wit
 
 ## Screenshots
 
-*Scroll horizontally to browse all 16 views.*
+### Live Workouts
+| Workout Home | Active Workout Overview | Live Session & Plates | Circuits & Timed Holds |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/01-workout-home.png" alt="Workout Home" width="210"> | <img src="docs/screenshots/02-workout-overview.png" alt="Active Workout Overview" width="210"> | <img src="docs/screenshots/03-live-workout.png" alt="Live Workout and Plate Calculator" width="210"> | <img src="docs/screenshots/04-live-timed-circuit.png" alt="Circuits and Timed Hold Timer" width="210"> |
 
-<table>
-  <tr>
-    <th align="center">1. Workout Home</th>
-    <th align="center">2. Active Workout</th>
-    <th align="center">3. Live Session &amp; Plates</th>
-    <th align="center">4. Circuits &amp; Timed</th>
-    <th align="center">5. History</th>
-    <th align="center">6. Recap — Exercises</th>
-    <th align="center">7. Recap — Heart Rate</th>
-    <th align="center">8. Stats Overview</th>
-    <th align="center">9. Muscle — Upper</th>
-    <th align="center">10. Muscle — Lower</th>
-    <th align="center">11. Muscle — Core</th>
-    <th align="center">12. Workout Trends</th>
-    <th align="center">13. Exercise Trends</th>
-    <th align="center">14. Workout Plans</th>
-    <th align="center">15. Equipment</th>
-    <th align="center">16. Exercises</th>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/screenshots/01-workout-home.png" alt="Workout Home" width="220"></td>
-    <td align="center"><img src="docs/screenshots/02-workout-overview.png" alt="Active Workout Overview" width="220"></td>
-    <td align="center"><img src="docs/screenshots/03-live-workout.png" alt="Live Workout and Plate Calculator" width="220"></td>
-    <td align="center"><img src="docs/screenshots/04-live-timed-circuit.png" alt="Circuits and Timed Hold Timer" width="220"></td>
-    <td align="center"><img src="docs/screenshots/05-history.png" alt="Workout History Calendar" width="220"></td>
-    <td align="center"><img src="docs/screenshots/06-session-exercises.png" alt="Session Recap Exercises" width="220"></td>
-    <td align="center"><img src="docs/screenshots/07-session-heart-rate.png" alt="Session Recap Heart Rate and Zones" width="220"></td>
-    <td align="center"><img src="docs/screenshots/08-stats-overview.png" alt="Stats Overview and Muscle Balance" width="220"></td>
-    <td align="center"><img src="docs/screenshots/09-stats-muscle-upper.png" alt="Muscle Balance Upper" width="220"></td>
-    <td align="center"><img src="docs/screenshots/10-stats-muscle-lower.png" alt="Muscle Balance Lower" width="220"></td>
-    <td align="center"><img src="docs/screenshots/11-stats-muscle-core.png" alt="Muscle Balance Core" width="220"></td>
-    <td align="center"><img src="docs/screenshots/12-stats-workout-trends.png" alt="Workout Trends" width="220"></td>
-    <td align="center"><img src="docs/screenshots/13-stats-exercise-trends.png" alt="Exercise Trends" width="220"></td>
-    <td align="center"><img src="docs/screenshots/14-plans.png" alt="Workout Plans" width="220"></td>
-    <td align="center"><img src="docs/screenshots/15-equipment.png" alt="Gym Equipment" width="220"></td>
-    <td align="center"><img src="docs/screenshots/16-exercises.png" alt="Exercise Library" width="220"></td>
-  </tr>
-</table>
+### History & Session Recaps
+| Calendar & Recent Sessions | Session Recap — Exercises | Session Recap — Heart Rate |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/05-history.png" alt="Workout History Calendar" width="240"> | <img src="docs/screenshots/06-session-exercises.png" alt="Session Recap Exercises" width="240"> | <img src="docs/screenshots/07-session-heart-rate.png" alt="Session Recap Heart Rate and Zones" width="240"> |
+
+### Stats & Muscle Balance
+| Overview & All | Upper Body | Lower Body | Core |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/08-stats-overview.png" alt="Stats Overview and Muscle Balance" width="210"> | <img src="docs/screenshots/09-stats-muscle-upper.png" alt="Muscle Balance Upper" width="210"> | <img src="docs/screenshots/10-stats-muscle-lower.png" alt="Muscle Balance Lower" width="210"> | <img src="docs/screenshots/11-stats-muscle-core.png" alt="Muscle Balance Core" width="210"> |
+
+### Progress Trends
+| Workout Trends | Exercise Trends |
+| :---: | :---: |
+| <img src="docs/screenshots/12-stats-workout-trends.png" alt="Workout Trends" width="240"> | <img src="docs/screenshots/13-stats-exercise-trends.png" alt="Exercise Trends" width="240"> |
+
+### Plans, Equipment & Exercises
+| Multi-Day Workout Plans | Gym Equipment Inventory | Exercise Library |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/14-plans.png" alt="Workout Plans" width="240"> | <img src="docs/screenshots/15-equipment.png" alt="Gym Equipment" width="240"> | <img src="docs/screenshots/16-exercises.png" alt="Exercise Library" width="240"> |
 
 ## Features
 
