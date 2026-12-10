@@ -7,12 +7,12 @@ from flask.sessions import SecureCookieSessionInterface
 
 
 def is_outside():
-    """True when the request arrived via Caddy on the app's outside port (127.0.0.1 only)."""
+    """True when the request arrived via reverse proxy on the app's outside port (127.0.0.1 only)."""
     return str(request.environ.get("SERVER_PORT")) == str(current_app.config["OUTSIDE_PORT"])
 
 
 class SessionCookies(SecureCookieSessionInterface):
-    """Session cookie is Secure on HTTPS (outside via Caddy) and plain HTTP on home Wi-Fi."""
+    """Session cookie is Secure on HTTPS (outside via reverse proxy) and plain HTTP on home Wi-Fi."""
 
     def get_cookie_secure(self, app):
         return is_outside()
@@ -33,7 +33,7 @@ def set_up_sessions(app, cookie_name, outside_port, secret=None):
 
 
 def client_ip():
-    """Visitor IP address (honors Caddy's X-Client-IP header when accessed from outside)."""
+    """Visitor IP address (honors the reverse proxy's X-Client-IP header when accessed from outside)."""
     if is_outside():
         return request.headers.get("X-Client-IP") or "unknown"
     return request.remote_addr or "unknown"

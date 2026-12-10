@@ -27,7 +27,7 @@ def app_ctx(tmp_path, monkeypatch):
     return flask_app
 
 
-def _setup_admin(client, username="Lucas", password="password123"):
+def _setup_admin(client, username="Admin", password="password123"):
     res = client.post("/api/setup", json={"username": username, "password": password})
     assert res.status_code == 201
     return res
@@ -54,10 +54,10 @@ def test_first_run_setup_blocked_outside_and_succeeds_home(app_ctx):
     assert r.status_code == 200
     assert r.get_json()["needs_setup"] is True
 
-    # Blocked when arriving on outside port (Caddy)
+    # Blocked when arriving on outside port (reverse proxy)
     r_out = client.post(
         "/api/setup",
-        json={"username": "Lucas", "password": "password123"},
+        json={"username": "Admin", "password": "password123"},
         base_url="http://127.0.0.1:8101",
     )
     assert r_out.status_code == 403
@@ -67,7 +67,7 @@ def test_first_run_setup_blocked_outside_and_succeeds_home(app_ctx):
     sess = client.get("/api/session").get_json()
     assert sess["needs_setup"] is False
     assert sess["signed_in"] is True
-    assert sess["user"]["username"] == "Lucas"
+    assert sess["user"]["username"] == "Admin"
     assert sess["user"]["admin"] is True
 
     # Cannot run setup a second time
@@ -155,7 +155,7 @@ def test_lockout_and_outside_cookie_security(app_ctx):
     out_client = app_ctx.test_client()
     r_out = out_client.post(
         "/api/login",
-        json={"username": "Lucas", "password": "password123"},
+        json={"username": "Admin", "password": "password123"},
         base_url="http://127.0.0.1:8101",
         headers={"X-Client-IP": "203.0.113.10"},
     )
@@ -166,7 +166,7 @@ def test_lockout_and_outside_cookie_security(app_ctx):
     home_client = app_ctx.test_client()
     r_home = home_client.post(
         "/api/login",
-        json={"username": "Lucas", "password": "password123"},
+        json={"username": "Admin", "password": "password123"},
         base_url="http://127.0.0.1:8100",
     )
     assert r_home.status_code == 200
@@ -177,14 +177,14 @@ def test_lockout_and_outside_cookie_security(app_ctx):
     for _ in range(5):
         r = attacker.post(
             "/api/login",
-            json={"username": "Lucas", "password": "wrongpassword"},
+            json={"username": "Admin", "password": "wrongpassword"},
             base_url="http://127.0.0.1:8101",
             headers={"X-Client-IP": "198.51.100.42"},
         )
         assert r.status_code == 401
     r_locked = attacker.post(
         "/api/login",
-        json={"username": "Lucas", "password": "password123"},
+        json={"username": "Admin", "password": "password123"},
         base_url="http://127.0.0.1:8101",
         headers={"X-Client-IP": "198.51.100.42"},
     )
@@ -214,7 +214,7 @@ def test_backups_create_list_restore_and_outside_guard(app_ctx):
     out_admin = app_ctx.test_client()
     assert out_admin.post(
         "/api/login",
-        json={"username": "Lucas", "password": "password123"},
+        json={"username": "Admin", "password": "password123"},
         base_url="https://127.0.0.1:8101",
     ).status_code == 200
     assert out_admin.get(

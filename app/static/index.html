@@ -5,25 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111317">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="WCC North Gym">
+<meta name="apple-mobile-web-app-title" content="{{APP_NAME}}">
 <link rel="manifest" href="manifest.webmanifest">
-<title>WCC North Gym</title>
+<title>{{APP_NAME}}</title>
 <link rel="stylesheet" href="static/app.css">
 </head>
 <body>
 
 <main class="auth-shell" id="setupView" hidden>
   <div class="auth-card">
-    <div class="brand">🏋️ <span>WCC North Gym</span></div>
+    <div class="brand">🏋️ <span>{{APP_NAME}}</span></div>
     <h1>Initial Admin Setup</h1>
-    <p class="muted">Create the primary admin account for the WCC North Gym server.</p>
+    <p class="muted">Create the primary admin account for the {{APP_NAME}} server.</p>
     <div class="alert warn" id="setupOutsideWarn" hidden>
       Initial setup is only allowed on your home Wi-Fi for security. Open this app on your local network (port 8100) to create the admin account.
     </div>
     <form id="setupForm" autocomplete="off">
       <label class="field">
         <span>Admin username</span>
-        <input id="setupUser" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. Lucas">
+        <input id="setupUser" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. Admin">
       </label>
       <label class="field">
         <span>Password (at least 8 characters)</span>
@@ -47,7 +47,7 @@
 
 <main class="auth-shell" id="loginView" hidden>
   <div class="auth-card">
-    <div class="brand">🏋️ <span>WCC North Gym</span></div>
+    <div class="brand">🏋️ <span>{{APP_NAME}}</span></div>
     <h1>Sign in</h1>
     <form id="loginForm" autocomplete="off">
       <label class="field">
@@ -69,9 +69,9 @@
 
 <main class="auth-shell" id="signupView" hidden>
   <div class="auth-card">
-    <div class="brand">🏋️ <span>WCC North Gym</span></div>
+    <div class="brand">🏋️ <span>{{APP_NAME}}</span></div>
     <h1>Create your account</h1>
-    <p class="muted">You've been invited to join the WCC North Gym. Choose a username and password below.</p>
+    <p class="muted">You've been invited to join {{APP_NAME}}. Choose a username and password below.</p>
     <form id="signupForm" autocomplete="off">
       <label class="field">
         <span>Username</span>
@@ -96,7 +96,7 @@
 <div id="appView" hidden>
   <header class="app-header">
     <div class="header-inner">
-      <div class="brand">🏋️ <span>WCC North Gym</span></div>
+      <div class="brand">🏋️ <span>{{APP_NAME}}</span></div>
       <div class="header-right">
         <select id="coachSelect" class="coach-select" hidden aria-label="Coaching user switcher"></select>
         <span class="user-badge" id="userBadge"></span>

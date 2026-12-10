@@ -41,6 +41,10 @@ def path(env, name, *parts):
     return os.path.normpath(os.path.join(base, *parts)) if parts else os.path.normpath(base)
 
 
+def app_name():
+    return value("GYM_APP_NAME", "gym", "app_name", "Home Gym").strip() or "Home Gym"
+
+
 def home_host():
     return value("HOME_HOST", "server", "home_host", "0.0.0.0")
 

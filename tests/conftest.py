@@ -18,7 +18,7 @@ def app_ctx(tmp_path, monkeypatch):
 
 def setup_admin_and_member(app_ctx):
     admin = app_ctx.test_client()
-    assert admin.post("/api/setup", json={"username": "Lucas", "password": "password123"}).status_code == 201
+    assert admin.post("/api/setup", json={"username": "Admin", "password": "password123"}).status_code == 201
 
     r = admin.post("/api/admin/users", json={"username": "Alex", "password": "password123"})
     assert r.status_code == 201

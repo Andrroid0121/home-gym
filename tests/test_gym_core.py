@@ -166,14 +166,14 @@ def test_trainer_assignment_and_coaching_mode(app_ctx):
 
     # Admin assigns themselves (id=1) as trainer for Alex
     users = admin.get("/api/admin/users").get_json()
-    lucas_id = next(u["id"] for u in users if u["username"] == "Lucas")
-    assert admin.put(f"/api/admin/trainers/{lucas_id}/clients", json={"client_ids": [alex_id]}).status_code == 200
+    admin_id = next(u["id"] for u in users if u["username"] == "Admin")
+    assert admin.put(f"/api/admin/trainers/{admin_id}/clients", json={"client_ids": [alex_id]}).status_code == 200
 
-    # Session info for Lucas now lists Alex as a client
+    # Session info for Admin now lists Alex as a client
     sess_info = admin.get("/api/session").get_json()
     assert any(c["id"] == alex_id for c in sess_info["clients"])
 
-    # Lucas starts and ends a custom workout FOR Alex using X-Act-As-User
+    # Admin starts and ends a custom workout FOR Alex using X-Act-As-User
     ex_id = admin.get("/api/exercises").get_json()["exercises"][0]["id"]
     started = admin.post(
         "/api/sessions/start",
@@ -188,13 +188,13 @@ def test_trainer_assignment_and_coaching_mode(app_ctx):
     )
     end = admin.post(f"/api/sessions/{sid}/end", headers={"X-Act-As-User": str(alex_id)}).get_json()
     assert end["session"]["user_id"] == alex_id
-    assert end["session"]["logged_by_user_id"] == lucas_id
+    assert end["session"]["logged_by_user_id"] == admin_id
 
     # Alex sees the coached session in their own history!
     alex_hist = member.get("/api/sessions/history").get_json()["sessions"]
     assert len(alex_hist) == 1
     assert alex_hist[0]["title"] == "Coached Leg Day"
-    assert alex_hist[0]["logged_by_name"] == "Lucas"
+    assert alex_hist[0]["logged_by_name"] == "Admin"
 
 
 
@@ -205,7 +205,21 @@ def test_index_cache_busting_static_assets(app_ctx):
     assert res.status_code == 200
     assert res.headers.get("Cache-Control") == "no-cache"
     html = res.data.decode("utf-8")
+    assert "<title>Home Gym</title>" in html
+    assert "{{APP_NAME}}" not in html
     assert re.search(r'href="static/app\.css\?v=\d+"', html)
     assert re.search(r'src="static/js/plates\.js\?v=\d+"', html)
     assert re.search(r'src="static/js/share\.js\?v=\d+"', html)
     assert re.search(r'src="static/js/workout_start\.js\?v=\d+"', html)
+
+
+def test_custom_app_name_from_config(app_ctx, monkeypatch):
+    monkeypatch.setenv("GYM_APP_NAME", "Garage Iron")
+    client = app_ctx.test_client()
+    html = client.get("/").data.decode("utf-8")
+    assert "<title>Garage Iron</title>" in html
+    assert "<span>Garage Iron</span>" in html
+    manifest = client.get("/manifest.webmanifest").get_json()
+    assert manifest["name"] == "Garage Iron"
+    assert manifest["short_name"] == "Garage Iron"
+    assert client.get("/api/health").get_json()["app"] == "Garage Iron"

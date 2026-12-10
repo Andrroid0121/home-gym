@@ -1,8 +1,10 @@
 """Home Gym Flask application factory."""
+import html
+import json
 import os
 import re
 
-from flask import Flask, Response, jsonify, send_from_directory
+from flask import Flask, Response, jsonify
 
 from app.database import close_dbs, get_adb, setup_databases
 from app.gym_equipment import register_equipment_routes
@@ -76,23 +78,33 @@ def create_app(*, failure_delay=1.0):
     @flask_app.get("/")
     def index():
         with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
-            html = _ASSET_RE.sub(_bust_asset, f.read())
+            page = _ASSET_RE.sub(_bust_asset, f.read())
+        page = page.replace("{{APP_NAME}}", html.escape(config.app_name()))
         return Response(
-            html,
+            page,
             mimetype="text/html; charset=utf-8",
             headers={"Cache-Control": "no-cache"},
         )
 
     @flask_app.get("/manifest.webmanifest")
     def manifest():
-        return send_from_directory(
-            STATIC_DIR,
-            "manifest.webmanifest",
+        name = config.app_name()
+        data = {
+            "name": name,
+            "short_name": name,
+            "start_url": "./",
+            "display": "standalone",
+            "background_color": "#111317",
+            "theme_color": "#111317",
+        }
+        return Response(
+            json.dumps(data),
             mimetype="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
         )
 
     @flask_app.get("/api/health")
     def health():
-        return jsonify(ok=True, app="Home Gym")
+        return jsonify(ok=True, app=config.app_name())
 
     return flask_app

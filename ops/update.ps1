@@ -67,7 +67,7 @@ try {
     } else {
         $cfgPath = Join-Path $Root 'config.toml'
         if (-not $Repo) { $Repo = Read-ConfigValue $cfgPath 'update' 'github_repo' }
-        if (-not $Repo) { $Repo = 'Andrroid0121/home-gym' }
+        if (-not $Repo) { throw 'Set github_repo under [update] in config.toml or pass -Repo owner/repo.' }
         if ($Repo -notmatch '^[^/\s]+/[^/\s]+$') { throw "Invalid GitHub repo '$Repo' (expected owner/repo)." }
         if (-not $Branch) { $Branch = Read-ConfigValue $cfgPath 'update' 'github_branch' }
         if (-not $Branch) { $Branch = 'main' }

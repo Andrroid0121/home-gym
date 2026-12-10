@@ -4,10 +4,10 @@
 
 [server]
 home_host = "0.0.0.0" # home port on the home network too ("127.0.0.1" = this PC only)
-public_url = ""       # outside HTTPS URL (e.g. "https://yourname.asuscomm.com/gym/") for invite links
+public_url = ""       # outside HTTPS URL (e.g. "https://example.com/gym/") for invite links
 
 [update]
-github_repo = "Andrroid0121/home-gym"
+github_repo = ""      # e.g. "owner/home-gym" for update.bat
 github_branch = "main"
 github_token = ""     # required for private repos (fine-grained PAT with Contents: Read-only)
 
@@ -17,5 +17,6 @@ backups = "backups"
 logs = "logs"
 
 [gym]
+app_name = "Home Gym" # display name shown in the UI, PWA manifest, OAuth page, and share cards
 home_port = 8100      # this PC and the home network
-outside_port = 8101   # 127.0.0.1 only, for Caddy (outside address "/gym/")
+outside_port = 8101   # 127.0.0.1 only, for a reverse proxy (outside address "/gym/")

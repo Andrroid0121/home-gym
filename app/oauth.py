@@ -50,6 +50,7 @@ def _pkce_verify(code_verifier, code_challenge, method):
 
 
 def _render_authorize_page(*, client_name, params, signed_in_user=None, error=""):
+    app_name = html.escape(config.app_name())
     hidden_inputs = "\n".join(
         f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(str(v))}">'
         for k, v in params.items()
@@ -59,7 +60,7 @@ def _render_authorize_page(*, client_name, params, signed_in_user=None, error=""
     if signed_in_user:
         form_html = f"""
         <p class="sub">Signed in as <strong>{html.escape(signed_in_user)}</strong>.</p>
-        <p class="sub">Allow <strong>{html.escape(client_name)}</strong> to access your WCC North Gym workouts, plans, and gym data?</p>
+        <p class="sub">Allow <strong>{html.escape(client_name)}</strong> to access your {app_name} workouts, plans, and gym data?</p>
         {err_html}
         <form method="POST">
           {hidden_inputs}
@@ -67,7 +68,7 @@ def _render_authorize_page(*, client_name, params, signed_in_user=None, error=""
           <button class="btn primary" type="submit">Continue as {html.escape(signed_in_user)}</button>
         </form>
         <details class="switch-box">
-          <summary>Sign in with a different WCC North Gym account</summary>
+          <summary>Sign in with a different {app_name} account</summary>
           <form method="POST" style="margin-top:12px">
             {hidden_inputs}
             <input type="hidden" name="action" value="login">
@@ -79,7 +80,7 @@ def _render_authorize_page(*, client_name, params, signed_in_user=None, error=""
         """
     else:
         form_html = f"""
-        <p class="sub">Sign in with your WCC North Gym account to connect <strong>{html.escape(client_name)}</strong>.</p>
+        <p class="sub">Sign in with your {app_name} account to connect <strong>{html.escape(client_name)}</strong>.</p>
         {err_html}
         <form method="POST">
           {hidden_inputs}
@@ -94,7 +95,7 @@ def _render_authorize_page(*, client_name, params, signed_in_user=None, error=""
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connect to the WCC North Gym</title>
+  <title>Connect to {app_name}</title>
   <style>
     * {{ box-sizing: border-box; }}
     body {{
@@ -127,7 +128,7 @@ def _render_authorize_page(*, client_name, params, signed_in_user=None, error=""
 </head>
 <body>
   <div class="card">
-    <h1>Connect to the WCC North Gym</h1>
+    <h1>Connect to {app_name}</h1>
     {form_html}
   </div>
 </body>
@@ -256,7 +257,7 @@ def register_oauth_routes(app):
                     client_name=client["client_name"],
                     params=params,
                     signed_in_user=sess_acct["display_name"] if sess_acct else None,
-                    error="Invalid WCC North Gym username or password.",
+                    error=f"Invalid {config.app_name()} username or password.",
                 ), 401
             acct = row
 

@@ -281,13 +281,13 @@ def test_mcp_endpoint_role_permissions_and_tools(app_ctx):
         },
     )
     assert auth_page.status_code == 200
-    assert b"Connect to the WCC North Gym" in auth_page.data
+    assert b"Connect to Home Gym" in auth_page.data
 
     auth_post = anon.post(
         "/oauth/authorize",
         data={
             "action": "login",
-            "username": "Lucas",
+            "username": "Admin",
             "password": "password123",
             "client_id": cid,
             "redirect_uri": "https://claude.ai/api/mcp/auth_callback",

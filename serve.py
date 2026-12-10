@@ -1,4 +1,4 @@
-"""Starts Home Gym on both its home port (LAN/PC) and outside port (127.0.0.1 only for Caddy).
+"""Starts Home Gym on both its home port (LAN/PC) and outside port (127.0.0.1 only for a reverse proxy).
 
 The "Home Gym" startup task runs this with pythonw (no window): output goes to logs\\serve.log
 (previous run rotated to logs\\serve.old.log). start.bat runs it in a console window instead.

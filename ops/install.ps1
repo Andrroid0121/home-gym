@@ -1,6 +1,6 @@
 # Fresh install on a Windows PC (run by install.bat, as administrator).
 # Creates .venv, opens the home port on the firewall (private networks only), and adds the
-# "Home Gym" startup task. External HTTPS routing (/gym/*) is handled separately by home-proxy.
+# "Home Gym" startup task. External HTTPS routing is optionally handled by a reverse proxy.
 param([switch]$DryRun)
 . "$PSScriptRoot\common.ps1"
 $script:DryRun = [bool]$DryRun
@@ -20,7 +20,7 @@ try {
     Say "On your phone (same Wi-Fi) open http://THIS-PC-IP:$homePort - this PC's address is one of these:"
     ipconfig | Select-String 'IPv4'
     Write-Host ''
-    Say 'External HTTPS (/gym/*) is routed separately by home-proxy (C:\home-proxy\routes\10-home-gym.caddy).'
+    Say 'For external HTTPS access, point a reverse proxy (e.g. Caddy or Nginx) to 127.0.0.1:8101 (outside_port in config.toml).'
     exit 0
 } catch {
     Write-Host "PROBLEM: $($_.Exception.Message)" -ForegroundColor Red
