@@ -354,8 +354,8 @@ TOOLS = [
         "description": (
             "[Admin] Add a piece of equipment and its weights/settings to the home gym. "
             "Config shapes by category: "
-            "free_weights (Dumbbells, Kettlebells, Resistance Bands, Medicine Balls): {weights:[5,10,15,...], pair:true/false} or {min:5, max:50, increment:5, pair:true}; "
-            "barbell: {bar_weight:45}; "
+            "free_weights (Dumbbells, Kettlebells, Resistance Bands, Medicine Balls): {weights:[5,10,15,...], pair:true/false, supports_plates:true/false, default_bar_id:<barbell equipment_id>} (optional supports_plates enables a Fixed|Plates toggle during workouts using barbells/loadable handles; default_bar_id sets the default barbell/handle); "
+            "barbell (Olympic Bar, EZ Bar, Loadable Dumbbell Handle): {bar_weight:45}; "
             "plates: {pairs:{'45':2,'25':2,'10':2,'5':2,'2.5':2}}; "
             "other (Long Pulley, Wrist Roller, Cable Machine, Sled): {plate_loaded:true, ratio:'1:1'} or {plate_loaded:false, min:10, max:200, increment:10} or {plate_loaded:false}; "
             "stations (Power Rack, High Pulley, Low Pulley, Pull-Up Bar): {}; "
@@ -383,7 +383,7 @@ TOOLS = [
                 "equipment_id": {"type": "integer"},
                 "name": {"type": "string"},
                 "category": {"type": "string", "enum": list(EQUIPMENT_CATEGORIES)},
-                "config": {"type": "object", "description": "Category-specific config object (replaces existing config if provided)."},
+                "config": {"type": "object", "description": "Category-specific config object (replaces existing config if provided; see add_equipment for shapes and preserve existing fields like weights/pair when adding supports_plates or default_bar_id)."},
             },
             "required": ["equipment_id"],
         },
