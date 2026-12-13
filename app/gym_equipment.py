@@ -90,14 +90,19 @@ def summarize_equipment_config(category, cfg):
         return ""
     if category in ("free_weights", "accessory"):
         weights = sorted({float(w) for w in (cfg.get("weights") or []) if _is_num(w) and float(w) > 0})
+        plate_suffix = " · supports plates" if (category == "free_weights" and cfg.get("supports_plates") is True) else ""
         if weights:
             lo = _fmt_w(weights[0])
             hi = _fmt_w(weights[-1])
             is_pair = bool(cfg.get("pair", False))
             if len(weights) == 1:
-                return f"{lo} lb pair" if is_pair else f"{lo} lb"
-            kind = "pairs" if is_pair else "weights"
-            return f"{len(weights)} {kind}: {lo}-{hi} lb"
+                base = f"{lo} lb pair" if is_pair else f"{lo} lb"
+            else:
+                kind = "pairs" if is_pair else "weights"
+                base = f"{len(weights)} {kind}: {lo}-{hi} lb"
+            return base + plate_suffix
+        if category == "free_weights" and cfg.get("supports_plates") is True:
+            return "Supports plates"
         if category != "accessory" and _is_num(cfg.get("min")) and _is_num(cfg.get("max")):
             inc = cfg.get("increment", 5)
             return f"Adjustable {_fmt_w(cfg['min'])}-{_fmt_w(cfg['max'])} lb (by {_fmt_w(inc)} lb)"

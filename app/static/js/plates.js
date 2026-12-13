@@ -63,29 +63,47 @@
   };
 
   /**
-   * Attach interactive bottom-aligned plate picker (+ multi-barbell selector when 2+ barbells exist)
+   * Attach interactive bottom-aligned plate picker (+ multi-bar/handle selector when 2+ exist)
    * to a set row container. 1 tap = 1 physical plate.
+   * Supports bilateral (`input`) and unilateral (`inputs: [lw, rw]`) rows, and
+   * `pickerKind`: "barbell" | "handle" | "pin".
    */
   HG.attachPlatePicker = function attachPlatePicker({
     container,
     input,
+    inputs,
     barChipEl,
+    barChipEls,
     totalTagEl,
+    totalLabel = "Total",
     isBarbell,
+    pickerKind,
+    handles,
     getBarWeight,
     initialCounts,
     onCountsChange,
     onBarWeightChange,
     onChange,
   }) {
+    const kind = pickerKind || (isBarbell ? "barbell" : "pin");
+    const hasBaseWeight = kind === "barbell";
+    const inpList = (inputs && inputs.length ? inputs : [input]).filter(Boolean);
+    const chipList = (barChipEls && barChipEls.length ? barChipEls : [barChipEl]).filter(Boolean);
+    const primaryInp = inpList[0];
+    if (!primaryInp) return null;
+
     const baseInv = this.getPlateInventoryList();
     const inv = baseInv.map((p) => ({ w: p.w, max: p.max * 2 }));
     const pairMap = Object.fromEntries(baseInv.map((p) => [String(p.w), p.max]));
     const counts = Object.fromEntries(inv.map((p) => [p.w, 0]));
-    const barbells = isBarbell ? this.getAvailableBarbells() : [];
-    const hasMultiBar = isBarbell && barbells.length > 1;
+    const barList = Array.isArray(handles)
+      ? handles
+      : hasBaseWeight
+        ? this.getAvailableBarbells()
+        : [];
+    const hasMultiBar = hasBaseWeight && barList.length > 1;
 
-    const getCurBar = () => (isBarbell ? Number(getBarWeight() || 0) : 0);
+    const getCurBar = () => (hasBaseWeight ? Math.max(0, Number(getBarWeight ? getBarWeight() : 0) || 0) : 0);
     const fromPlates = (raw) => {
       const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
       return Math.round((getCurBar() + p) * 10) / 10;
@@ -93,15 +111,26 @@
 
     const syncTotalLabel = () => {
       const bw = getCurBar();
-      if (barChipEl && isBarbell) {
-        barChipEl.textContent = `${bw}+`;
-        barChipEl.title = `${bw} lb barbell`;
+      const chipTitle = kind === "handle" ? `${bw} lb handle` : `${bw} lb barbell`;
+      if (hasBaseWeight) {
+        chipList.forEach((el) => {
+          el.textContent = `${bw}+`;
+          el.title = chipTitle;
+        });
       }
-      if (totalTagEl && isBarbell) {
-        totalTagEl.textContent = `Total: ${fromPlates(input.value)} lb`;
+      if (totalTagEl && hasBaseWeight) {
+        if (inpList.length > 1) {
+          const lTot = fromPlates(inpList[0].value);
+          const rTot = fromPlates(inpList[1].value);
+          totalTagEl.textContent = lTot === rTot
+            ? `${totalLabel}: ${lTot} lb`
+            : `L: ${lTot} · R: ${rTot} lb`;
+        } else {
+          totalTagEl.textContent = `${totalLabel}: ${fromPlates(primaryInp.value)} lb`;
+        }
       }
       const barSpan = picker.querySelector(".bar-icon-val");
-      if (barSpan && isBarbell) barSpan.textContent = hasMultiBar ? `${bw} ▾` : `${bw}`;
+      if (barSpan && hasBaseWeight) barSpan.textContent = hasMultiBar ? `${bw} ▾` : `${bw}`;
     };
 
     const syncCountsFromTotal = (totalW) => {
@@ -109,7 +138,7 @@
       for (const p of inv) counts[p.w] = 0;
       const platesOnly = Math.max(0, Math.round((totalW - bw) * 10) / 10);
       if (platesOnly <= 0) return;
-      if (isBarbell) {
+      if (hasBaseWeight) {
         const sym = this.computePlateBreakdown(totalW, bw, pairMap, true);
         if (sym.remainder === 0) {
           for (const w of sym.perSide) {
@@ -127,17 +156,24 @@
     const picker = document.createElement("div");
     picker.className = "plate-picker";
     const barSvg = `<svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true" style="display:block"><rect x="1" y="5.5" width="24" height="3" rx="1" fill="currentColor" opacity="0.85"/><rect x="4" y="2" width="2.5" height="10" rx="1" fill="currentColor"/><rect x="19.5" y="2" width="2.5" height="10" rx="1" fill="currentColor"/></svg>`;
+    const handleSvg = `<svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true" style="display:block"><rect x="7" y="5.5" width="12" height="3" rx="1" fill="currentColor" opacity="0.85"/><rect x="3.5" y="2.5" width="3" height="9" rx="1" fill="currentColor"/><rect x="19.5" y="2.5" width="3" height="9" rx="1" fill="currentColor"/><rect x="1" y="4.5" width="2" height="5" rx="0.8" fill="currentColor" opacity="0.65"/><rect x="23" y="4.5" width="2" height="5" rx="0.8" fill="currentColor" opacity="0.65"/></svg>`;
     const pinSvg = `<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" style="display:block"><circle cx="7" cy="3" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="5" width="2" height="8" rx="1" fill="currentColor"/><rect x="2" y="13" width="10" height="2" rx="1" fill="currentColor"/></svg>`;
     const plateSizePx = (w) => (w >= 45 ? 36 : w >= 35 ? 34 : w >= 25 ? 32 : w >= 10 ? 30 : 28);
     const initBar = getCurBar();
+    const iconSvg = kind === "barbell" ? barSvg : kind === "handle" ? handleSvg : pinSvg;
+    const iconTitle = kind === "barbell"
+      ? (hasMultiBar ? "Select barbell" : `Barbell (${initBar} lb)`)
+      : kind === "handle"
+        ? (hasMultiBar ? "Select handle" : `Handle (${initBar} lb)`)
+        : "Loading pin";
 
     picker.innerHTML = `
       <div class="bar-btn-wrap" style="position:relative">
-        <button type="button" class="bar-icon-btn" ${!hasMultiBar ? 'tabindex="-1" style="cursor:default"' : ""} title="${isBarbell ? (hasMultiBar ? "Select barbell" : `Barbell (${initBar} lb)`) : "Loading pin"}">
-          ${isBarbell ? `${barSvg}<span class="bar-icon-val">${hasMultiBar ? `${initBar} ▾` : `${initBar}`}</span>` : `${pinSvg}<span>Pin</span>`}
+        <button type="button" class="bar-icon-btn" ${!hasMultiBar ? 'tabindex="-1" style="cursor:default"' : ""} title="${iconTitle}">
+          ${hasBaseWeight ? `${iconSvg}<span class="bar-icon-val">${hasMultiBar ? `${initBar} ▾` : `${initBar}`}</span>` : `${pinSvg}<span>Pin</span>`}
         </button>
         ${hasMultiBar ? `<div class="bar-menu" hidden>
-          ${barbells.map((b) => `<button type="button" class="bar-menu-item" data-bw="${b.weight}">${this.escapeHtml(b.name)} <span class="muted">(${b.weight} lb)</span></button>`).join("")}
+          ${barList.map((b) => `<button type="button" class="bar-menu-item" data-bw="${b.weight}">${this.escapeHtml(b.name)} <span class="muted">(${b.weight} lb)</span></button>`).join("")}
         </div>` : ""}
       </div>
       <div class="plate-strip">
@@ -148,7 +184,7 @@
               <span>${p.w}</span>
               <span class="plate-cnt" hidden></span>
             </button>
-            <button type="button" class="plate-sub-btn" data-w="${p.w}" title="Remove one ${p.w} lb plate" hidden>−</button>
+            <button type="button" class="plate-sub-btn" data-w="${p.w}" title="Remove one ${p.w} lb plate" tabindex="-1" style="visibility:hidden">−</button>
           </div>`
         )
         .join("")}
@@ -166,10 +202,12 @@
         if (c > 0) {
           badge.textContent = `×${c}`;
           badge.hidden = false;
-          sub.hidden = false;
+          sub.style.visibility = "";
+          sub.tabIndex = 0;
         } else {
           badge.hidden = true;
-          sub.hidden = true;
+          sub.style.visibility = "hidden";
+          sub.tabIndex = -1;
         }
       });
     };
@@ -178,7 +216,8 @@
       let totalPlates = 0;
       for (const p of inv) totalPlates += p.w * (counts[p.w] || 0);
       totalPlates = Math.round(totalPlates * 10) / 10;
-      input.value = totalPlates > 0 ? String(totalPlates) : "";
+      const valStr = totalPlates > 0 ? String(totalPlates) : "";
+      inpList.forEach((inp) => { inp.value = valStr; });
       if (onCountsChange) onCountsChange({ ...counts });
       syncTotalLabel();
       renderPickerState();
@@ -228,14 +267,18 @@
       });
     });
 
-    input.addEventListener("input", () => {
-      syncTotalLabel();
-      syncCountsFromTotal(isBarbell ? fromPlates(input.value) : (Number(input.value) || 0));
-      if (onCountsChange) onCountsChange({ ...counts });
-      renderPickerState();
+    inpList.forEach((inp) => {
+      inp.addEventListener("input", () => {
+        syncTotalLabel();
+        if (inp === primaryInp) {
+          syncCountsFromTotal(hasBaseWeight ? fromPlates(inp.value) : (Number(inp.value) || 0));
+          if (onCountsChange) onCountsChange({ ...counts });
+          renderPickerState();
+        }
+      });
     });
 
-    const initTotal = isBarbell ? fromPlates(input.value) : (Number(input.value) || 0);
+    const initTotal = hasBaseWeight ? fromPlates(primaryInp.value) : (Number(primaryInp.value) || 0);
     const initPlatesOnly = Math.max(0, Math.round((initTotal - getCurBar()) * 10) / 10);
     let usedSavedCounts = false;
     if (initialCounts && typeof initialCounts === "object") {
@@ -258,7 +301,7 @@
     syncTotalLabel();
     renderPickerState();
     container.appendChild(picker);
-    return { syncTotalLabel };
+    return { el: picker, syncTotalLabel };
   };
 
   /**

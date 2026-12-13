@@ -97,10 +97,20 @@ def seed_dev_gym_data():
         member_id = adb.execute("SELECT id FROM accounts WHERE username='Member'").fetchone()["id"]
 
         # 1. Sample Home Gym Equipment
+        loadable_db = create_equipment_record(gdb, {
+            "name": "Loadable Dumbbell",
+            "category": "barbell",
+            "config": {"bar_weight": 10},
+        })
         create_equipment_record(gdb, {
             "name": "Hex Dumbbells",
             "category": "free_weights",
-            "config": {"weights": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50], "pair": True},
+            "config": {
+                "weights": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
+                "pair": True,
+                "supports_plates": True,
+                "default_bar_id": loadable_db["id"],
+            },
         })
         create_equipment_record(gdb, {
             "name": "Kettlebells",

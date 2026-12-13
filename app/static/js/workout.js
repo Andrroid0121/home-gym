@@ -92,6 +92,12 @@
       copyIf("left_reps");
       copyIf("right_weight_lb");
       copyIf("right_reps");
+      if (completedSet._usePlates != null && (!completedSet.is_warmup || nextSet._usePlates == null)) {
+        nextSet._usePlates = completedSet._usePlates;
+      }
+      if (completedSet._plateCounts && (!completedSet.is_warmup || !nextSet._plateCounts)) {
+        nextSet._plateCounts = { ...completedSet._plateCounts };
+      }
       if (changed) {
         queueSetPatch(sessionId, nextSet, () => ({
           is_warmup: Boolean(nextSet.is_warmup),
@@ -117,6 +123,9 @@
       };
       copyIf("weight_lb");
       copyIf("reps");
+      if (completedSet._usePlates != null && (!completedSet.is_warmup || nextSet._usePlates == null)) {
+        nextSet._usePlates = completedSet._usePlates;
+      }
       if (completedSet._plateCounts && (!completedSet.is_warmup || !nextSet._plateCounts)) {
         nextSet._plateCounts = { ...completedSet._plateCounts };
       }
@@ -853,10 +862,17 @@
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
     const hasAvailWeights = Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
-    const isBodyweight = !isTimed && !hasAvailWeights && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
+    const hasPlateOption = !isTimed && ex.plate_bar_weight_lb != null;
+    const canToggleFwPlates = hasPlateOption && hasAvailWeights;
+    const useFwPlates = hasPlateOption && (st._usePlates != null ? Boolean(st._usePlates) : Boolean(ex.default_plate_mode));
+    const isBodyweight = !isTimed && !hasAvailWeights && !hasPlateOption && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
     const hideWeight = isBodyweight || (isTimed && !hasAvailWeights && ex.equipment_category === "bodyweight");
-    let barW = !isTimed && ex.bar_weight_lb ? Number(ex.bar_weight_lb) : 0;
-    const noWeightReq = isBodyweight || isTimed || barW > 0;
+    const isBarbell = !isTimed && ex.bar_weight_lb != null && Number(ex.bar_weight_lb) > 0;
+    let barW = isBarbell ? Number(ex.bar_weight_lb) : (useFwPlates ? Math.max(0, Number(ex.plate_bar_weight_lb) || 0) : 0);
+    const hasBasePlateMode = isBarbell || useFwPlates;
+    const pickerKind = hasBasePlateMode ? "barbell" : "pin";
+    const totalLabel = useFwPlates && ex.load_type === "per_hand" ? "Per hand" : "Total";
+    const noWeightReq = isBodyweight || isTimed || hasBasePlateMode;
     const toPlatesVal = (totalW, isDone) => {
       if (totalW == null) return "";
       const p = Math.round(Math.max(0, Number(totalW) - barW) * 10) / 10;
@@ -866,6 +882,19 @@
       const p = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
       return Math.round((barW + p) * 10) / 10;
     };
+    const modeToggleHtml = canToggleFwPlates
+      ? `<div class="mode-toggle" role="group" aria-label="Weight input mode">
+          <button type="button" class="mode-toggle-btn ${!useFwPlates ? "active" : ""}" data-mode="fixed">Fixed</button>
+          <button type="button" class="mode-toggle-btn ${useFwPlates ? "active" : ""}" data-mode="plates">Plates</button>
+        </div>`
+      : "";
+    const markInactivePicker = (el) => {
+      if (!el) return;
+      el.classList.add("picker-inactive");
+      el.setAttribute("aria-hidden", "true");
+      el.querySelectorAll("button, input").forEach((b) => { b.tabIndex = -1; });
+    };
+    const makeGhostInput = () => document.createElement("input");
     const displayNum = workNum ?? st.set_number;
     const setTitle = st.is_warmup ? "Warm-up" : `Set #${displayNum}${st.is_extra ? "+" : ""}`;
     const lpSets = ex.last_performance?.sets || [];
@@ -891,17 +920,44 @@
       const sideCls = isTimed
         ? (hideWeight ? "uni-side timed-bw-uni-side" : "uni-side timed-uni-side")
         : (hideWeight ? "uni-side bw-uni-side" : "uni-side");
-      const uwPh = "lbs";
+      const uwPh = hasBasePlateMode ? "Plates" : "lbs";
       const urPh = isTimed ? "Sec" : "Reps";
-      const hasUniWeightPicker = !hideWeight && Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
+      const hasUniPlatePicker = !hideWeight && hasBasePlateMode;
+      const hasUniWeightPicker = !hideWeight && !hasUniPlatePicker && hasAvailWeights;
+      const initLWVal = hasBasePlateMode ? toPlatesVal(st.left_weight_lb, st.left_done) : (st.left_weight_lb ?? "");
+      const initRWVal = hasBasePlateMode ? toPlatesVal(st.right_weight_lb, st.right_done) : (st.right_weight_lb ?? "");
+      const initUniLTot = hasBasePlateMode ? fromPlatesVal(initLWVal) : null;
+      const initUniRTot = hasBasePlateMode ? fromPlatesVal(initRWVal) : null;
+      const initUniTag = hasBasePlateMode
+        ? (initUniLTot === initUniRTot ? `${totalLabel}: ${initUniLTot} lb` : `L: ${initUniLTot} · R: ${initUniRTot} lb`)
+        : "";
+      const lWeightField = hideWeight
+        ? ""
+        : hasBasePlateMode
+          ? `<div class="bar-plate-wrap">
+              <span class="bar-chip l-chip" title="${barW} lb ${isBarbell ? "barbell" : "handle"}">${barW}+</span>
+              <input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${initLWVal}"${tab}>
+            </div>`
+          : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${initLWVal}"${tab}>`;
+      const rWeightField = hideWeight
+        ? ""
+        : hasBasePlateMode
+          ? `<div class="bar-plate-wrap">
+              <span class="bar-chip r-chip" title="${barW} lb ${isBarbell ? "barbell" : "handle"}">${barW}+</span>
+              <input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${initRWVal}"${tab}>
+            </div>`
+          : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${initRWVal}"${tab}>`;
       row.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
-          <div style="display:flex;align-items:center;gap:6px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <strong class="small">${setTitle}</strong>
             <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
+            ${hasBasePlateMode ? `<span class="bar-total-tag muted small">${initUniTag}</span>` : (canToggleFwPlates ? `<span class="bar-total-tag muted small" aria-hidden="true" style="visibility:hidden">${totalLabel}: 0 lb</span>` : "")}
             ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+            ${!bothDone ? modeToggleHtml : ""}
+            ${hasUniPlatePicker && bothDone ? '<button type="button" class="btn small-btn edit-plates-btn" title="Edit plates" style="padding:3px 8px">Plates</button>' : ""}
             ${hasUniWeightPicker && bothDone ? '<button type="button" class="btn small-btn edit-weights-btn" title="Edit weight" style="padding:3px 8px">Weights</button>' : ""}
             <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
           </div>
@@ -909,14 +965,14 @@
         <form class="uni-form" style="display:flex;flex-direction:column;gap:6px">
           <div class="${sideCls}">
             <span class="pill amber" style="text-align:center">L</span>
-            ${hideWeight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="lw" placeholder="${uwPh}" value="${st.left_weight_lb ?? ""}"${tab}>`}
+            ${lWeightField}
             <input type="number" min="0" enterkeyhint="next" class="lr" placeholder="${urPh}" value="${st.left_reps ?? ""}"${tab}>
             ${isTimed ? '<button type="button" class="hold-timer-btn l-timer" title="Start / stop left hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn l-done ${st.left_done ? "checked" : ""}" aria-label="Left done">✓</button>
           </div>
           <div class="${sideCls}">
             <span class="pill blue" style="text-align:center">R</span>
-            ${hideWeight ? "" : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${st.right_weight_lb ?? ""}"${tab}>`}
+            ${rWeightField}
             <input type="number" min="0" enterkeyhint="done" class="rr" placeholder="${urPh}" value="${st.right_reps ?? ""}"${tab}>
             ${isTimed ? '<button type="button" class="hold-timer-btn r-timer" title="Start / stop right hold timer">⏱</button>' : ""}
             <button type="button" class="done-btn r-done ${st.right_done ? "checked" : ""}" aria-label="Right done">✓</button>
@@ -932,12 +988,28 @@
       const rr = row.querySelector(".rr");
       const lBtn = row.querySelector(".l-done");
       const rBtn = row.querySelector(".r-done");
+      const uniTotalEl = row.querySelector(".bar-total-tag");
+      const lChipEl = row.querySelector(".l-chip");
+      const rChipEl = row.querySelector(".r-chip");
+
+      row.querySelectorAll(".mode-toggle-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const wantPlates = btn.dataset.mode === "plates";
+          if (wantPlates === useFwPlates) return;
+          if (lw) st.left_weight_lb = hasBasePlateMode ? (lw.value === "" && st.left_weight_lb == null ? null : fromPlatesVal(lw.value)) : (lw.value === "" ? null : Number(lw.value));
+          if (rw) st.right_weight_lb = hasBasePlateMode ? (rw.value === "" && st.right_weight_lb == null ? null : fromPlatesVal(rw.value)) : (rw.value === "" ? null : Number(rw.value));
+          st.left_reps = lr.value === "" ? null : parseInt(lr.value, 10);
+          st.right_reps = rr.value === "" ? null : parseInt(rr.value, 10);
+          st._usePlates = wantPlates;
+          row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+        });
+      });
 
       const save = async (triggerRest = false, fromKeyboard = false) => {
         if (lw && rw && lw.value !== "" && rw.value === "") rw.value = lw.value;
-        st.left_weight_lb = !lw || lw.value === "" ? null : Number(lw.value);
+        st.left_weight_lb = !lw ? null : (hasBasePlateMode ? fromPlatesVal(lw.value) : (lw.value === "" ? null : Number(lw.value)));
         st.left_reps = lr.value === "" ? null : parseInt(lr.value, 10);
-        st.right_weight_lb = !rw || rw.value === "" ? null : Number(rw.value);
+        st.right_weight_lb = !rw ? null : (hasBasePlateMode ? fromPlatesVal(rw.value) : (rw.value === "" ? null : Number(rw.value)));
         st.right_reps = rr.value === "" ? null : parseInt(rr.value, 10);
         if (triggerRest && st.left_done && st.right_done) {
           autopopulateNextSet(sessionId, ex, st);
@@ -966,14 +1038,69 @@
       };
 
       let uniWeightPickerEl = null;
-      if (hasUniWeightPicker && HG.attachWeightPicker) {
+      const uniPickerTarget = canToggleFwPlates ? document.createElement("div") : row;
+      if (canToggleFwPlates) {
+        uniPickerTarget.className = "picker-stack";
+        row.appendChild(uniPickerTarget);
+      }
+      if (hasUniPlatePicker && HG.attachPlatePicker) {
+        const pp = HG.attachPlatePicker({
+          container: uniPickerTarget,
+          inputs: [lw, rw],
+          barChipEls: [lChipEl, rChipEl],
+          totalTagEl: uniTotalEl,
+          totalLabel,
+          pickerKind,
+          getBarWeight: () => barW,
+          initialCounts: st._plateCounts,
+          onCountsChange: (c) => { st._plateCounts = c; },
+          onBarWeightChange: (newW) => {
+            barW = newW;
+            if (isBarbell) {
+              ex.bar_weight_lb = newW;
+              HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
+                method: "PATCH",
+                body: { bar_weight_lb: newW },
+              }).catch(() => {});
+            } else {
+              ex.plate_bar_weight_lb = newW;
+            }
+          },
+          onChange: () => save(false),
+        });
+        if (canToggleFwPlates && HG.attachWeightPicker) {
+          const ghostWp = HG.attachWeightPicker({
+            container: uniPickerTarget,
+            inputs: [makeGhostInput()],
+            weights: ex.available_weights,
+          });
+          markInactivePicker(ghostWp?.el);
+        }
+        uniWeightPickerEl = canToggleFwPlates ? uniPickerTarget : (pp?.el || null);
+        if (uniWeightPickerEl && bothDone) {
+          uniWeightPickerEl.hidden = true;
+          const epBtn = row.querySelector(".edit-plates-btn");
+          if (epBtn) epBtn.addEventListener("click", () => { uniWeightPickerEl.hidden = !uniWeightPickerEl.hidden; });
+          if (lw) lw.addEventListener("focus", () => { uniWeightPickerEl.hidden = false; });
+          if (rw) rw.addEventListener("focus", () => { uniWeightPickerEl.hidden = false; });
+        }
+      } else if (hasUniWeightPicker && HG.attachWeightPicker) {
         const wp = HG.attachWeightPicker({
-          container: row,
+          container: uniPickerTarget,
           inputs: [lw, rw],
           weights: ex.available_weights,
           onChange: () => save(false),
         });
-        uniWeightPickerEl = wp?.el || null;
+        if (canToggleFwPlates && HG.attachPlatePicker) {
+          const ghostPp = HG.attachPlatePicker({
+            container: uniPickerTarget,
+            input: makeGhostInput(),
+            pickerKind: "barbell",
+            getBarWeight: () => Math.max(0, Number(ex.plate_bar_weight_lb) || 0),
+          });
+          markInactivePicker(ghostPp?.el);
+        }
+        uniWeightPickerEl = canToggleFwPlates ? uniPickerTarget : (wp?.el || null);
         if (uniWeightPickerEl && bothDone) {
           uniWeightPickerEl.hidden = true;
           const ewBtn = row.querySelector(".edit-weights-btn");
@@ -1094,27 +1221,27 @@
     // Bilateral row
     const biTab = st.done ? ' tabindex="-1"' : "";
     row.className = "set-row uni-row" + (st.done ? " done-row" : "") + (st.is_warmup ? " warmup-row" : "");
-    const wPlaceholder = ex.load_type === "per_hand"
-      ? "1 DB lbs"
-      : (isBodyweight || isTimed)
-        ? "+lbs"
-        : barW > 0
-          ? "Plates"
+    const wPlaceholder = hasBasePlateMode
+      ? "Plates"
+      : ex.load_type === "per_hand"
+        ? "1 DB lbs"
+        : (isBodyweight || isTimed)
+          ? "+lbs"
           : "lbs";
     const rPlaceholder = isTimed ? "Sec" : "Reps";
-    const initWVal = barW > 0 ? toPlatesVal(st.weight_lb, st.done) : (st.weight_lb ?? "");
-    const initTotal = barW > 0 ? fromPlatesVal(initWVal) : null;
+    const initWVal = hasBasePlateMode ? toPlatesVal(st.weight_lb, st.done) : (st.weight_lb ?? "");
+    const initTotal = hasBasePlateMode ? fromPlatesVal(initWVal) : null;
     const weightFieldHtml = hideWeight
       ? ""
-      : barW > 0
+      : hasBasePlateMode
         ? `<div class="bar-plate-wrap">
-            <span class="bar-chip" title="${barW} lb barbell">${barW}+</span>
+            <span class="bar-chip" title="${barW} lb ${isBarbell ? "barbell" : "handle"}">${barW}+</span>
             <input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>
           </div>`
         : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="w-inp" placeholder="${wPlaceholder}" value="${initWVal}"${biTab}>`;
-    const isPulleyPlates = !isTimed && !hideWeight && barW === 0 && Boolean(ex.uses_plate_pin);
-    const hasPlatePicker = barW > 0 || isPulleyPlates;
-    const hasWeightPicker = !hasPlatePicker && !hideWeight && Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
+    const isPulleyPlates = !isTimed && !hideWeight && !hasBasePlateMode && Boolean(ex.uses_plate_pin);
+    const hasPlatePicker = hasBasePlateMode || isPulleyPlates;
+    const hasWeightPicker = !hasPlatePicker && !hideWeight && hasAvailWeights;
     const biMainCls = isTimed
       ? (hideWeight ? "bi-main timed-bw-main" : "bi-main timed-main")
       : (hideWeight ? "bi-main bw-main" : "bi-main");
@@ -1123,11 +1250,12 @@
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <strong class="small">${setTitle}</strong>
           <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
-          ${barW > 0 ? `<span class="bar-total-tag muted small">Total: ${initTotal} lb</span>` : ""}
+          ${hasBasePlateMode ? `<span class="bar-total-tag muted small">${totalLabel}: ${initTotal} lb</span>` : (canToggleFwPlates ? `<span class="bar-total-tag muted small" aria-hidden="true" style="visibility:hidden">${totalLabel}: 0 lb</span>` : "")}
           ${prevHint && !st.is_warmup ? `<span class="muted small">${HG.escapeHtml(prevHint)}</span>` : ""}
         </div>
         <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-          ${hasPlatePicker && st.done ? '<button type="button" class="btn small-btn edit-plates-btn" title="Edit plates / barbell" style="padding:3px 8px">Plates</button>' : ""}
+          ${!st.done ? modeToggleHtml : ""}
+          ${hasPlatePicker && st.done ? '<button type="button" class="btn small-btn edit-plates-btn" title="Edit plates" style="padding:3px 8px">Plates</button>' : ""}
           ${hasWeightPicker && st.done ? '<button type="button" class="btn small-btn edit-weights-btn" title="Edit weight" style="padding:3px 8px">Weights</button>' : ""}
           <button type="button" class="btn danger small-btn del-set-btn" title="Remove set" style="padding:3px 8px">✕</button>
         </div>
@@ -1148,34 +1276,63 @@
     const barTotalEl = row.querySelector(".bar-total-tag");
     const barChipEl = row.querySelector(".bar-chip");
     const syncBarTotal = () => {
-      if (barW > 0 && barTotalEl) {
-        barTotalEl.textContent = `Total: ${fromPlatesVal(wInp.value)} lb`;
+      if (hasBasePlateMode && barTotalEl) {
+        barTotalEl.textContent = `${totalLabel}: ${fromPlatesVal(wInp.value)} lb`;
       }
     };
 
-    // Interactive plate picker on all barbell & pulley sets (collapsed on completed sets until tapped/edited)
+    row.querySelectorAll(".mode-toggle-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const wantPlates = btn.dataset.mode === "plates";
+        if (wantPlates === useFwPlates) return;
+        if (wInp) st.weight_lb = hasBasePlateMode ? (wInp.value === "" && st.weight_lb == null ? null : fromPlatesVal(wInp.value)) : (wInp.value === "" ? null : Number(wInp.value));
+        st.reps = rInp.value === "" ? null : parseInt(rInp.value, 10);
+        st._usePlates = wantPlates;
+        row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+      });
+    });
+
+    // Interactive plate picker on all barbell, plate-loaded free weight, & pulley sets (collapsed on completed sets until tapped/edited)
     let pickerEl = null;
+    const biPickerTarget = canToggleFwPlates ? document.createElement("div") : row;
+    if (canToggleFwPlates) {
+      biPickerTarget.className = "picker-stack";
+      row.appendChild(biPickerTarget);
+    }
     if (hasPlatePicker) {
-      HG.attachPlatePicker({
-        container: row,
+      const pp = HG.attachPlatePicker({
+        container: biPickerTarget,
         input: wInp,
         barChipEl,
         totalTagEl: barTotalEl,
-        isBarbell: barW > 0,
+        totalLabel,
+        pickerKind,
         getBarWeight: () => barW,
         initialCounts: st._plateCounts,
         onCountsChange: (c) => { st._plateCounts = c; },
         onBarWeightChange: (newW) => {
           barW = newW;
-          ex.bar_weight_lb = newW;
-          HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
-            method: "PATCH",
-            body: { bar_weight_lb: newW },
-          }).catch(() => {});
+          if (isBarbell) {
+            ex.bar_weight_lb = newW;
+            HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
+              method: "PATCH",
+              body: { bar_weight_lb: newW },
+            }).catch(() => {});
+          } else {
+            ex.plate_bar_weight_lb = newW;
+          }
         },
         onChange: () => save(false),
       });
-      pickerEl = row.querySelector(".plate-picker");
+      if (canToggleFwPlates && HG.attachWeightPicker) {
+        const ghostWp = HG.attachWeightPicker({
+          container: biPickerTarget,
+          inputs: [makeGhostInput()],
+          weights: ex.available_weights,
+        });
+        markInactivePicker(ghostWp?.el);
+      }
+      pickerEl = canToggleFwPlates ? biPickerTarget : (pp?.el || row.querySelector(".plate-picker"));
       if (pickerEl && st.done) {
         pickerEl.hidden = true;
         const epBtn = row.querySelector(".edit-plates-btn");
@@ -1188,12 +1345,21 @@
       }
     } else if (hasWeightPicker && HG.attachWeightPicker) {
       const wp = HG.attachWeightPicker({
-        container: row,
+        container: biPickerTarget,
         inputs: [wInp],
         weights: ex.available_weights,
         onChange: () => save(false),
       });
-      pickerEl = wp?.el || null;
+      if (canToggleFwPlates && HG.attachPlatePicker) {
+        const ghostPp = HG.attachPlatePicker({
+          container: biPickerTarget,
+          input: makeGhostInput(),
+          pickerKind: "barbell",
+          getBarWeight: () => Math.max(0, Number(ex.plate_bar_weight_lb) || 0),
+        });
+        markInactivePicker(ghostPp?.el);
+      }
+      pickerEl = canToggleFwPlates ? biPickerTarget : (wp?.el || null);
       if (pickerEl && st.done) {
         pickerEl.hidden = true;
         const ewBtn = row.querySelector(".edit-weights-btn");
@@ -1204,12 +1370,12 @@
         }
         if (wInp) wInp.addEventListener("focus", () => { pickerEl.hidden = false; });
       }
-    } else if (barW > 0 && barTotalEl) {
+    } else if (hasBasePlateMode && barTotalEl) {
       wInp.addEventListener("input", syncBarTotal);
     }
 
     const save = async (triggerRest = false, fromKeyboard = false) => {
-      st.weight_lb = !wInp ? null : (barW > 0 ? fromPlatesVal(wInp.value) : (wInp.value === "" ? null : Number(wInp.value)));
+      st.weight_lb = !wInp ? null : (hasBasePlateMode ? fromPlatesVal(wInp.value) : (wInp.value === "" ? null : Number(wInp.value)));
       st.reps = rInp.value === "" ? null : parseInt(rInp.value, 10);
       if (triggerRest && st.done) {
         autopopulateNextSet(sessionId, ex, st);

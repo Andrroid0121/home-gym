@@ -511,13 +511,28 @@
       if (c === "free_weights" || c === "accessory") {
         const isAcc = c === "accessory";
         const initPair = cfg.pair !== undefined ? Boolean(cfg.pair) : false;
+        const initSupportsPlates = !isAcc && cfg.supports_plates === true;
+        const initDefaultBarId = cfg.default_bar_id != null ? String(cfg.default_bar_id) : "";
+        const availBars = allEqItems
+          .filter((eq) => eq.category === "barbell" && eq.available !== false)
+          .sort((a, b) => a.name.localeCompare(b.name));
         const rowsArr = isAcc ? accWeightRows : weightRows;
         const getQtyCol = () => (HG.$("cfgIsPair")?.checked ? "Pairs" : "Qty");
         box.innerHTML = `
-          ${!isAcc ? `<label class="check-row" style="margin-bottom:10px">
+          ${!isAcc ? `<label class="check-row" style="margin-bottom:8px">
             <input id="cfgIsPair" type="checkbox" ${initPair ? "checked" : ""}>
             <span>Used in pairs (e.g. dumbbells)</span>
-          </label>` : ""}
+          </label>
+          <label class="check-row" style="margin-bottom:10px">
+            <input id="cfgSupportsPlates" type="checkbox" ${initSupportsPlates ? "checked" : ""}>
+            <span>Supports plates (e.g. loadable handle)</span>
+          </label>
+          ${availBars.length ? `<label class="field" id="cfgDefaultBarWrap" style="${!initSupportsPlates ? "opacity:0.45" : ""}"><span>Default bar / handle</span>
+            <select id="cfgDefaultBarId" ${!initSupportsPlates ? "disabled" : ""}>
+              <option value="">First available barbell</option>
+              ${availBars.map((b) => `<option value="${b.id}" ${initDefaultBarId === String(b.id) ? "selected" : ""}>${HG.escapeHtml(b.name)} (${fmtWeight(b.config?.bar_weight ?? 45)} lb)</option>`).join("")}
+            </select>
+          </label>` : ""}` : ""}
           <div class="panel" style="padding:12px;margin-bottom:12px">
             <div class="panel-head">
               <h3>${isAcc ? "Weights (lb, optional)" : "Available Weights (lb)"}</h3>
@@ -528,6 +543,16 @@
             </div>
             <div id="weightRowsWrap"></div>
           </div>`;
+        if (HG.$("cfgSupportsPlates")) {
+          HG.$("cfgSupportsPlates").addEventListener("change", (e) => {
+            const on = e.target.checked;
+            if (HG.$("cfgDefaultBarId")) HG.$("cfgDefaultBarId").disabled = !on;
+            if (HG.$("cfgDefaultBarWrap")) HG.$("cfgDefaultBarWrap").style.opacity = on ? "" : "0.45";
+          });
+        }
+        if (HG.$("cfgDefaultBarId")) {
+          HG.enhanceSelect(HG.$("cfgDefaultBarId"));
+        }
         if (HG.$("cfgIsPair")) {
           HG.$("cfgIsPair").addEventListener("change", () => {
             const qCol = getQtyCol();
@@ -617,7 +642,14 @@
             newCfg.quantities = qtyMap;
           }
         }
-        if (c === "free_weights") newCfg.pair = Boolean(HG.$("cfgIsPair")?.checked);
+        if (c === "free_weights") {
+          newCfg.pair = Boolean(HG.$("cfgIsPair")?.checked);
+          if (HG.$("cfgSupportsPlates")?.checked) {
+            newCfg.supports_plates = true;
+            const rawBarId = HG.$("cfgDefaultBarId")?.value;
+            if (rawBarId) newCfg.default_bar_id = parseInt(rawBarId, 10);
+          }
+        }
       } else if (c === "barbell") {
         newCfg.bar_weight = parseFloat(HG.$("cfgBarWeight")?.value || "45") || 45;
       } else if (c === "plates") {

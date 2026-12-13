@@ -156,7 +156,7 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
         (sess_row["id"],),
     ).fetchall()
 
-    eq_rows = gdb.execute("SELECT id, name, category, config_json FROM equipment").fetchall()
+    eq_rows = gdb.execute("SELECT id, name, category, config_json, available FROM equipment").fetchall()
     eq_by_id = {r["id"]: r for r in eq_rows}
 
     exercises = []
@@ -231,6 +231,8 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
 
         # Compute discrete selectable weights for free_weights / weighted accessories / weight stacks
         avail_weights = []
+        plate_bar_weight_lb = None
+        default_plate_mode = False
         if se["load_type"] != "timed" and not se_bar_w and not uses_plate_pin:
             def _extract_cfg_weights(cfg):
                 out = []
@@ -260,16 +262,44 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
                 if eid in eq_by_id and eq_by_id[eid]["category"] in ("free_weights", "accessory", "other")
             ]
             if not weight_items and (se["equipment_category"] == "free_weights" or "free_weights" in req_cats):
-                fw_all = [it for it in eq_rows if it["category"] == "free_weights"]
+                fw_all = [it for it in eq_rows if it["category"] == "free_weights" and it["available"]]
                 if se["load_type"] == "per_hand":
                     paired = [it for it in fw_all if json.loads(it["config_json"] or "{}").get("pair")]
                     weight_items = paired or fw_all
                 else:
                     weight_items = fw_all
             w_set = set()
+            plate_opt_cfg = None
             for it in weight_items:
-                w_set.update(_extract_cfg_weights(json.loads(it["config_json"] or "{}")))
+                icfg = json.loads(it["config_json"] or "{}")
+                w_set.update(_extract_cfg_weights(icfg))
+                if plate_opt_cfg is None and it["category"] == "free_weights" and icfg.get("supports_plates") is True:
+                    plate_opt_cfg = icfg
             avail_weights = sorted(w_set)
+
+            if plate_opt_cfg is not None:
+                avail_bars = [it for it in eq_rows if it["category"] == "barbell" and it["available"]]
+                def_bar_id = plate_opt_cfg.get("default_bar_id")
+                chosen_bar = None
+                if def_bar_id is not None:
+                    try:
+                        bid = int(def_bar_id)
+                        if bid in eq_by_id and eq_by_id[bid]["category"] == "barbell":
+                            chosen_bar = eq_by_id[bid]
+                    except (TypeError, ValueError):
+                        pass
+                if chosen_bar is None and avail_bars:
+                    chosen_bar = avail_bars[0]
+                if chosen_bar is not None:
+                    try:
+                        plate_bar_weight_lb = max(
+                            0.0, float(json.loads(chosen_bar["config_json"] or "{}").get("bar_weight") or 45.0)
+                        )
+                    except (TypeError, ValueError):
+                        plate_bar_weight_lb = 45.0
+                else:
+                    plate_bar_weight_lb = 45.0
+                default_plate_mode = not avail_weights
 
         ex_obj = {
             "id": se["id"],
@@ -282,6 +312,8 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
             "uses_plate_pin": bool(uses_plate_pin),
             "available_weights": avail_weights,
             "bar_weight_lb": se_bar_w,
+            "plate_bar_weight_lb": plate_bar_weight_lb,
+            "default_plate_mode": bool(default_plate_mode),
             "laterality": se["laterality"],
             "load_type": se["load_type"],
             "primary_muscles": json.loads(se["primary_muscles_json"] or "[]"),

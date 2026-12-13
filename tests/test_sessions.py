@@ -440,3 +440,96 @@ def test_warmup_toggle_preserves_added_sets(app_ctx):
     sets2 = active2["exercises"][0]["sets"]
     assert len(sets2) == 3
     assert sum(1 for st in sets2 if not st["is_warmup"]) == 3
+
+
+def test_free_weights_supports_plates_scoping_and_default_bar(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+
+    # Add two barbells: Olympic Bar (45 lb) and Loadable Dumbbell (10 lb)
+    oly_bar = admin.post(
+        "/api/admin/equipment",
+        json={"name": "Olympic Barbell", "category": "barbell", "config": {"bar_weight": 45}},
+    ).get_json()
+    loadable_bar = admin.post(
+        "/api/admin/equipment",
+        json={"name": "Loadable Dumbbell", "category": "barbell", "config": {"bar_weight": 10}},
+    ).get_json()
+
+    # Hex Dumbbells opt into supports_plates with default_bar_id = Loadable Dumbbell (10 lb)
+    hex_res = admin.post(
+        "/api/admin/equipment",
+        json={
+            "name": "Hex Dumbbells",
+            "category": "free_weights",
+            "config": {
+                "weights": [10, 20, 30],
+                "pair": True,
+                "supports_plates": True,
+                "default_bar_id": loadable_bar["id"],
+            },
+        },
+    )
+    assert hex_res.status_code == 201
+    hex_eq = hex_res.get_json()
+    assert hex_eq["summary"] == "3 pairs: 10-30 lb · supports plates"
+
+    # Kettlebells do NOT opt into supports_plates
+    kb_eq = admin.post(
+        "/api/admin/equipment",
+        json={"name": "Kettlebells", "category": "free_weights", "config": {"weights": [15, 25], "pair": False}},
+    ).get_json()
+    assert "supports plates" not in kb_eq["summary"]
+
+    # Create a Kettlebell exercise linked specifically to Kettlebells
+    kb_ex = admin.post(
+        "/api/admin/exercises",
+        json={
+            "name": "KB Goblet Press",
+            "required_equipment_ids": [kb_eq["id"]],
+            "laterality": "bilateral",
+            "load_type": "total",
+            "primary_muscles": ["Shoulders"],
+        },
+    ).get_json()
+
+    # Link stock Dumbbell Bench Press & Single-Arm Dumbbell Row to Hex Dumbbells
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    db_bench = next(e for e in exs if e["name"] == "Dumbbell Bench Press")
+    db_row = next(e for e in exs if e["name"] == "Single-Arm Dumbbell Row")
+    admin.put(f"/api/admin/exercises/{db_bench['id']}", json={"required_equipment_ids": [hex_eq["id"]]})
+    admin.put(f"/api/admin/exercises/{db_row['id']}", json={"required_equipment_ids": [hex_eq["id"]]})
+
+    s = member.post("/api/sessions/start", json={"title": "Scoped Plate Option"}).get_json()
+    sid = s["id"]
+    member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": db_bench["id"], "sets": 1})
+    member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": db_row["id"], "sets": 1})
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": kb_ex["id"], "sets": 1}).get_json()
+
+    ex_bi, ex_uni, ex_kb = s["exercises"][0], s["exercises"][1], s["exercises"][2]
+    # Hex Dumbbells exercises get both fixed weights AND default 10 lb bar option
+    assert ex_bi["bar_weight_lb"] is None
+    assert ex_bi["available_weights"] == [10.0, 20.0, 30.0]
+    assert ex_bi["plate_bar_weight_lb"] == 10.0
+    assert ex_bi["default_plate_mode"] is False
+    assert ex_uni["available_weights"] == [10.0, 20.0, 30.0]
+    assert ex_uni["plate_bar_weight_lb"] == 10.0
+    assert ex_uni["default_plate_mode"] is False
+    # Kettlebells exercise does NOT get plate option (intentional scoping!)
+    assert ex_kb["available_weights"] == [15.0, 25.0]
+    assert ex_kb["plate_bar_weight_lb"] is None
+    assert ex_kb["default_plate_mode"] is False
+    assert oly_bar["id"] != loadable_bar["id"]
+
+    # Logging total weight (handle + plates) computes volume accurately for both per_hand & unilateral
+    r_bi = member.patch(
+        f"/api/sessions/{sid}/sets/{ex_bi['sets'][0]['id']}",
+        json={"weight_lb": 35, "reps": 10, "done": True},
+    ).get_json()
+    assert r_bi["volume_lb"] == 700.0  # 35 * 2 * 10
+
+    r_uni = member.patch(
+        f"/api/sessions/{sid}/sets/{ex_uni['sets'][0]['id']}",
+        json={"left_weight_lb": 40, "left_reps": 10, "left_done": True, "right_weight_lb": 40, "right_reps": 10, "right_done": True},
+    ).get_json()
+    assert r_uni["volume_lb"] == 800.0  # 40*10 + 40*10
+
