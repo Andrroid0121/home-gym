@@ -953,6 +953,77 @@ textarea {
   gap: 8px;
 }
 
+.set-row.set-row-collapsed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.set-row.set-row-collapsed:hover {
+  border-color: rgba(34, 197, 94, 0.8);
+  background: rgba(34, 197, 94, 0.11);
+}
+
+.set-row.set-row-collapsed.warmup-row:hover {
+  border-color: rgba(245, 158, 11, 0.7);
+}
+
+.set-collapsed-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.set-collapsed-check {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.set-row.warmup-row .set-collapsed-check {
+  color: #fcd34d;
+}
+
+.set-collapsed-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.set-collapsed-summary {
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.set-collapsed-chev {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.set-row-head.collapsible {
+  cursor: pointer;
+  user-select: none;
+}
+
 .uni-side {
   display: grid;
   grid-template-columns: 36px 1fr 1fr auto;

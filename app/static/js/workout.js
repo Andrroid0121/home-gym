@@ -11,6 +11,7 @@
   let restTimer = null;
   let activeHoldTimer = null;
   const setSaveQueues = new Map();
+  const expandedSetIds = new Set();
 
   function playRestChime() {
     try {
@@ -258,6 +259,7 @@
       if (activeSession.id !== prevId) {
         activeExIndex = firstIncompleteIndex(activeSession);
         workoutSubView = "overview";
+        expandedSetIds.clear();
       } else if (activeExIndex >= activeSession.exercises.length) {
         activeExIndex = Math.max(0, activeSession.exercises.length - 1);
       }
@@ -268,6 +270,7 @@
     } else {
       activeExIndex = 0;
       workoutSubView = "overview";
+      expandedSetIds.clear();
       if (HG.hrm) await HG.hrm.unbindSession(true);
       await HG.renderStartView(root);
     }
@@ -452,6 +455,7 @@
     const openExercise = (idx) => {
       activeExIndex = idx;
       workoutSubView = "exercise";
+      expandedSetIds.clear();
       renderActiveSession(root);
       window.scrollTo({ top: 0, behavior: "instant" });
     };
@@ -537,14 +541,15 @@
 
     HG.$("backToOverviewBtn").addEventListener("click", () => {
       workoutSubView = "overview";
+      expandedSetIds.clear();
       renderActiveSession(root);
       window.scrollTo({ top: 0, behavior: "instant" });
     });
     HG.$("exPrevBtn").addEventListener("click", () => {
-      if (activeExIndex > 0) { activeExIndex -= 1; renderActiveSession(root); }
+      if (activeExIndex > 0) { activeExIndex -= 1; expandedSetIds.clear(); renderActiveSession(root); }
     });
     HG.$("exNextBtn").addEventListener("click", () => {
-      if (activeExIndex < totalEx - 1) { activeExIndex += 1; renderActiveSession(root); }
+      if (activeExIndex < totalEx - 1) { activeExIndex += 1; expandedSetIds.clear(); renderActiveSession(root); }
     });
 
     const wrap = HG.$("sessionExercisesWrap");
@@ -568,9 +573,11 @@
       if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         if (dx < 0 && activeExIndex < totalEx - 1) {
           activeExIndex += 1;
+          expandedSetIds.clear();
           renderActiveSession(root);
         } else if (dx > 0 && activeExIndex > 0) {
           activeExIndex -= 1;
+          expandedSetIds.clear();
           renderActiveSession(root);
         }
       }
@@ -629,6 +636,7 @@
           setTimeout(() => {
             if (activeSession && activeSession.id === s.id) {
               activeExIndex = targetIdx;
+              expandedSetIds.clear();
               renderActiveSession(root);
             }
           }, delay);
@@ -642,6 +650,7 @@
           setTimeout(() => {
             if (activeSession && activeSession.id === s.id && isExerciseComplete(ex)) {
               activeExIndex = fallbackIdx;
+              expandedSetIds.clear();
               renderActiveSession(root);
             }
           }, 450);
@@ -858,6 +867,49 @@
     });
   }
 
+  function formatCompletedSetSummary(ex, st, barW = 0) {
+    const fmtReps = (n) => `${n} ${n === 1 ? "rep" : "reps"}`;
+    const isTimed = ex.load_type === "timed";
+    const isBodyweight = !isTimed && (ex.load_type === "bodyweight" || ex.equipment_category === "bodyweight");
+    const effW = (w, done) => (w != null && w > 0 ? w : (done && barW > 0 ? barW : (w ?? 0)));
+
+    if (isTimed) {
+      if (ex.laterality === "unilateral") {
+        const lw = st.left_weight_lb ? `+${st.left_weight_lb}lb · ` : "";
+        const rw = st.right_weight_lb ? `+${st.right_weight_lb}lb · ` : "";
+        return `L ${lw}${HG.fmtDuration(st.left_reps ?? 0)} · R ${rw}${HG.fmtDuration(st.right_reps ?? 0)}`;
+      }
+      const w = st.weight_lb ? `+${st.weight_lb}lb · ` : "";
+      return `${w}${HG.fmtDuration(st.reps ?? 0)}`;
+    }
+    if (isBodyweight) {
+      if (ex.laterality === "unilateral") {
+        const lw = Number(st.left_weight_lb || 0);
+        const rw = Number(st.right_weight_lb || 0);
+        const lr = st.left_reps ?? 0;
+        const rr = st.right_reps ?? 0;
+        const lPart = lw > 0 ? `+${lw}lb×${lr}` : fmtReps(lr);
+        const rPart = rw > 0 ? `+${rw}lb×${rr}` : fmtReps(rr);
+        return `L ${lPart} · R ${rPart}`;
+      }
+      const w = Number(st.weight_lb || 0);
+      const r = st.reps ?? 0;
+      return w > 0 ? `+${w} lb × ${r}` : fmtReps(r);
+    }
+    if (ex.laterality === "unilateral") {
+      const lw = effW(st.left_weight_lb, st.left_done);
+      const rw = effW(st.right_weight_lb, st.right_done);
+      const lr = st.left_reps ?? 0;
+      const rr = st.right_reps ?? 0;
+      if (lw === rw && lr === rr) {
+        return `L/R ${lw} lb × ${lr}`;
+      }
+      return `L ${lw}lb×${lr} · R ${rw}lb×${rr}`;
+    }
+    const w = effW(st.weight_lb, st.done);
+    return `${w} lb × ${st.reps ?? 0}`;
+  }
+
   function buildSetRow(sessionId, ex, st, onCompleted, workNum = null) {
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
@@ -897,6 +949,30 @@
     const makeGhostInput = () => document.createElement("input");
     const displayNum = workNum ?? st.set_number;
     const setTitle = st.is_warmup ? "Warm-up" : `Set #${displayNum}${st.is_extra ? "+" : ""}`;
+    const setComplete = isSetComplete(ex, st);
+    if (setComplete && !expandedSetIds.has(st.id)) {
+      const collapsed = document.createElement("button");
+      collapsed.type = "button";
+      collapsed.className = "set-row set-row-collapsed done-row" + (st.is_warmup ? " warmup-row" : "");
+      collapsed.setAttribute("aria-expanded", "false");
+      collapsed.title = "Tap to edit set";
+      const summary = formatCompletedSetSummary(ex, st, barW);
+      collapsed.innerHTML = `
+        <span class="set-collapsed-left">
+          <span class="set-collapsed-check" aria-hidden="true">✓</span>
+          <strong class="small">${setTitle}</strong>
+        </span>
+        <span class="set-collapsed-right">
+          <span class="set-collapsed-summary">${HG.escapeHtml(summary)}</span>
+          <span class="set-collapsed-chev" aria-hidden="true">▾</span>
+        </span>
+      `;
+      collapsed.addEventListener("click", () => {
+        expandedSetIds.add(st.id);
+        collapsed.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+      });
+      return collapsed;
+    }
     const lpSets = ex.last_performance?.sets || [];
     const prevSet = !st.is_warmup ? (lpSets[displayNum - 1] || lpSets[lpSets.length - 1] || null) : null;
     const prevHint = prevSet
@@ -948,7 +1024,7 @@
             </div>`
           : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${initRWVal}"${tab}>`;
       row.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
+        <div class="set-row-head${bothDone ? " collapsible" : ""}"${bothDone ? ' title="Tap to collapse"' : ""} style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <strong class="small">${setTitle}</strong>
             <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
@@ -1026,6 +1102,7 @@
         row.classList.toggle("done-row", st.left_done && st.right_done);
         refreshVolumeDisplay();
         if (triggerRest && st.left_done && st.right_done) {
+          expandedSetIds.delete(st.id);
           const step = st.is_warmup ? null : resolveGroupStep(activeSession, activeExIndex);
           const shouldRest = step ? step.shouldRest : true;
           if (isSessionComplete(activeSession)) {
@@ -1176,6 +1253,15 @@
           save(true, true).finally(() => { skipChange = false; });
         }
       });
+      const uniHead = row.querySelector(".set-row-head");
+      if (uniHead) {
+        uniHead.addEventListener("click", (e) => {
+          if (!(st.left_done && st.right_done)) return;
+          if (e.target.closest("button, a, input, select, textarea, label")) return;
+          expandedSetIds.delete(st.id);
+          row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+        });
+      }
       lBtn.addEventListener("click", () => {
         const timedSecs = isTimed ? commitActiveHoldTimer(lTimerBtn) : null;
         if (timedSecs != null) {
@@ -1186,7 +1272,15 @@
           st.left_done = !st.left_done;
         }
         lBtn.classList.toggle("checked", st.left_done);
-        if (uniWeightPickerEl) uniWeightPickerEl.hidden = Boolean(st.left_done && st.right_done);
+        const nowBothDone = Boolean(st.left_done && st.right_done);
+        if (!nowBothDone) {
+          expandedSetIds.delete(st.id);
+          if (uniHead) {
+            uniHead.classList.remove("collapsible");
+            uniHead.removeAttribute("title");
+          }
+        }
+        if (uniWeightPickerEl) uniWeightPickerEl.hidden = nowBothDone;
         save(st.left_done);
       });
       rBtn.addEventListener("click", () => {
@@ -1199,7 +1293,15 @@
           st.right_done = !st.right_done;
         }
         rBtn.classList.toggle("checked", st.right_done);
-        if (uniWeightPickerEl) uniWeightPickerEl.hidden = Boolean(st.left_done && st.right_done);
+        const nowBothDone = Boolean(st.left_done && st.right_done);
+        if (!nowBothDone) {
+          expandedSetIds.delete(st.id);
+          if (uniHead) {
+            uniHead.classList.remove("collapsible");
+            uniHead.removeAttribute("title");
+          }
+        }
+        if (uniWeightPickerEl) uniWeightPickerEl.hidden = nowBothDone;
         save(st.right_done);
       });
       const wBtn = row.querySelector(".warmup-btn");
@@ -1212,6 +1314,8 @@
         await renderWorkoutView();
       });
       row.querySelector(".del-set-btn").addEventListener("click", async () => {
+        if (!(await HG.confirmDialog(`Remove ${setTitle}?`, { title: "Remove Set", confirmLabel: "Remove", danger: true }))) return;
+        expandedSetIds.delete(st.id);
         await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, { method: "DELETE" });
         await renderWorkoutView();
       });
@@ -1246,7 +1350,7 @@
       ? (hideWeight ? "bi-main timed-bw-main" : "bi-main timed-main")
       : (hideWeight ? "bi-main bw-main" : "bi-main");
     row.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
+      <div class="set-row-head${st.done ? " collapsible" : ""}"${st.done ? ' title="Tap to collapse"' : ""} style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <strong class="small">${setTitle}</strong>
           <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
@@ -1389,6 +1493,7 @@
       row.classList.toggle("done-row", st.done);
       refreshVolumeDisplay();
       if (triggerRest && st.done) {
+        expandedSetIds.delete(st.id);
         const step = st.is_warmup ? null : resolveGroupStep(activeSession, activeExIndex);
         const shouldRest = step ? step.shouldRest : true;
         if (isSessionComplete(activeSession)) {
@@ -1438,6 +1543,15 @@
         save(true, true).finally(() => { skipChange = false; });
       }
     });
+    const biHead = row.querySelector(".set-row-head");
+    if (biHead) {
+      biHead.addEventListener("click", (e) => {
+        if (!st.done) return;
+        if (e.target.closest("button, a, input, select, textarea, label")) return;
+        expandedSetIds.delete(st.id);
+        row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+      });
+    }
     dBtn.addEventListener("click", () => {
       const timedSecs = isTimed ? commitActiveHoldTimer(bTimerBtn) : null;
       if (timedSecs != null) {
@@ -1450,6 +1564,11 @@
       dBtn.classList.toggle("checked", st.done);
       if (pickerEl) pickerEl.hidden = st.done;
       if (!st.done) {
+        expandedSetIds.delete(st.id);
+        if (biHead) {
+          biHead.classList.remove("collapsible");
+          biHead.removeAttribute("title");
+        }
         if (wInp) wInp.removeAttribute("tabindex");
         rInp.removeAttribute("tabindex");
       }
@@ -1465,6 +1584,8 @@
       await renderWorkoutView();
     });
     row.querySelector(".del-set-btn").addEventListener("click", async () => {
+      if (!(await HG.confirmDialog(`Remove ${setTitle}?`, { title: "Remove Set", confirmLabel: "Remove", danger: true }))) return;
+      expandedSetIds.delete(st.id);
       await HG.api(`api/sessions/${sessionId}/sets/${st.id}`, { method: "DELETE" });
       await renderWorkoutView();
     });
