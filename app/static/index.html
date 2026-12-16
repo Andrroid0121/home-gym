@@ -215,9 +215,6 @@
 
       <section class="tab-pane" id="pane-workoutprefs" hidden>
         <div class="panel">
-          <div class="panel-head">
-            <h3>Display &amp; Rest Timer</h3>
-          </div>
           <div class="panel-body pref-list">
             <div class="pref-item">
               <label class="hr-toggle-row">
@@ -231,46 +228,6 @@
                 This browser doesn't support keeping the screen awake (requires a recent Chrome, Edge, Safari, or Firefox over HTTPS).
               </div>
             </div>
-            <div class="pref-item">
-              <label class="hr-toggle-row">
-                <div class="info">
-                  <strong>Auto-Start Rest Timer</strong>
-                  <span class="muted small">Start the rest countdown automatically when you check off a set.</span>
-                </div>
-                <input id="autoStartRestToggle" type="checkbox">
-              </label>
-            </div>
-            <div class="pref-item">
-              <div class="pref-control-row">
-                <div class="info">
-                  <strong>Rest Timer Alerts</strong>
-                  <span class="muted small">How to notify you when rest or a timed hold finishes.</span>
-                </div>
-                <select id="restAlertModeSelect" aria-label="Rest timer alerts">
-                  <option value="sound_vibrate">Sound &amp; Vibrate</option>
-                  <option value="sound">Sound only</option>
-                  <option value="vibrate">Vibrate only</option>
-                  <option value="silent">Silent</option>
-                </select>
-              </div>
-            </div>
-            <div class="pref-item">
-              <div class="pref-control-row">
-                <div class="info">
-                  <strong>Default Rest Time (sec)</strong>
-                  <span class="muted small">Pre-filled rest duration when adding an exercise mid-workout.</span>
-                </div>
-                <input id="defaultRestSecInput" type="number" min="0" max="600" step="5" aria-label="Default rest time in seconds">
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <h3>Logging Behavior</h3>
-          </div>
-          <div class="panel-body pref-list">
             <div class="pref-item">
               <label class="hr-toggle-row">
                 <div class="info">
@@ -297,6 +254,42 @@
                 </div>
                 <input id="autoAdvanceToggle" type="checkbox">
               </label>
+            </div>
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Timed Hold Alerts</strong>
+                  <span class="muted small">Play a chime when a timed hold reaches its target duration.</span>
+                </div>
+                <input id="timedAlertsToggle" type="checkbox">
+              </label>
+            </div>
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Auto-Start Rest Timer</strong>
+                  <span class="muted small">Start the rest countdown automatically when you check off a set.</span>
+                </div>
+                <input id="autoStartRestToggle" type="checkbox">
+              </label>
+            </div>
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Rest Timer Alerts</strong>
+                  <span class="muted small">Play a chime when the rest countdown finishes.</span>
+                </div>
+                <input id="restAlertsToggle" type="checkbox">
+              </label>
+            </div>
+            <div class="pref-item">
+              <div class="pref-control-row">
+                <div class="info">
+                  <strong>Default Rest Time (sec)</strong>
+                  <span class="muted small">Pre-filled rest duration when adding an exercise mid-workout.</span>
+                </div>
+                <input id="defaultRestSecInput" class="pref-num-input" type="number" min="0" max="600" step="5" aria-label="Default rest time in seconds">
+              </div>
             </div>
           </div>
         </div>

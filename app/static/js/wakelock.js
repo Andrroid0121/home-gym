@@ -78,9 +78,9 @@
 
   // Device-local workout preferences (stored in localStorage)
   const WORKOUT_PREFS_KEY = "hg_workout_prefs";
-  const VALID_ALERT_MODES = new Set(["sound_vibrate", "sound", "vibrate", "silent"]);
   const WORKOUT_PREF_DEFAULTS = {
-    restAlertMode: "sound_vibrate",
+    restAlertsEnabled: true,
+    timedAlertsEnabled: true,
     autoStartRest: true,
     defaultRestSec: 90,
     autoAdvanceExercise: true,
@@ -89,9 +89,6 @@
   };
 
   function sanitizePref(key, val) {
-    if (key === "restAlertMode") {
-      return VALID_ALERT_MODES.has(val) ? val : WORKOUT_PREF_DEFAULTS.restAlertMode;
-    }
     if (key === "defaultRestSec") {
       const n = parseInt(val, 10);
       return Number.isFinite(n) ? Math.max(0, Math.min(600, n)) : WORKOUT_PREF_DEFAULTS.defaultRestSec;

@@ -25,36 +25,31 @@
     return HG.workoutPrefs ? HG.workoutPrefs.get(key) : fallback;
   }
 
-  function playRestChime() {
-    const mode = workoutPref("restAlertMode", "sound_vibrate");
-    if (mode === "silent") return;
-    if (mode === "sound_vibrate" || mode === "vibrate") {
-      try {
-        if (navigator.vibrate) navigator.vibrate([160, 80, 160]);
-      } catch (_) {}
-    }
-    if (mode === "sound_vibrate" || mode === "sound") {
-      try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        const ctx = new Ctx();
-        const now = ctx.currentTime;
-        [880, 1174.66].forEach((freq, i) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(freq, now + i * 0.16);
-          gain.gain.setValueAtTime(0.001, now + i * 0.16);
-          gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.16 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.22);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now + i * 0.16);
-          osc.stop(now + i * 0.16 + 0.24);
-        });
-        setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
-      } catch (_) {}
-    }
+  function playRestChime(prefKey = "restAlertsEnabled") {
+    if (!workoutPref(prefKey, true)) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate([160, 80, 160]);
+    } catch (_) {}
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      [880, 1174.66].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.16);
+        gain.gain.setValueAtTime(0.001, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.16 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.24);
+      });
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
+    } catch (_) {}
   }
 
   function isSetComplete(ex, st) {
@@ -884,7 +879,7 @@
         if (targetInput) targetInput.value = String(elapsed);
         if (!chimed && targetMinSec > 0 && elapsed >= targetMinSec) {
           chimed = true;
-          playRestChime();
+          playRestChime("timedAlertsEnabled");
         }
       }, 250);
       activeHoldTimer = { btn, targetInput, startMs, intervalId, onCommit: onCommit || onFinish };

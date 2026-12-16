@@ -77,7 +77,8 @@
 
     const prefs = HG.workoutPrefs ? HG.workoutPrefs.getAll() : {};
     HG.$("autoStartRestToggle").checked = prefs.autoStartRest !== false;
-    HG.$("restAlertModeSelect").value = prefs.restAlertMode || "sound_vibrate";
+    HG.$("restAlertsToggle").checked = prefs.restAlertsEnabled !== false;
+    HG.$("timedAlertsToggle").checked = prefs.timedAlertsEnabled !== false;
     HG.$("defaultRestSecInput").value = String(prefs.defaultRestSec ?? 90);
     HG.$("collapseCompletedToggle").checked = prefs.collapseCompletedSets !== false;
     HG.$("autoFillNextToggle").checked = prefs.autoFillNextSet !== false;
@@ -92,8 +93,11 @@
   HG.$("autoStartRestToggle").addEventListener("change", (e) => {
     if (HG.workoutPrefs) HG.workoutPrefs.set("autoStartRest", e.target.checked);
   });
-  HG.$("restAlertModeSelect").addEventListener("change", (e) => {
-    if (HG.workoutPrefs) HG.workoutPrefs.set("restAlertMode", e.target.value);
+  HG.$("restAlertsToggle").addEventListener("change", (e) => {
+    if (HG.workoutPrefs) HG.workoutPrefs.set("restAlertsEnabled", e.target.checked);
+  });
+  HG.$("timedAlertsToggle").addEventListener("change", (e) => {
+    if (HG.workoutPrefs) HG.workoutPrefs.set("timedAlertsEnabled", e.target.checked);
   });
   HG.$("defaultRestSecInput").addEventListener("change", (e) => {
     if (!HG.workoutPrefs) return;
