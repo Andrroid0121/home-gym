@@ -208,3 +208,108 @@ def test_session_hr_samples_summary_and_history(app_ctx):
     hr_off = member.get("/api/stats/heart-rate?days=30").get_json()
     assert hr_off["hr_enabled"] is False
     assert hr_off["session_count"] == 0
+
+
+def test_set_completed_elapsed_sec_and_mcp_hr_correlation(app_ctx):
+    """Completing a set records pause-adjusted completed_elapsed_sec and MCP exposes it with per-set HR."""
+    from datetime import datetime, timedelta
+    import json
+    from app.database import get_gdb
+    from tests.conftest import setup_admin_and_member
+
+    _admin, member, _alex_id = setup_admin_and_member(app_ctx)
+    member.put("/api/hr/profile", json={"hr_enabled": True, "hr_max": 200, "age": 30, "body_weight_lb": 180})
+
+    # Find a bilateral exercise
+    exs = member.get("/api/exercises").get_json()["exercises"]
+    bi_ex = next(e for e in exs if e["laterality"] == "bilateral")
+
+    # Start a live session and add the exercise
+    sess = member.post("/api/sessions/start", json={"title": "HR Effort Test"}).get_json()
+    sid = sess["id"]
+    sess = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bi_ex["id"], "sets": 2}).get_json()
+    set1_id = sess["exercises"][0]["sets"][0]["id"]
+
+    # Backdate started_at by 180s and set paused_sec=60s -> effective elapsed_sec should be ~120s
+    with app_ctx.app_context():
+        gdb = get_gdb()
+        backdated = (datetime.now() - timedelta(seconds=180)).isoformat(timespec="seconds")
+        gdb.execute("UPDATE workout_sessions SET started_at=?, paused_sec=60 WHERE id=?", (backdated, sid))
+        gdb.commit()
+
+    # Mark set 1 done -> completed_elapsed_sec should be ~120s (within a few seconds)
+    patch_res = member.patch(
+        f"/api/sessions/{sid}/sets/{set1_id}",
+        json={"weight_lb": 135, "reps": 8, "done": True},
+    )
+    assert patch_res.status_code == 200
+    pdata = patch_res.get_json()
+    t_comp = pdata["completed_elapsed_sec"]
+    assert t_comp is not None and 115 <= t_comp <= 125
+
+    # Editing weight/reps while already done preserves completed_elapsed_sec
+    edit_res = member.patch(
+        f"/api/sessions/{sid}/sets/{set1_id}",
+        json={"weight_lb": 140, "reps": 8, "done": True},
+    )
+    assert edit_res.get_json()["completed_elapsed_sec"] == t_comp
+
+    # Post HR samples around t_comp
+    hr_res = member.post(
+        f"/api/sessions/{sid}/hr-samples",
+        json={
+            "samples": [
+                {"elapsed_sec": t_comp - 30, "bpm": 120},
+                {"elapsed_sec": t_comp - 10, "bpm": 145},
+                {"elapsed_sec": t_comp, "bpm": 162},
+                {"elapsed_sec": t_comp + 10, "bpm": 168},
+                {"elapsed_sec": t_comp + 60, "bpm": 110},
+            ]
+        },
+    )
+    assert hr_res.status_code == 200
+
+    # Create MCP token for member and verify get_active_session includes live HR & set timing
+    tok = member.post("/api/account/mcp/tokens", json={"label": "ai-coach"}).get_json()["secret"]
+    active_mcp = member.post(
+        "/mcp",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "get_active_session", "arguments": {}},
+        },
+    )
+    assert active_mcp.status_code == 200
+    active_payload = json.loads(active_mcp.get_json()["result"]["content"][0]["text"])["active"]
+    assert active_payload["exercises"][0]["sets"][0]["completed_elapsed_sec"] == t_comp
+    assert active_payload["exercises"][0]["sets"][1]["completed_elapsed_sec"] is None
+    assert "hr" not in active_payload["exercises"][0]["sets"][1]
+
+    # End session and verify get_session_detail via /mcp
+    end_res = member.post(f"/api/sessions/{sid}/end", json={"notes": ""})
+    assert end_res.status_code == 200
+
+    mcp_res = member.post(
+        "/mcp",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "get_session_detail", "arguments": {"session_id": sid}},
+        },
+    )
+    assert mcp_res.status_code == 200
+    payload = json.loads(mcp_res.get_json()["result"]["content"][0]["text"])
+    assert len(payload["hr_samples"]) == 5
+    assert len(payload["hr_zones_def"]) == 5
+
+    st1 = payload["exercises"][0]["sets"][0]
+    assert st1["completed_elapsed_sec"] == t_comp
+    assert st1["hr"]["at_completion_bpm"] == 162
+    assert st1["hr"]["peak_bpm"] == 168
+    assert st1["hr"]["avg_bpm"] == 149  # round((120+145+162+168)/4)
+    assert st1["hr"]["peak_zone"] == 4  # 168 bpm in 200 max -> 84% -> Zone 4
+

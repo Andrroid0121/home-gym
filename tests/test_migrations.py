@@ -61,10 +61,12 @@ def test_v0_to_v1_database_migration_preserves_existing_admin(tmp_path, monkeypa
     gc2 = sqlite3.connect(data_dir / "gym.db")
     assert gc2.execute("SELECT value FROM settings WHERE key='keep_me'").fetchone()[0] == "yes"
     assert gc2.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] >= 40
-    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 21
+    assert gc2.execute("PRAGMA user_version").fetchone()[0] == 22
     assert gc2.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='session_hr_samples'").fetchone() is not None
     sess_cols = {r[1] for r in gc2.execute("PRAGMA table_info(workout_sessions)").fetchall()}
     assert {"gross_calories", "hr_resting"}.issubset(sess_cols)
+    set_cols = {r[1] for r in gc2.execute("PRAGMA table_info(session_sets)").fetchall()}
+    assert "completed_elapsed_sec" in set_cols
     gc2.close()
 
 

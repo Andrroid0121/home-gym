@@ -1,4 +1,5 @@
 """Database initialization, migrations, stock exercise seeding, and per-request connections."""
+from datetime import datetime
 import json
 
 from flask import g
@@ -139,6 +140,7 @@ CREATE TABLE IF NOT EXISTS session_sets (
     right_done INTEGER NOT NULL DEFAULT 0,
     notes TEXT NOT NULL DEFAULT '',
     completed_at TEXT,
+    completed_elapsed_sec INTEGER,
     FOREIGN KEY (session_exercise_id) REFERENCES session_exercises(id) ON DELETE CASCADE
 );
 
@@ -691,6 +693,35 @@ def _step_21_tracked_workouts(conn):
     )
 
 
+def _step_22_set_completed_elapsed_sec(conn):
+    """Add pause-adjusted completed_elapsed_sec to session_sets and backfill unpaused historical sets."""
+    ss_cols = {r[1] for r in conn.execute("PRAGMA table_info(session_sets)").fetchall()}
+    if "completed_elapsed_sec" not in ss_cols:
+        conn.execute("ALTER TABLE session_sets ADD COLUMN completed_elapsed_sec INTEGER")
+    rows = conn.execute(
+        "SELECT ss.id, ss.completed_at, ws.started_at, ws.ended_at, ws.duration_sec, COALESCE(ws.paused_sec, 0) AS paused_sec "
+        "FROM session_sets ss "
+        "JOIN session_exercises se ON se.id = ss.session_exercise_id "
+        "JOIN workout_sessions ws ON ws.id = se.session_id "
+        "WHERE ss.completed_at IS NOT NULL AND ss.completed_elapsed_sec IS NULL"
+    ).fetchall()
+    for r in rows:
+        if int(r["paused_sec"] or 0) != 0:
+            continue
+        try:
+            started_dt = datetime.fromisoformat(r["started_at"])
+            comp_dt = datetime.fromisoformat(r["completed_at"])
+        except (TypeError, ValueError):
+            continue
+        delta = int((comp_dt - started_dt).total_seconds())
+        if delta < 0:
+            continue
+        dur = int(r["duration_sec"] or 0)
+        if r["ended_at"] and dur > 0 and delta > dur:
+            delta = dur
+        conn.execute("UPDATE session_sets SET completed_elapsed_sec=? WHERE id=?", (delta, r["id"]))
+
+
 GYM_STEPS = (
     _step_1_gym_v1,
     _step_2_notes_and_urls,
@@ -713,6 +744,7 @@ GYM_STEPS = (
     _step_19_heart_rate,
     _step_20_hr_calories_and_resting,
     _step_21_tracked_workouts,
+    _step_22_set_completed_elapsed_sec,
 )
 
 # Curated stock exercise library:

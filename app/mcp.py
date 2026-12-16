@@ -266,7 +266,7 @@ TOOLS = [
     {
         "name": "get_recent_sessions",
         "admin_only": False,
-        "description": "List recent completed workout sessions.",
+        "description": "List recent completed workout sessions (including duration, volume, and heart rate summary when recorded).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -278,11 +278,12 @@ TOOLS = [
     {
         "name": "get_session_detail",
         "admin_only": False,
-        "description": "Get full exercise-by-exercise and set-by-set details (including weights, reps, L/R sides, and notes) for a specific session.",
+        "description": "Get full exercise-by-exercise and set-by-set details (including weights, reps, L/R sides, notes, set completion timing completed_elapsed_sec/completed_at, per-set HR context, and session hr_samples/hr_zones_def when HR was recorded) for a specific session.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "session_id": {"type": "integer"},
+                "include_hr_samples": {"type": "boolean", "description": "Include heart rate timeline (hr_samples), zone definitions (hr_zones_def), and per-set HR summaries (default true)."},
                 "client_username": {"type": "string", "description": "Optional assigned client username (for trainers)."},
             },
             "required": ["session_id"],
@@ -291,7 +292,7 @@ TOOLS = [
     {
         "name": "get_active_session",
         "admin_only": False,
-        "description": "Check if a live workout session is currently in progress and return its exercises and sets.",
+        "description": "Check if a live workout session is currently in progress and return its exercises, sets (with completed_elapsed_sec and per-set HR context), and live hr_samples when HR is recorded.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -665,7 +666,7 @@ def _call_tool(adb, gdb, actor, name, args):
         tid = _resolve_mcp_target(adb, actor, args)
         limit = max(1, min(50, int(args.get("limit", 10))))
         rows = gdb.execute(
-            "SELECT id, title, started_at, ended_at, duration_sec, total_volume_lb, notes "
+            "SELECT id, title, started_at, ended_at, duration_sec, total_volume_lb, avg_hr, max_hr, est_calories, notes "
             "FROM workout_sessions WHERE user_id=? AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT ?",
             (tid, limit),
         ).fetchall()
@@ -678,7 +679,8 @@ def _call_tool(adb, gdb, actor, name, args):
             raise LookupError("Session not found.")
         if sess["user_id"] != tid:
             raise PermissionError("Not allowed to view that session.")
-        return hydrate_session(gdb, adb, sess)
+        include_hr = bool(args.get("include_hr_samples", True))
+        return hydrate_session(gdb, adb, sess, include_hr_samples=include_hr)
 
     if name == "get_active_session":
         tid = _resolve_mcp_target(adb, actor, args)
@@ -686,7 +688,7 @@ def _call_tool(adb, gdb, actor, name, args):
             "SELECT * FROM workout_sessions WHERE user_id=? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
             (tid,),
         ).fetchone()
-        return {"active": hydrate_session(gdb, adb, sess) if sess else None}
+        return {"active": hydrate_session(gdb, adb, sess, include_hr_samples=True) if sess else None}
 
     if name == "list_clients":
         clients = get_trainer_clients(adb, actor["id"]) if (actor["is_trainer"] or actor["is_admin"]) else []

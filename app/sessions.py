@@ -8,6 +8,7 @@ from app.database import get_adb, get_gdb
 from app.hr import (
     MAX_BPM,
     MIN_BPM,
+    classify_zone,
     compute_zones,
     downsample_hr_samples,
     get_user_hr_profile,
@@ -145,6 +146,41 @@ def _user_names_map(adb):
     return {r["id"]: r["display_name"] for r in rows}
 
 
+def _session_elapsed_sec(sess_row):
+    """Return pause-adjusted elapsed seconds into a workout session."""
+    if sess_row["ended_at"] is not None:
+        return int(sess_row["duration_sec"] or 0)
+    paused_at = sess_row["paused_at"] if "paused_at" in sess_row.keys() else None
+    paused_sec = int(sess_row["paused_sec"] or 0) if "paused_sec" in sess_row.keys() else 0
+    try:
+        started_dt = datetime.fromisoformat(sess_row["started_at"])
+        ref_dt = datetime.fromisoformat(paused_at) if paused_at else datetime.now()
+        return max(0, int((ref_dt - started_dt).total_seconds()) - paused_sec)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _summarize_set_hr(hr_pairs, elapsed_sec, zones):
+    """Summarize HR around a set's completion time: window [t-45s, t+15s] plus nearest reading within ±15s."""
+    if elapsed_sec is None or not hr_pairs:
+        return None
+    t0 = int(elapsed_sec)
+    window = [(t, bpm) for t, bpm in hr_pairs if t0 - 45 <= t <= t0 + 15]
+    if not window:
+        return None
+    bpms = [bpm for _, bpm in window]
+    peak_bpm = max(bpms)
+    avg_bpm = int(round(sum(bpms) / len(bpms)))
+    near = [(abs(t - t0), bpm) for t, bpm in window if abs(t - t0) <= 15]
+    at_completion_bpm = min(near, key=lambda pair: pair[0])[1] if near else None
+    return {
+        "at_completion_bpm": at_completion_bpm,
+        "peak_bpm": peak_bpm,
+        "avg_bpm": avg_bpm,
+        "peak_zone": classify_zone(peak_bpm, zones),
+    }
+
+
 def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_samples=False):
     names = _user_names_map(adb)
     se_rows = gdb.execute(
@@ -187,6 +223,7 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
                 "notes": s["notes"] if "notes" in s.keys() else "",
                 "volume_lb": vol,
                 "completed_at": s["completed_at"],
+                "completed_elapsed_sec": s["completed_elapsed_sec"] if "completed_elapsed_sec" in s.keys() else None,
             })
         se_bar_w = se["bar_weight_lb"] if "bar_weight_lb" in se.keys() and se["bar_weight_lb"] is not None else _barbell_weight_for_exercise(gdb, se)
         try:
@@ -334,16 +371,7 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
 
     paused_at = sess_row["paused_at"] if "paused_at" in sess_row.keys() else None
     paused_sec = int(sess_row["paused_sec"] or 0) if "paused_sec" in sess_row.keys() else 0
-
-    if sess_row["ended_at"] is not None:
-        elapsed_sec = int(sess_row["duration_sec"] or 0)
-    else:
-        try:
-            started_dt = datetime.fromisoformat(sess_row["started_at"])
-            ref_dt = datetime.fromisoformat(paused_at) if paused_at else datetime.now()
-            elapsed_sec = max(0, int((ref_dt - started_dt).total_seconds()) - paused_sec)
-        except ValueError:
-            elapsed_sec = 0
+    elapsed_sec = _session_elapsed_sec(sess_row)
 
     try:
         hr_zones = json.loads(sess_row["hr_zones_json"] or "{}") if "hr_zones_json" in sess_row.keys() else {}
@@ -383,7 +411,19 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
         result["hr_samples"] = downsample_hr_samples(hr_rows)
         prof = get_user_hr_profile(gdb, sess_row["user_id"])
         sess_rest = result["hr_resting"] if result["hr_resting"] is not None else prof["hr_resting"]
-        result["hr_zones_def"] = compute_zones(prof["hr_max"], sess_rest, prof["age"])
+        zones_def = compute_zones(prof["hr_max"], sess_rest, prof["age"])
+        result["hr_zones_def"] = zones_def
+        hr_pairs = [
+            (int(r["elapsed_sec"]), int(r["bpm"]))
+            for r in hr_rows
+            if MIN_BPM <= int(r["bpm"]) <= MAX_BPM
+        ]
+        if hr_pairs:
+            for ex_obj in exercises:
+                for st_obj in ex_obj["sets"]:
+                    set_hr = _summarize_set_hr(hr_pairs, st_obj.get("completed_elapsed_sec"), zones_def)
+                    if set_hr is not None:
+                        st_obj["hr"] = set_hr
     return result
 
 
@@ -994,6 +1034,8 @@ def register_session_routes(app):
         notes = _clean_text(body["notes"], 200) if "notes" in body else cur_notes
         was_warmup = 1 if set_is_warmup(row) else 0
         is_warmup = (1 if body["is_warmup"] else 0) if "is_warmup" in body else was_warmup
+        is_live = sess["ended_at"] is None
+        cur_elapsed = row["completed_elapsed_sec"] if "completed_elapsed_sec" in row.keys() else None
         if row["laterality"] == "unilateral":
             lw = _opt_float(body["left_weight_lb"]) if "left_weight_lb" in body else row["left_weight_lb"]
             lr = _opt_int(body["left_reps"]) if "left_reps" in body else row["left_reps"]
@@ -1006,13 +1048,21 @@ def register_session_routes(app):
             if bar_w and rd and (rw is None or rw == 0):
                 rw = bar_w
             done_flag = 1 if (ld and rd) else 0
-            completed_at = row["completed_at"] or (now_iso() if (ld or rd) else None)
+            was_both = bool(row["left_done"] and row["right_done"])
+            now_both = bool(ld and rd)
             if not (ld or rd):
                 completed_at = None
+                completed_elapsed_sec = None
+            elif now_both and not was_both:
+                completed_at = now_iso()
+                completed_elapsed_sec = _session_elapsed_sec(sess) if is_live else cur_elapsed
+            else:
+                completed_at = row["completed_at"] or now_iso()
+                completed_elapsed_sec = cur_elapsed if cur_elapsed is not None else (_session_elapsed_sec(sess) if is_live else None)
             gdb.execute(
                 "UPDATE session_sets SET is_warmup=?, left_weight_lb=?, left_reps=?, left_done=?, "
-                "right_weight_lb=?, right_reps=?, right_done=?, done=?, notes=?, completed_at=? WHERE id=?",
-                (is_warmup, lw, lr, ld, rw, rr, rd, done_flag, notes, completed_at, set_id),
+                "right_weight_lb=?, right_reps=?, right_done=?, done=?, notes=?, completed_at=?, completed_elapsed_sec=? WHERE id=?",
+                (is_warmup, lw, lr, ld, rw, rr, rd, done_flag, notes, completed_at, completed_elapsed_sec, set_id),
             )
         else:
             w = _opt_float(body["weight_lb"]) if "weight_lb" in body else row["weight_lb"]
@@ -1020,12 +1070,18 @@ def register_session_routes(app):
             d = (1 if body["done"] else 0) if "done" in body else row["done"]
             if bar_w and d and (w is None or w == 0):
                 w = bar_w
-            completed_at = row["completed_at"] or (now_iso() if d else None)
             if not d:
                 completed_at = None
+                completed_elapsed_sec = None
+            elif not row["done"]:
+                completed_at = now_iso()
+                completed_elapsed_sec = _session_elapsed_sec(sess) if is_live else cur_elapsed
+            else:
+                completed_at = row["completed_at"] or now_iso()
+                completed_elapsed_sec = cur_elapsed
             gdb.execute(
-                "UPDATE session_sets SET is_warmup=?, weight_lb=?, reps=?, done=?, notes=?, completed_at=? WHERE id=?",
-                (is_warmup, w, r, d, notes, completed_at, set_id),
+                "UPDATE session_sets SET is_warmup=?, weight_lb=?, reps=?, done=?, notes=?, completed_at=?, completed_elapsed_sec=? WHERE id=?",
+                (is_warmup, w, r, d, notes, completed_at, completed_elapsed_sec, set_id),
             )
 
         # Warm-up sets never count toward working sets during an active session:
@@ -1089,6 +1145,8 @@ def register_session_routes(app):
             "left_done": bool(updated["left_done"]),
             "right_done": bool(updated["right_done"]),
             "notes": updated["notes"],
+            "completed_at": updated["completed_at"],
+            "completed_elapsed_sec": updated["completed_elapsed_sec"] if "completed_elapsed_sec" in updated.keys() else None,
             "sets_changed": sets_changed,
         }
         if sess_vol is not None:
