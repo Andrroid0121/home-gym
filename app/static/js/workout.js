@@ -12,31 +12,49 @@
   let activeHoldTimer = null;
   const setSaveQueues = new Map();
   const expandedSetIds = new Set();
+  let workoutWantsWakeLock = false;
+
+  // Keep the screen awake during an active, unpaused workout (device-local preference)
+  function syncWorkoutWakeLock(want) {
+    workoutWantsWakeLock = Boolean(want);
+    if (HG.wakeLock) HG.wakeLock.set("workout", workoutWantsWakeLock && HG.wakeLock.isEnabled());
+  }
+  HG.refreshWorkoutWakeLock = () => syncWorkoutWakeLock(workoutWantsWakeLock);
+
+  function workoutPref(key, fallback) {
+    return HG.workoutPrefs ? HG.workoutPrefs.get(key) : fallback;
+  }
 
   function playRestChime() {
-    try {
-      if (navigator.vibrate) navigator.vibrate([160, 80, 160]);
-    } catch (_) {}
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      const ctx = new Ctx();
-      const now = ctx.currentTime;
-      [880, 1174.66].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + i * 0.16);
-        gain.gain.setValueAtTime(0.001, now + i * 0.16);
-        gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.16 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.22);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + i * 0.16);
-        osc.stop(now + i * 0.16 + 0.24);
-      });
-      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
-    } catch (_) {}
+    const mode = workoutPref("restAlertMode", "sound_vibrate");
+    if (mode === "silent") return;
+    if (mode === "sound_vibrate" || mode === "vibrate") {
+      try {
+        if (navigator.vibrate) navigator.vibrate([160, 80, 160]);
+      } catch (_) {}
+    }
+    if (mode === "sound_vibrate" || mode === "sound") {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const now = ctx.currentTime;
+        [880, 1174.66].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now + i * 0.16);
+          gain.gain.setValueAtTime(0.001, now + i * 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.16 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.22);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.16);
+          osc.stop(now + i * 0.16 + 0.24);
+        });
+        setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
+      } catch (_) {}
+    }
   }
 
   function isSetComplete(ex, st) {
@@ -71,6 +89,7 @@
   }
 
   function autopopulateNextSet(sessionId, ex, completedSet) {
+    if (!workoutPref("autoFillNextSet", true)) return;
     const idx = ex.sets.findIndex((x) => x.id === completedSet.id);
     if (idx < 0 || idx + 1 >= ex.sets.length) return;
     const nextSet = ex.sets[idx + 1];
@@ -271,6 +290,7 @@
       activeExIndex = 0;
       workoutSubView = "overview";
       expandedSetIds.clear();
+      syncWorkoutWakeLock(false);
       if (HG.hrm) await HG.hrm.unbindSession(true);
       await HG.renderStartView(root);
     }
@@ -346,6 +366,7 @@
     if (HG.hrm && hrEnabled) {
       HG.hrm.bindSession(s.id, getElapsed, () => Boolean(activeSession?.is_paused));
     }
+    syncWorkoutWakeLock(!isPaused);
 
     if (!s.exercises.length) {
       workoutSubView = "overview";
@@ -627,8 +648,9 @@
 
     const table = card.querySelector(".set-table");
     const onSetStateChanged = (fromKeyboard = false, completedSet = null) => {
+      const autoAdvance = workoutPref("autoAdvanceExercise", true);
       // Superset / Circuit round progression for working sets
-      if (completedSet && !completedSet.is_warmup) {
+      if (autoAdvance && completedSet && !completedSet.is_warmup) {
         const step = resolveGroupStep(s, activeExIndex);
         if (step && step.nextIndex >= 0 && step.nextIndex !== activeExIndex) {
           const targetIdx = step.nextIndex;
@@ -644,17 +666,19 @@
         }
       }
       if (isExerciseComplete(ex)) {
-        const nextIdx = s.exercises.findIndex((item, i) => i > activeExIndex && !isExerciseComplete(item));
-        const fallbackIdx = nextIdx >= 0 ? nextIdx : s.exercises.findIndex((item, i) => i !== activeExIndex && !isExerciseComplete(item));
-        if (fallbackIdx >= 0) {
-          setTimeout(() => {
-            if (activeSession && activeSession.id === s.id && isExerciseComplete(ex)) {
-              activeExIndex = fallbackIdx;
-              expandedSetIds.clear();
-              renderActiveSession(root);
-            }
-          }, 450);
-          return;
+        if (autoAdvance) {
+          const nextIdx = s.exercises.findIndex((item, i) => i > activeExIndex && !isExerciseComplete(item));
+          const fallbackIdx = nextIdx >= 0 ? nextIdx : s.exercises.findIndex((item, i) => i !== activeExIndex && !isExerciseComplete(item));
+          if (fallbackIdx >= 0) {
+            setTimeout(() => {
+              if (activeSession && activeSession.id === s.id && isExerciseComplete(ex)) {
+                activeExIndex = fallbackIdx;
+                expandedSetIds.clear();
+                renderActiveSession(root);
+              }
+            }, 450);
+            return;
+          }
         }
         if (isSessionComplete(s)) {
           renderActiveSession(root);
@@ -950,7 +974,8 @@
     const displayNum = workNum ?? st.set_number;
     const setTitle = st.is_warmup ? "Warm-up" : `Set #${displayNum}${st.is_extra ? "+" : ""}`;
     const setComplete = isSetComplete(ex, st);
-    if (setComplete && !expandedSetIds.has(st.id)) {
+    const collapseEnabled = workoutPref("collapseCompletedSets", true);
+    if (collapseEnabled && setComplete && !expandedSetIds.has(st.id)) {
       const collapsed = document.createElement("button");
       collapsed.type = "button";
       collapsed.className = "set-row set-row-collapsed done-row" + (st.is_warmup ? " warmup-row" : "");
@@ -1024,7 +1049,7 @@
             </div>`
           : `<input type="number" step="0.5" min="0" enterkeyhint="next" class="rw" placeholder="${uwPh}" value="${initRWVal}"${tab}>`;
       row.innerHTML = `
-        <div class="set-row-head${bothDone ? " collapsible" : ""}"${bothDone ? ' title="Tap to collapse"' : ""} style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
+        <div class="set-row-head${bothDone && collapseEnabled ? " collapsible" : ""}"${bothDone && collapseEnabled ? ' title="Tap to collapse"' : ""} style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <strong class="small">${setTitle}</strong>
             <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
@@ -1107,7 +1132,7 @@
           const shouldRest = step ? step.shouldRest : true;
           if (isSessionComplete(activeSession)) {
             stopRestTimer();
-          } else if (shouldRest && ex.target_rest_sec > 0) {
+          } else if (shouldRest && ex.target_rest_sec > 0 && workoutPref("autoStartRest", true)) {
             startRestTimer(ex.target_rest_sec);
           }
           if (onCompleted) onCompleted(fromKeyboard, st);
@@ -1256,7 +1281,7 @@
       const uniHead = row.querySelector(".set-row-head");
       if (uniHead) {
         uniHead.addEventListener("click", (e) => {
-          if (!(st.left_done && st.right_done)) return;
+          if (!collapseEnabled || !(st.left_done && st.right_done)) return;
           if (e.target.closest("button, a, input, select, textarea, label")) return;
           expandedSetIds.delete(st.id);
           row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
@@ -1350,7 +1375,7 @@
       ? (hideWeight ? "bi-main timed-bw-main" : "bi-main timed-main")
       : (hideWeight ? "bi-main bw-main" : "bi-main");
     row.innerHTML = `
-      <div class="set-row-head${st.done ? " collapsible" : ""}"${st.done ? ' title="Tap to collapse"' : ""} style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
+      <div class="set-row-head${st.done && collapseEnabled ? " collapsible" : ""}"${st.done && collapseEnabled ? ' title="Tap to collapse"' : ""} style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;gap:6px">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <strong class="small">${setTitle}</strong>
           <button type="button" class="warmup-btn ${st.is_warmup ? "active" : ""}" title="Toggle warm-up set">${st.is_warmup ? "Warm-up" : "W"}</button>
@@ -1498,7 +1523,7 @@
         const shouldRest = step ? step.shouldRest : true;
         if (isSessionComplete(activeSession)) {
           stopRestTimer();
-        } else if (shouldRest && ex.target_rest_sec > 0) {
+        } else if (shouldRest && ex.target_rest_sec > 0 && workoutPref("autoStartRest", true)) {
           startRestTimer(ex.target_rest_sec);
         }
         if (onCompleted) onCompleted(fromKeyboard, st);
@@ -1546,7 +1571,7 @@
     const biHead = row.querySelector(".set-row-head");
     if (biHead) {
       biHead.addEventListener("click", (e) => {
-        if (!st.done) return;
+        if (!collapseEnabled || !st.done) return;
         if (e.target.closest("button, a, input, select, textarea, label")) return;
         expandedSetIds.delete(st.id);
         row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
@@ -1636,6 +1661,7 @@
 
   async function openAddExerciseModal() {
     const exs = await HG.ensureExercises();
+    const defaultRest = workoutPref("defaultRestSec", 90);
     HG.openModal(
       "Add Exercise to Session",
       `<form id="addSessExForm">
@@ -1646,7 +1672,7 @@
         </label>
         <div class="grid-3">
           <label class="field"><span>Sets</span><input id="pickSessSets" type="number" min="1" max="20" value="3"></label>
-          <label class="field"><span>Rest (sec)</span><input id="pickSessRest" type="number" min="0" max="600" value="90"></label>
+          <label class="field"><span>Rest (sec)</span><input id="pickSessRest" type="number" min="0" max="600" value="${defaultRest}"></label>
           <label class="field"><span>Group (opt)</span><input id="pickSessSS" maxlength="4" placeholder="A, B..."></label>
         </div>
         <button class="btn primary full" type="submit">Add to Workout</button>
@@ -1657,12 +1683,14 @@
       e.preventDefault();
       const exId = parseInt(HG.$("pickSessEx").value, 10);
       if (!exId) return;
+      const rawRest = parseInt(HG.$("pickSessRest").value, 10);
+      const restSec = Number.isFinite(rawRest) ? Math.max(0, Math.min(600, rawRest)) : defaultRest;
       activeSession = await HG.api(`api/sessions/${activeSession.id}/exercises`, {
         method: "POST",
         body: {
           exercise_id: exId,
           sets: parseInt(HG.$("pickSessSets").value, 10) || 3,
-          rest_sec: parseInt(HG.$("pickSessRest").value, 10) || 90,
+          rest_sec: restSec,
           superset_group: HG.$("pickSessSS").value.trim(),
         },
       });
@@ -1718,6 +1746,7 @@
       await HG.hrm.unbindSession(true);
       await HG.hrm.disconnect();
     }
+    syncWorkoutWakeLock(false);
     stopElapsedClock();
     stopRestTimer();
     const fin = res.session;

@@ -14,7 +14,7 @@
     HG.$("mcpSecretBox").hidden = true;
     HG.$("pwErr").textContent = "";
     HG.$("pwOk").textContent = "";
-    for (const pane of ["hr", "account", "mcp", "users", "backups"]) {
+    for (const pane of ["workoutprefs", "hr", "account", "mcp", "users", "backups"]) {
       HG.$(`pane-${pane}`).hidden = true;
     }
   }
@@ -28,11 +28,12 @@
   function selectSettingsTab(name, title = null) {
     HG.$("settingsMenu").hidden = true;
     HG.$("settingsHeaderBar").hidden = false;
-    const titles = { hr: "Heart Rate", account: "Account", mcp: "AI / MCP", users: "Users", backups: "Backups" };
+    const titles = { workoutprefs: "Workout Preferences", hr: "Heart Rate", account: "Account", mcp: "AI / MCP", users: "Users", backups: "Backups" };
     HG.$("settingsTitle").textContent = title || titles[name] || "";
-    for (const pane of ["hr", "account", "mcp", "users", "backups"]) {
+    for (const pane of ["workoutprefs", "hr", "account", "mcp", "users", "backups"]) {
       HG.$(`pane-${pane}`).hidden = pane !== name;
     }
+    if (name === "workoutprefs") loadWorkoutPrefs();
     if (name === "hr") loadHrSettings();
     if (name === "mcp") loadMcpInfo();
     if (name === "users" && HG.user?.admin) loadUsersAndInvites();
@@ -64,6 +65,49 @@
       btn.setAttribute("aria-expanded", String(!nowCollapsed));
       panel.classList.toggle("is-collapsed", nowCollapsed);
     });
+  });
+
+  // Workout Preferences tab (device-local)
+  function loadWorkoutPrefs() {
+    const wl = HG.wakeLock;
+    const toggle = HG.$("keepAwakeToggle");
+    toggle.checked = wl ? wl.isEnabled() : false;
+    toggle.disabled = !wl || !wl.supported;
+    HG.$("keepAwakeUnsupported").hidden = Boolean(wl && wl.supported);
+
+    const prefs = HG.workoutPrefs ? HG.workoutPrefs.getAll() : {};
+    HG.$("autoStartRestToggle").checked = prefs.autoStartRest !== false;
+    HG.$("restAlertModeSelect").value = prefs.restAlertMode || "sound_vibrate";
+    HG.$("defaultRestSecInput").value = String(prefs.defaultRestSec ?? 90);
+    HG.$("collapseCompletedToggle").checked = prefs.collapseCompletedSets !== false;
+    HG.$("autoFillNextToggle").checked = prefs.autoFillNextSet !== false;
+    HG.$("autoAdvanceToggle").checked = prefs.autoAdvanceExercise !== false;
+  }
+
+  HG.$("keepAwakeToggle").addEventListener("change", (e) => {
+    if (!HG.wakeLock) return;
+    HG.wakeLock.setEnabled(e.target.checked);
+    if (HG.refreshWorkoutWakeLock) HG.refreshWorkoutWakeLock();
+  });
+  HG.$("autoStartRestToggle").addEventListener("change", (e) => {
+    if (HG.workoutPrefs) HG.workoutPrefs.set("autoStartRest", e.target.checked);
+  });
+  HG.$("restAlertModeSelect").addEventListener("change", (e) => {
+    if (HG.workoutPrefs) HG.workoutPrefs.set("restAlertMode", e.target.value);
+  });
+  HG.$("defaultRestSecInput").addEventListener("change", (e) => {
+    if (!HG.workoutPrefs) return;
+    HG.workoutPrefs.set("defaultRestSec", e.target.value);
+    e.target.value = String(HG.workoutPrefs.get("defaultRestSec"));
+  });
+  HG.$("collapseCompletedToggle").addEventListener("change", (e) => {
+    if (HG.workoutPrefs) HG.workoutPrefs.set("collapseCompletedSets", e.target.checked);
+  });
+  HG.$("autoFillNextToggle").addEventListener("change", (e) => {
+    if (HG.workoutPrefs) HG.workoutPrefs.set("autoFillNextSet", e.target.checked);
+  });
+  HG.$("autoAdvanceToggle").addEventListener("change", (e) => {
+    if (HG.workoutPrefs) HG.workoutPrefs.set("autoAdvanceExercise", e.target.checked);
   });
 
   // Account tab
@@ -111,6 +155,7 @@
   });
 
   HG.$("logoutBtn").addEventListener("click", async () => {
+    if (HG.wakeLock) HG.wakeLock.set("workout", false);
     await HG.api("api/logout", { method: "POST" });
     HG.activeView = "workout";
     await HG.loadSession();

@@ -161,6 +161,13 @@
               </div>
               <span class="settings-chevron">›</span>
             </button>
+            <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="workoutprefs" data-title="Workout Preferences">
+              <div class="info">
+                <strong>Workout Preferences</strong>
+                <span class="muted small">Screen awake, rest timer &amp; set behavior</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
             <button type="button" class="settings-menu-row" data-settings-action="pane" data-target="hr" data-title="Heart Rate">
               <div class="info">
                 <strong>Heart Rate Monitor</strong>
@@ -205,6 +212,96 @@
           </div>
         </div>
       </div>
+
+      <section class="tab-pane" id="pane-workoutprefs" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Display &amp; Rest Timer</h3>
+          </div>
+          <div class="panel-body pref-list">
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Keep Screen Awake</strong>
+                  <span class="muted small">Prevent the screen from sleeping during an active (unpaused) workout.</span>
+                </div>
+                <input id="keepAwakeToggle" type="checkbox">
+              </label>
+              <div class="muted small" id="keepAwakeUnsupported" style="margin-top:6px" hidden>
+                This browser doesn't support keeping the screen awake (requires a recent Chrome, Edge, Safari, or Firefox over HTTPS).
+              </div>
+            </div>
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Auto-Start Rest Timer</strong>
+                  <span class="muted small">Start the rest countdown automatically when you check off a set.</span>
+                </div>
+                <input id="autoStartRestToggle" type="checkbox">
+              </label>
+            </div>
+            <div class="pref-item">
+              <div class="pref-control-row">
+                <div class="info">
+                  <strong>Rest Timer Alerts</strong>
+                  <span class="muted small">How to notify you when rest or a timed hold finishes.</span>
+                </div>
+                <select id="restAlertModeSelect" aria-label="Rest timer alerts">
+                  <option value="sound_vibrate">Sound &amp; Vibrate</option>
+                  <option value="sound">Sound only</option>
+                  <option value="vibrate">Vibrate only</option>
+                  <option value="silent">Silent</option>
+                </select>
+              </div>
+            </div>
+            <div class="pref-item">
+              <div class="pref-control-row">
+                <div class="info">
+                  <strong>Default Rest Time (sec)</strong>
+                  <span class="muted small">Pre-filled rest duration when adding an exercise mid-workout.</span>
+                </div>
+                <input id="defaultRestSecInput" type="number" min="0" max="600" step="5" aria-label="Default rest time in seconds">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Logging Behavior</h3>
+          </div>
+          <div class="panel-body pref-list">
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Collapse Completed Sets</strong>
+                  <span class="muted small">Shrink finished sets into a single row to prevent accidental taps.</span>
+                </div>
+                <input id="collapseCompletedToggle" type="checkbox">
+              </label>
+            </div>
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Auto-Fill Next Set</strong>
+                  <span class="muted small">Copy weight and reps from the set you just finished into the next set.</span>
+                </div>
+                <input id="autoFillNextToggle" type="checkbox">
+              </label>
+            </div>
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
+                  <strong>Auto-Advance Exercise</strong>
+                  <span class="muted small">Jump to the next exercise or superset station after completing a set.</span>
+                </div>
+                <input id="autoAdvanceToggle" type="checkbox">
+              </label>
+            </div>
+          </div>
+        </div>
+        <p class="muted small" style="margin:6px 2px 0">Preferences are saved on this device.</p>
+      </section>
 
       <section class="tab-pane" id="pane-hr" hidden>
         <div class="panel">
@@ -497,6 +594,7 @@
 
 <script src="static/js/api.js"></script>
 <script src="static/js/plates.js"></script>
+<script src="static/js/wakelock.js"></script>
 <script src="static/js/hrm.js"></script>
 <script src="static/js/share.js"></script>
 <script src="static/js/workout_start.js"></script>

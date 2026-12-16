@@ -78,38 +78,17 @@
   let bucketCount = 0;
   let sampleBuffer = [];
   let flushingPromise = null;
-  let wakeLockSentinel = null;
   const LAST_DEV_KEY = "hg_last_hrm_id";
 
-  async function acquireWakeLock() {
-    if (wakeLockSentinel || !("wakeLock" in navigator) || document.hidden) return;
-    if (status !== "connected" || !boundSessionId) return;
-    if (boundIsPaused && boundIsPaused()) return;
-    try {
-      wakeLockSentinel = await navigator.wakeLock.request("screen");
-      wakeLockSentinel.addEventListener("release", () => {
-        wakeLockSentinel = null;
-      });
-    } catch (_) {
-      wakeLockSentinel = null;
-    }
-  }
-
+  // HRM recording always keeps the screen awake (BLE notifications stop when the screen sleeps),
+  // independent of the general "Keep screen awake" workout preference.
   async function releaseWakeLock() {
-    if (!wakeLockSentinel) return;
-    const s = wakeLockSentinel;
-    wakeLockSentinel = null;
-    try {
-      await s.release();
-    } catch (_) {}
+    if (HG.wakeLock) HG.wakeLock.set("hrm", false);
   }
 
   function syncWakeLock() {
-    if (status === "connected" && boundSessionId && !(boundIsPaused && boundIsPaused()) && !document.hidden) {
-      acquireWakeLock();
-    } else {
-      releaseWakeLock();
-    }
+    const want = status === "connected" && Boolean(boundSessionId) && !(boundIsPaused && boundIsPaused());
+    if (HG.wakeLock) HG.wakeLock.set("hrm", want);
   }
 
   const listeners = new Set();
