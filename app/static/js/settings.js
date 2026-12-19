@@ -14,7 +14,7 @@
     HG.$("mcpSecretBox").hidden = true;
     HG.$("pwErr").textContent = "";
     HG.$("pwOk").textContent = "";
-    for (const pane of ["workoutprefs", "hr", "account", "mcp", "users", "backups"]) {
+    for (const pane of ["workoutprefs", "hr", "account", "mcp", "users", "musclewiki", "backups"]) {
       HG.$(`pane-${pane}`).hidden = true;
     }
   }
@@ -28,9 +28,9 @@
   function selectSettingsTab(name, title = null) {
     HG.$("settingsMenu").hidden = true;
     HG.$("settingsHeaderBar").hidden = false;
-    const titles = { workoutprefs: "Workout Preferences", hr: "Heart Rate", account: "Account", mcp: "AI / MCP", users: "Users", backups: "Backups" };
+    const titles = { workoutprefs: "Workout Preferences", hr: "Heart Rate", account: "Account", mcp: "AI / MCP", users: "Users", musclewiki: "MuscleWiki", backups: "Backups" };
     HG.$("settingsTitle").textContent = title || titles[name] || "";
-    for (const pane of ["workoutprefs", "hr", "account", "mcp", "users", "backups"]) {
+    for (const pane of ["workoutprefs", "hr", "account", "mcp", "users", "musclewiki", "backups"]) {
       HG.$(`pane-${pane}`).hidden = pane !== name;
     }
     if (name === "workoutprefs") loadWorkoutPrefs();
@@ -38,6 +38,7 @@
     if (name === "mcp") loadMcpInfo();
     if (name === "users" && HG.user?.admin) loadUsersAndInvites();
     if (name === "backups" && HG.user?.admin) loadBackups();
+    if (name === "musclewiki" && HG.user?.admin) loadMuscleWiki();
   }
 
   HG.$("settingsBackBtn").addEventListener("click", showSettingsMenu);
@@ -653,6 +654,202 @@
       await HG.hrm.disconnect();
     } else {
       await HG.hrm.connect();
+    }
+  });
+  // MuscleWiki tab (admin): API key + automatic exercise page links
+  function renderMwStatus(st) {
+    HG.$("mwKeyStatus").textContent = st.configured
+      ? `Key saved (${st.key_hint}). API calls by this app this month: ${st.api_calls_this_month}.`
+      : "No API key saved. Get one from api.musclewiki.com (Personal plan or higher).";
+    HG.$("mwRemoveKeyBtn").hidden = !st.configured;
+    HG.$("mwTestBtn").hidden = !st.configured;
+    HG.$("mwAutoLinkBtn").disabled = !st.configured;
+    let line = `${st.exercises_linked} of ${st.exercises_total} exercises linked to MuscleWiki`;
+    if (st.exercises_other_url) line += `, ${st.exercises_other_url} with other links`;
+    line += ".";
+    if (st.catalog_count) line += ` MuscleWiki list cached (${st.catalog_count} exercises) until ${st.catalog_expires_at.slice(0, 10)}.`;
+    HG.$("mwLinkStatus").textContent = line;
+  }
+
+  async function loadMuscleWiki() {
+    for (const id of ["mwKeyErr", "mwKeyOk", "mwLinkErr", "mwLinkOk"]) HG.$(id).textContent = "";
+    try {
+      renderMwStatus(await HG.api("api/admin/musclewiki"));
+    } catch (err) {
+      HG.$("mwKeyErr").textContent = err.message;
+    }
+  }
+
+  async function testMwKey() {
+    HG.$("mwKeyErr").textContent = "";
+    HG.$("mwKeyOk").textContent = "";
+    try {
+      const res = await HG.api("api/admin/musclewiki/test", { method: "POST" });
+      HG.$("mwKeyOk").textContent = res.musclewiki_exercises
+        ? `Key works. MuscleWiki has ${res.musclewiki_exercises} exercises.`
+        : "Key works.";
+    } catch (err) {
+      HG.$("mwKeyErr").textContent = err.message;
+    }
+    loadMwStatusQuiet();
+  }
+
+  async function loadMwStatusQuiet() {
+    try { renderMwStatus(await HG.api("api/admin/musclewiki")); } catch (_) { /* ignore */ }
+  }
+
+  HG.$("mwKeyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    HG.$("mwKeyErr").textContent = "";
+    HG.$("mwKeyOk").textContent = "";
+    const key = HG.$("mwKeyInp").value.trim();
+    if (!key) return;
+    try {
+      renderMwStatus(await HG.api("api/admin/musclewiki/key", { method: "PUT", body: { api_key: key } }));
+      HG.$("mwKeyInp").value = "";
+      await testMwKey();
+    } catch (err) {
+      HG.$("mwKeyErr").textContent = err.message;
+    }
+  });
+
+  HG.$("mwTestBtn").addEventListener("click", testMwKey);
+
+  HG.$("mwRemoveKeyBtn").addEventListener("click", async () => {
+    if (!(await HG.confirmDialog("Remove the MuscleWiki API key? Saved exercise links stay.", { title: "Remove Key", confirmLabel: "Remove", danger: true }))) return;
+    try {
+      renderMwStatus(await HG.api("api/admin/musclewiki/key", { method: "PUT", body: { api_key: "" } }));
+      HG.$("mwKeyOk").textContent = "Key removed.";
+    } catch (err) {
+      HG.$("mwKeyErr").textContent = err.message;
+    }
+  });
+
+  function fillMwSelect(sel, candidates) {
+    sel.innerHTML = "";
+    const skip = document.createElement("option");
+    skip.value = "";
+    skip.textContent = "Skip (leave unlinked)";
+    sel.appendChild(skip);
+    for (const c of candidates) {
+      const opt = document.createElement("option");
+      opt.value = String(c.musclewiki_id);
+      opt.textContent = c.name;
+      sel.appendChild(opt);
+    }
+  }
+
+  function renderMwUnsure(unsure) {
+    const list = HG.$("mwUnsureList");
+    list.innerHTML = "";
+    HG.$("mwSavePicksBtn").hidden = !unsure.length;
+    if (!unsure.length) return;
+    const head = document.createElement("div");
+    head.className = "muted small";
+    head.textContent = `Not sure about ${unsure.length} exercise(s). Pick a match for any you want linked, or leave them on Skip.`;
+    list.appendChild(head);
+    for (const ex of unsure) {
+      const row = document.createElement("div");
+      row.className = "list-item mw-unsure";
+      row.dataset.exerciseId = String(ex.exercise_id);
+      row.style.flexDirection = "column";
+      row.style.alignItems = "stretch";
+      row.style.gap = "6px";
+      row.innerHTML = `<strong>${HG.escapeHtml(ex.name)}</strong>`;
+      const sel = document.createElement("select");
+      fillMwSelect(sel, ex.candidates);
+      const searchRow = document.createElement("div");
+      searchRow.className = "inline-form";
+      const inp = document.createElement("input");
+      inp.placeholder = "Search MuscleWiki…";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn small-btn";
+      btn.textContent = "Search";
+      const result = document.createElement("div");
+      result.className = "small";
+      const doSearch = async () => {
+        result.textContent = "";
+        result.className = "small";
+        try {
+          const res = await HG.api(`api/admin/musclewiki/search?q=${encodeURIComponent(inp.value.trim())}`);
+          fillMwSelect(sel, res.results);
+          if (res.results.length) sel.value = String(res.results[0].musclewiki_id);
+        } catch (err) {
+          result.className = "err";
+          result.textContent = err.message;
+        }
+      };
+      btn.addEventListener("click", doSearch);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doSearch(); } });
+      searchRow.append(inp, btn);
+      row.append(sel, searchRow, result);
+      row._mw = { sel, result };
+      list.appendChild(row);
+      HG.enhanceSelect(sel);
+    }
+  }
+
+  HG.$("mwAutoLinkBtn").addEventListener("click", async () => {
+    const btn = HG.$("mwAutoLinkBtn");
+    HG.$("mwLinkErr").textContent = "";
+    HG.$("mwLinkOk").textContent = "Matching exercises and checking pages… this can take a minute.";
+    btn.disabled = true;
+    try {
+      const res = await HG.api("api/admin/musclewiki/auto-link", {
+        method: "POST",
+        body: { include_linked: HG.$("mwIncludeLinked").checked },
+      });
+      let msg = `Linked ${res.linked.length} exercise(s) automatically.`;
+      if (res.unsure.length) msg += ` ${res.unsure.length} unsure.`;
+      msg += ` Used ${res.api_calls_used} API call(s).`;
+      HG.$("mwLinkOk").textContent = msg;
+      if (res.failed.length) {
+        HG.$("mwLinkErr").textContent = "Couldn't check: " + res.failed.map((f) => `${f.name} (${f.error})`).join(", ");
+      }
+      renderMwUnsure(res.unsure);
+      HG.exercisesCache = [];
+    } catch (err) {
+      HG.$("mwLinkOk").textContent = "";
+      HG.$("mwLinkErr").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      loadMwStatusQuiet();
+    }
+  });
+
+  HG.$("mwSavePicksBtn").addEventListener("click", async () => {
+    const rows = [...document.querySelectorAll("#mwUnsureList .mw-unsure")];
+    const picked = rows.filter((r) => r._mw.sel.value);
+    if (!picked.length) return;
+    const btn = HG.$("mwSavePicksBtn");
+    btn.disabled = true;
+    HG.$("mwLinkErr").textContent = "";
+    try {
+      const res = await HG.api("api/admin/musclewiki/apply", {
+        method: "POST",
+        body: { links: picked.map((r) => ({ exercise_id: Number(r.dataset.exerciseId), musclewiki_id: Number(r._mw.sel.value) })) },
+      });
+      let saved = 0;
+      for (const item of res.results) {
+        const row = rows.find((r) => Number(r.dataset.exerciseId) === item.exercise_id);
+        if (!row) continue;
+        if (item.ok) {
+          saved += 1;
+          row.remove();
+        } else {
+          row._mw.result.className = "err";
+          row._mw.result.textContent = item.error;
+        }
+      }
+      HG.$("mwLinkOk").textContent = `Saved ${saved} link(s).`;
+      HG.$("mwSavePicksBtn").hidden = !document.querySelector("#mwUnsureList .mw-unsure");
+      HG.exercisesCache = [];
+    } catch (err) {
+      HG.$("mwLinkErr").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      loadMwStatusQuiet();
     }
   });
 })();

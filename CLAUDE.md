@@ -5,9 +5,9 @@
 - `serve.py` — Production Waitress server entrypoint (home port + outside 127.0.0.1 port + daily backups).
 - `dev.py` — Local development launcher using isolated `.dev-data/`.
 - `core/` — Shared infrastructure: `config.py`, `db.py`, `web.py`, `accounts.py` (auth, trainers, MCP tokens), `backups.py`.
-- `app/` — Flask web app (`app.py`, `database.py`, `gym_equipment.py`, `hr.py`, `plans.py`, `sessions.py`, `stats.py`, `mcp.py`, `oauth.py`, `static/js/`).
+- `app/` — Flask web app (`app.py`, `database.py`, `gym_equipment.py`, `hr.py`, `plans.py`, `sessions.py`, `stats.py`, `mcp.py`, `musclewiki.py`, `oauth.py`, `static/js/`).
 - `ops/` — Windows installation, GitHub updater, and health checks (`common.ps1`, `install.ps1`, `update.ps1`, `check.py`). External HTTPS routing is optionally handled by a reverse proxy pointing to `127.0.0.1:8101`.
-- `tests/` — Automated pytest suite (`test_foundation.py`, `test_gym_core.py`, `test_plans.py`, `test_sessions.py`, `test_stats.py`, `test_hr.py`, `test_mcp_oauth.py`, `test_migrations.py`).
+- `tests/` — Automated pytest suite (`test_foundation.py`, `test_gym_core.py`, `test_plans.py`, `test_sessions.py`, `test_stats.py`, `test_hr.py`, `test_mcp_oauth.py`, `test_migrations.py`, `test_musclewiki.py`).
 
 ## Conventions
 1. **Relative URLs in frontend:** Always use relative URLs (`static/...`, `api/...`) so the app works both at `http://<LAN-IP>:8100/` and behind a reverse proxy at `https://<domain>/gym/`.

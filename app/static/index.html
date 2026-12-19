@@ -202,6 +202,13 @@
               </div>
               <span class="settings-chevron">›</span>
             </button>
+            <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="musclewiki" data-title="MuscleWiki" hidden>
+              <div class="info">
+                <strong>MuscleWiki</strong>
+                <span class="muted small">API key &amp; exercise page links</span>
+              </div>
+              <span class="settings-chevron">›</span>
+            </button>
             <button type="button" class="settings-menu-row admin-only" data-settings-action="pane" data-target="backups" data-title="Backups" hidden>
               <div class="info">
                 <strong>Backups</strong>
@@ -519,6 +526,50 @@
           </div>
           <div class="panel-body">
             <div id="usersList" class="list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-pane" id="pane-musclewiki" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>MuscleWiki API Key</span>
+            </button>
+          </div>
+          <div class="panel-body">
+            <p class="muted small" id="mwKeyStatus">Loading…</p>
+            <form id="mwKeyForm" class="inline-form" autocomplete="off">
+              <input id="mwKeyInp" type="password" autocomplete="off" spellcheck="false" placeholder="mw_…">
+              <button class="btn primary small-btn" type="submit">Save Key</button>
+            </form>
+            <div class="actions" style="margin-top:8px">
+              <button type="button" class="btn small-btn" id="mwTestBtn">Test Key</button>
+              <button type="button" class="btn small-btn" id="mwRemoveKeyBtn">Remove Key</button>
+            </div>
+            <div class="err" id="mwKeyErr"></div>
+            <div class="ok" id="mwKeyOk"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <button type="button" class="section-toggle settings-toggle" aria-expanded="true">
+              <span class="caret">▾</span><span>Exercise Links</span>
+            </button>
+            <button type="button" class="btn primary small-btn" id="mwAutoLinkBtn">Find Links</button>
+          </div>
+          <div class="panel-body">
+            <p class="muted small" id="mwLinkStatus"></p>
+            <p class="muted small">Finds each exercise's musclewiki.com page and saves it as the exercise URL. Sure matches are saved automatically after checking the page loads; only unsure ones are listed below. Exercises with other links are never changed.</p>
+            <label class="check-row">
+              <input id="mwIncludeLinked" type="checkbox">
+              <span>Also re-check exercises that already have a MuscleWiki link</span>
+            </label>
+            <div class="err" id="mwLinkErr"></div>
+            <div class="ok" id="mwLinkOk"></div>
+            <div id="mwUnsureList" class="list"></div>
+            <button type="button" class="btn primary" id="mwSavePicksBtn" hidden>Save Picked Links</button>
           </div>
         </div>
       </section>

@@ -22,6 +22,8 @@ from app.gym_equipment import (
     update_equipment_record,
     update_exercise_record,
 )
+from app.musclewiki import apply_links, auto_link, search_catalog
+from app.musclewiki import status as musclewiki_status
 from app.plans import (
     create_plan_record,
     delete_plan_record,
@@ -467,6 +469,69 @@ TOOLS = [
         },
     },
     {
+        "name": "musclewiki_status",
+        "admin_only": True,
+        "description": (
+            "[Admin] MuscleWiki link status: whether an API key is set, how many exercises are linked/unlinked, "
+            "whether the cached MuscleWiki exercise list is loaded, and API calls used this month."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "musclewiki_auto_link",
+        "admin_only": True,
+        "description": (
+            "[Admin] Link exercises to their musclewiki.com pages. The server matches names itself, checks each page loads, "
+            "and saves confident matches to the exercise URL automatically. Returns only a short summary of what was linked "
+            "plus the 'unsure' exercises with their top MuscleWiki candidates; pick for those with musclewiki_apply_links "
+            "(use musclewiki_search if no candidate fits). Exercises with non-MuscleWiki URLs are never changed."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_linked": {"type": "boolean", "description": "Also re-match exercises that already have a MuscleWiki link (default false)."},
+                "exercise_ids": {"type": "array", "items": {"type": "integer"}, "description": "Only these exercises (optional)."},
+            },
+        },
+    },
+    {
+        "name": "musclewiki_search",
+        "admin_only": True,
+        "description": "[Admin] Search the cached MuscleWiki exercise list by name (no API calls). Returns musclewiki_id + name.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "description": "Max results (default 10, max 25)."}},
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "musclewiki_apply_links",
+        "admin_only": True,
+        "description": (
+            "[Admin] Save chosen MuscleWiki links. Each item needs exercise_id (or exercise_name) and either musclewiki_id "
+            "(from musclewiki_auto_link/musclewiki_search) or a full https://musclewiki.com/exercise/... url. "
+            "The page is checked before saving."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "exercise_id": {"type": "integer"},
+                            "exercise_name": {"type": "string"},
+                            "musclewiki_id": {"type": "integer"},
+                            "url": {"type": "string"},
+                        },
+                    },
+                },
+            },
+            "required": ["links"],
+        },
+    },
+    {
         "name": "delete_exercise",
         "admin_only": True,
         "description": "[Admin] Delete an exercise from the library by exercise_id or exercise_name.",
@@ -722,6 +787,34 @@ def _call_tool(adb, gdb, actor, name, args):
     if name == "update_exercise":
         existing = _find_exercise(gdb, args)
         return update_exercise_record(gdb, existing["id"], args)
+
+    if name == "musclewiki_status":
+        return musclewiki_status(gdb)
+
+    if name == "musclewiki_auto_link":
+        res = auto_link(gdb, include_linked=bool(args.get("include_linked")), exercise_ids=args.get("exercise_ids") or None)
+        res["linked"] = [{"exercise_id": x["exercise_id"], "name": x["name"], "url": x["url"]} for x in res["linked"]]
+        res["unsure"] = [
+            {
+                "exercise_id": x["exercise_id"],
+                "name": x["name"],
+                "candidates": [{"musclewiki_id": c["musclewiki_id"], "name": c["name"], "score": c["score"]} for c in x["candidates"]],
+            }
+            for x in res["unsure"]
+        ]
+        return res
+
+    if name == "musclewiki_search":
+        return search_catalog(gdb, args.get("query"), args.get("limit") or 10)
+
+    if name == "musclewiki_apply_links":
+        links = []
+        for item in args.get("links") or []:
+            item = dict(item or {})
+            if not item.get("exercise_id"):
+                item["exercise_id"] = _find_exercise(gdb, item)["id"]
+            links.append(item)
+        return apply_links(gdb, links)
 
     if name == "delete_exercise":
         existing = _find_exercise(gdb, args)

@@ -10,6 +10,7 @@ from app.database import close_dbs, get_adb, setup_databases
 from app.gym_equipment import register_equipment_routes
 from app.hr import register_hr_routes
 from app.mcp import register_mcp_routes
+from app.musclewiki import register_musclewiki_routes
 from app.oauth import register_oauth_routes
 from app.plans import register_plan_routes
 from app.sessions import register_session_routes
@@ -62,6 +63,7 @@ def create_app(*, failure_delay=1.0):
     register_plan_routes(flask_app)
     register_session_routes(flask_app)
     register_stats_routes(flask_app)
+    register_musclewiki_routes(flask_app)
     register_mcp_routes(flask_app)
     register_oauth_routes(flask_app)
 
