@@ -533,3 +533,36 @@ def test_free_weights_supports_plates_scoping_and_default_bar(app_ctx):
     ).get_json()
     assert r_uni["volume_lb"] == 800.0  # 40*10 + 40*10
 
+
+
+def test_set_cannot_be_completed_without_reps(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench = next(e for e in exs if e["name"] == "Dumbbell Bench Press")
+    chop = next(e for e in exs if e["name"] == "Cable Woodchop")
+
+    s = member.post("/api/sessions/start", json={"title": "Reps Required"}).get_json()
+    sid = s["id"]
+    member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bench["id"], "sets": 1})
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": chop["id"], "sets": 1}).get_json()
+    bi_set = s["exercises"][0]["sets"][0]
+    uni_set = s["exercises"][1]["sets"][0]
+
+    # Bilateral: blank or zero reps can't be marked done
+    for reps in (None, 0):
+        r = member.patch(f"/api/sessions/{sid}/sets/{bi_set['id']}", json={"weight_lb": 40, "reps": reps, "done": True})
+        assert r.status_code == 400
+    ok = member.patch(f"/api/sessions/{sid}/sets/{bi_set['id']}", json={"weight_lb": 40, "reps": 8, "done": True})
+    assert ok.status_code == 200 and ok.get_json()["done"] is True
+
+    # Unilateral: each side needs its own reps
+    r = member.patch(
+        f"/api/sessions/{sid}/sets/{uni_set['id']}",
+        json={"left_weight_lb": 30, "left_reps": 10, "left_done": True, "right_weight_lb": 30, "right_reps": 0, "right_done": True},
+    )
+    assert r.status_code == 400
+    ok = member.patch(
+        f"/api/sessions/{sid}/sets/{uni_set['id']}",
+        json={"left_weight_lb": 30, "left_reps": 10, "left_done": True},
+    )
+    assert ok.status_code == 200 and ok.get_json()["left_done"] is True

@@ -52,6 +52,23 @@
     } catch (_) {}
   }
 
+  // A set can only be marked done with a positive rep (or hold-seconds) count.
+  function hasValidReps(raw) {
+    if (raw === "" || raw == null) return false;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0;
+  }
+
+  function flagMissingReps(inp) {
+    if (!inp) return;
+    inp.classList.remove("reps-missing");
+    void inp.offsetWidth; // restart the shake animation
+    inp.classList.add("reps-missing");
+    inp.addEventListener("input", () => inp.classList.remove("reps-missing"), { once: true });
+    inp.focus();
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch (_) {}
+  }
+
   function isSetComplete(ex, st) {
     return ex.laterality === "unilateral" ? Boolean(st.left_done && st.right_done) : Boolean(st.done);
   }
@@ -332,7 +349,7 @@
         focusEl.hidden = false;
         focusEl.style.setProperty("--hr-color", st.status === "connected" ? st.zoneColor : "#f59e0b");
         focusEl.innerHTML = st.status === "connected"
-          ? `<span class="hr-heart" aria-hidden="true">♥</span> <strong>${st.bpm != null ? st.bpm : "--"}</strong>`
+          ? `<span class="hr-heart" aria-hidden="true">♥</span> <strong>${st.bpm != null ? st.bpm : "--"}</strong>${st.bpm != null && st.zone ? `<span class="hr-z-tag">Z${st.zone}</span>` : ""}`
           : `<span class="hr-heart" aria-hidden="true">♥</span> …`;
       } else {
         focusEl.hidden = true;
@@ -707,16 +724,6 @@
       ? ex.sets.length
       : Math.min(ex.sets.length, Math.max(firstIncSetIdx + 1, lastDoneIdx + 2));
     const visibleSets = ex.sets.slice(0, visibleCount);
-    const hiddenWorking = ex.sets.slice(visibleCount).filter((st) => !st.is_warmup).length;
-
-    if (hiddenWorking > 0) {
-      const rem = document.createElement("div");
-      rem.className = "muted small";
-      rem.style.textAlign = "center";
-      rem.style.padding = "0 0 2px";
-      rem.textContent = `${hiddenWorking} more working set${hiddenWorking === 1 ? "" : "s"} remaining`;
-      table.appendChild(rem);
-    }
     const workNumById = new Map();
     let wIdx = 0;
     for (const st of ex.sets) {
@@ -726,7 +733,7 @@
       }
     }
     for (const st of visibleSets.slice().reverse()) {
-      table.appendChild(buildSetRow(s.id, ex, st, onSetStateChanged, workNumById.get(st.id) || null));
+      table.appendChild(buildSetRow(s.id, ex, st, onSetStateChanged, workNumById.get(st.id) || null, wIdx));
     }
     stage.appendChild(card);
     wrap.appendChild(stage);
@@ -929,7 +936,7 @@
     return `${w} lb × ${st.reps ?? 0}`;
   }
 
-  function buildSetRow(sessionId, ex, st, onCompleted, workNum = null) {
+  function buildSetRow(sessionId, ex, st, onCompleted, workNum = null, workTotal = null) {
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
     const hasAvailWeights = Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
@@ -967,7 +974,9 @@
     };
     const makeGhostInput = () => document.createElement("input");
     const displayNum = workNum ?? st.set_number;
-    const setTitle = st.is_warmup ? "Warm-up" : `Set #${displayNum}${st.is_extra ? "+" : ""}`;
+    const setTitle = st.is_warmup
+      ? "Warm-up"
+      : (workNum != null && workTotal ? `Set ${workNum} of ${workTotal}` : `Set #${displayNum}${st.is_extra ? "+" : ""}`);
     const setComplete = isSetComplete(ex, st);
     const collapseEnabled = workoutPref("collapseCompletedSets", true);
     if (collapseEnabled && setComplete && !expandedSetIds.has(st.id)) {
@@ -989,7 +998,7 @@
       `;
       collapsed.addEventListener("click", () => {
         expandedSetIds.add(st.id);
-        collapsed.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+        collapsed.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum, workTotal));
       });
       return collapsed;
     }
@@ -1097,7 +1106,7 @@
           st.left_reps = lr.value === "" ? null : parseInt(lr.value, 10);
           st.right_reps = rr.value === "" ? null : parseInt(rr.value, 10);
           st._usePlates = wantPlates;
-          row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+          row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum, workTotal));
         });
       });
 
@@ -1254,6 +1263,10 @@
         e.preventDefault();
         const active = document.activeElement;
         if (lw && active === lw) { lr.focus(); return; }
+        if (active === lr && !st.left_done && lr.value !== "" && !hasValidReps(lr.value)) {
+          flagMissingReps(lr);
+          return;
+        }
         if (active === lr && lr.value !== "" && ((lw && lw.value !== "") || noWeightReq) && !st.left_done) {
           skipChange = true;
           st.left_done = true;
@@ -1265,6 +1278,10 @@
           return;
         }
         if (rw && active === rw) { rr.focus(); return; }
+        if (!st.right_done && rr.value !== "" && !hasValidReps(rr.value)) {
+          flagMissingReps(rr);
+          return;
+        }
         if (rr.value !== "" && ((rw && rw.value !== "") || noWeightReq) && !st.right_done) {
           skipChange = true;
           st.right_done = true;
@@ -1279,7 +1296,7 @@
           if (!collapseEnabled || !(st.left_done && st.right_done)) return;
           if (e.target.closest("button, a, input, select, textarea, label")) return;
           expandedSetIds.delete(st.id);
-          row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+          row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum, workTotal));
         });
       }
       lBtn.addEventListener("click", () => {
@@ -1290,6 +1307,11 @@
           st.left_done = true;
         } else {
           st.left_done = !st.left_done;
+        }
+        if (st.left_done && !hasValidReps(lr.value)) {
+          st.left_done = false;
+          flagMissingReps(lr);
+          return;
         }
         lBtn.classList.toggle("checked", st.left_done);
         const nowBothDone = Boolean(st.left_done && st.right_done);
@@ -1311,6 +1333,11 @@
           st.right_done = true;
         } else {
           st.right_done = !st.right_done;
+        }
+        if (st.right_done && !hasValidReps(rr.value)) {
+          st.right_done = false;
+          flagMissingReps(rr);
+          return;
         }
         rBtn.classList.toggle("checked", st.right_done);
         const nowBothDone = Boolean(st.left_done && st.right_done);
@@ -1412,7 +1439,7 @@
         if (wInp) st.weight_lb = hasBasePlateMode ? (wInp.value === "" && st.weight_lb == null ? null : fromPlatesVal(wInp.value)) : (wInp.value === "" ? null : Number(wInp.value));
         st.reps = rInp.value === "" ? null : parseInt(rInp.value, 10);
         st._usePlates = wantPlates;
-        row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+        row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum, workTotal));
       });
     });
 
@@ -1555,6 +1582,10 @@
         rInp.focus();
         return;
       }
+      if (!st.done && rInp.value !== "" && !hasValidReps(rInp.value)) {
+        flagMissingReps(rInp);
+        return;
+      }
       if (rInp.value !== "" && ((wInp && wInp.value !== "") || noWeightReq) && !st.done) {
         skipChange = true;
         st.done = true;
@@ -1569,7 +1600,7 @@
         if (!collapseEnabled || !st.done) return;
         if (e.target.closest("button, a, input, select, textarea, label")) return;
         expandedSetIds.delete(st.id);
-        row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum));
+        row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum, workTotal));
       });
     }
     dBtn.addEventListener("click", () => {
@@ -1580,6 +1611,11 @@
         st.done = true;
       } else {
         st.done = !st.done;
+      }
+      if (st.done && !hasValidReps(rInp.value)) {
+        st.done = false;
+        flagMissingReps(rInp);
+        return;
       }
       dBtn.classList.toggle("checked", st.done);
       if (pickerEl) pickerEl.hidden = st.done;
