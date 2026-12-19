@@ -24,6 +24,7 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 OPEN_PATHS = {
     "/",
     "/manifest.webmanifest",
+    "/sw.js",
     "/api/health",
     "/api/session",
     "/api/setup",
@@ -100,6 +101,17 @@ def create_app(*, failure_delay=1.0):
         return Response(
             json.dumps(data),
             mimetype="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @flask_app.get("/sw.js")
+    def service_worker():
+        # Served from the app root so its scope covers the whole app (also behind a /gym/ proxy).
+        with open(os.path.join(STATIC_DIR, "sw.js"), encoding="utf-8") as f:
+            body = f.read()
+        return Response(
+            body,
+            mimetype="application/javascript",
             headers={"Cache-Control": "no-cache"},
         )
 

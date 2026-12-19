@@ -86,6 +86,7 @@
     autoAdvanceExercise: true,
     collapseCompletedSets: true,
     autoFillNextSet: true,
+    workoutNotification: false,
   };
 
   function sanitizePref(key, val) {

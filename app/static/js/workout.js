@@ -69,6 +69,54 @@
     try { if (navigator.vibrate) navigator.vibrate(60); } catch (_) {}
   }
 
+  // Persistent workout notification: current set while lifting, rest end time while resting
+  function syncWorkoutNotification(alert = false) {
+    const wn = HG.workoutNotify;
+    if (!wn || !wn.isEnabled()) return;
+    const s = activeSession;
+    if (!s || !s.exercises || !s.exercises.length) {
+      wn.clear();
+      return;
+    }
+    const ex = s.exercises[Math.min(Math.max(activeExIndex, 0), s.exercises.length - 1)];
+    const working = (ex.sets || []).filter((st) => !st.is_warmup);
+    const doneSets = working.filter((st) => isSetComplete(ex, st));
+    const nextIdx = working.findIndex((st) => !isSetComplete(ex, st));
+    const setLabel = nextIdx >= 0
+      ? `Set ${nextIdx + 1} of ${working.length}`
+      : `${working.length} of ${working.length} done`;
+    const lastDone = doneSets[doneSets.length - 1];
+    const lastLine = lastDone ? `Last: ${formatCompletedSetSummary(ex, lastDone)}` : "";
+    const exLine = `${ex.exercise_name} · ${setLabel}`;
+
+    if (s.is_paused) {
+      wn.show({ title: "Workout paused", body: exLine });
+    } else if (isSessionComplete(s)) {
+      wn.show({ title: "All sets done", body: "Tap to finish your workout", alert });
+    } else if (restEndMs > 0 || restPausedRemaining > 0) {
+      const ends = new Date(restEndMs || Date.now() + restPausedRemaining * 1000)
+        .toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      wn.show({
+        title: `Rest · ends ${ends}`,
+        body: `Next: ${exLine}`,
+        actions: [
+          { action: "add15", title: "+15s" },
+          { action: "skip", title: "Skip" },
+        ],
+      });
+    } else {
+      wn.show({ title: exLine, body: lastLine, alert });
+    }
+  }
+  HG.refreshWorkoutNotification = () => syncWorkoutNotification();
+
+  if (HG.workoutNotify) {
+    HG.workoutNotify.onAction((action) => {
+      if (action === "skip") stopRestTimer();
+      else if (action === "add15") HG.$("restAdd15").click();
+    });
+  }
+
   function isSetComplete(ex, st) {
     return ex.laterality === "unilateral" ? Boolean(st.left_done && st.right_done) : Boolean(st.done);
   }
@@ -222,12 +270,13 @@
     restTimer = setInterval(() => {
       restRemaining = Math.max(0, Math.ceil((restEndMs - Date.now()) / 1000));
       if (restRemaining <= 0) {
-        stopRestTimer();
+        stopRestTimer(true);
         playRestChime();
       } else {
         HG.$("restClock").textContent = HG.fmtClock(restRemaining);
       }
     }, 500);
+    syncWorkoutNotification();
   }
 
   function pauseRestTimer() {
@@ -250,7 +299,8 @@
     }
   }
 
-  function stopRestTimer() {
+  function stopRestTimer(finished = false) {
+    const wasResting = restEndMs > 0 || restPausedRemaining > 0;
     if (restTimer) {
       clearInterval(restTimer);
       restTimer = null;
@@ -259,6 +309,7 @@
     restEndMs = 0;
     restPausedRemaining = 0;
     HG.$("restBar").hidden = true;
+    if (wasResting) syncWorkoutNotification(finished === true);
   }
 
   HG.$("restAdd15").addEventListener("click", () => {
@@ -270,8 +321,9 @@
       restRemaining = Math.max(0, Math.ceil((restEndMs - Date.now()) / 1000));
       HG.$("restClock").textContent = HG.fmtClock(restRemaining);
     }
+    syncWorkoutNotification();
   });
-  HG.$("restSkip").addEventListener("click", stopRestTimer);
+  HG.$("restSkip").addEventListener("click", () => stopRestTimer());
 
   async function renderWorkoutView() {
     const root = HG.$("view-workout");
@@ -303,6 +355,7 @@
       workoutSubView = "overview";
       expandedSetIds.clear();
       syncWorkoutWakeLock(false);
+      if (HG.workoutNotify) HG.workoutNotify.clear();
       if (HG.hrm) await HG.hrm.unbindSession(true);
       await HG.renderStartView(root);
     }
@@ -393,6 +446,7 @@
     }
 
     syncLiveHrBadges();
+    syncWorkoutNotification();
 
     const tick = () => {
       const el = HG.$("liveElapsed");
@@ -1780,6 +1834,7 @@
     syncWorkoutWakeLock(false);
     stopElapsedClock();
     stopRestTimer();
+    if (HG.workoutNotify) HG.workoutNotify.clear();
     const fin = res.session;
     const prs = res.new_prs || [];
 

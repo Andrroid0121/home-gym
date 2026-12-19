@@ -231,6 +231,16 @@
             <div class="pref-item">
               <label class="hr-toggle-row">
                 <div class="info">
+                  <strong>Workout Notification</strong>
+                  <span class="muted small">Keep a notification with your current set and rest timer while a workout is active, with Skip and +15s buttons.</span>
+                </div>
+                <input id="workoutNotifToggle" type="checkbox">
+              </label>
+              <div class="muted small" id="workoutNotifNote" style="margin-top:6px" hidden></div>
+            </div>
+            <div class="pref-item">
+              <label class="hr-toggle-row">
+                <div class="info">
                   <strong>Collapse Completed Sets</strong>
                   <span class="muted small">Shrink finished sets into a single row to prevent accidental taps.</span>
                 </div>
@@ -588,6 +598,7 @@
 <script src="static/js/api.js"></script>
 <script src="static/js/plates.js"></script>
 <script src="static/js/wakelock.js"></script>
+<script src="static/js/notify.js"></script>
 <script src="static/js/hrm.js"></script>
 <script src="static/js/share.js"></script>
 <script src="static/js/workout_start.js"></script>

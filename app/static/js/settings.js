@@ -83,12 +83,36 @@
     HG.$("collapseCompletedToggle").checked = prefs.collapseCompletedSets !== false;
     HG.$("autoFillNextToggle").checked = prefs.autoFillNextSet !== false;
     HG.$("autoAdvanceToggle").checked = prefs.autoAdvanceExercise !== false;
+    syncWorkoutNotifToggle();
+  }
+
+  function syncWorkoutNotifToggle() {
+    const wn = HG.workoutNotify;
+    const toggle = HG.$("workoutNotifToggle");
+    const note = HG.$("workoutNotifNote");
+    const perm = wn ? wn.permission() : "unsupported";
+    toggle.checked = Boolean(wn && wn.isEnabled());
+    toggle.disabled = perm === "unsupported" || perm === "denied";
+    if (perm === "unsupported") {
+      note.textContent = "This browser can't show notifications here (requires HTTPS and a recent browser).";
+    } else if (perm === "denied") {
+      note.textContent = "Notifications are blocked for this site. Allow them in your browser's site settings to use this.";
+    } else {
+      note.textContent = "";
+    }
+    note.hidden = !note.textContent;
   }
 
   HG.$("keepAwakeToggle").addEventListener("change", (e) => {
     if (!HG.wakeLock) return;
     HG.wakeLock.setEnabled(e.target.checked);
     if (HG.refreshWorkoutWakeLock) HG.refreshWorkoutWakeLock();
+  });
+  HG.$("workoutNotifToggle").addEventListener("change", async (e) => {
+    if (!HG.workoutNotify) return;
+    await HG.workoutNotify.setEnabled(e.target.checked);
+    syncWorkoutNotifToggle();
+    if (HG.refreshWorkoutNotification) HG.refreshWorkoutNotification();
   });
   HG.$("autoStartRestToggle").addEventListener("change", (e) => {
     if (HG.workoutPrefs) HG.workoutPrefs.set("autoStartRest", e.target.checked);

@@ -249,3 +249,10 @@ def test_backups_create_list_restore_and_outside_guard(app_ctx):
     # Daily backup helper works
     backups.daily()
     assert any(b["name"].startswith("daily-") for b in backups.list_backups())
+
+
+def test_service_worker_served_from_root_without_login(app_ctx):
+    r = app_ctx.test_client().get("/sw.js")
+    assert r.status_code == 200
+    assert r.mimetype == "application/javascript"
+    assert b"notificationclick" in r.data
