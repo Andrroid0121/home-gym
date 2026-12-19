@@ -1043,6 +1043,10 @@ def register_session_routes(app):
             rw = _opt_float(body["right_weight_lb"]) if "right_weight_lb" in body else row["right_weight_lb"]
             rr = _opt_int(body["right_reps"]) if "right_reps" in body else row["right_reps"]
             rd = (1 if body["right_done"] else 0) if "right_done" in body else row["right_done"]
+            if (ld and not row["left_done"] and (lr is None or lr <= 0)) or (
+                rd and not row["right_done"] and (rr is None or rr <= 0)
+            ):
+                return jsonify(error="Enter reps before completing the set."), 400
             if bar_w and ld and (lw is None or lw == 0):
                 lw = bar_w
             if bar_w and rd and (rw is None or rw == 0):
@@ -1068,6 +1072,8 @@ def register_session_routes(app):
             w = _opt_float(body["weight_lb"]) if "weight_lb" in body else row["weight_lb"]
             r = _opt_int(body["reps"]) if "reps" in body else row["reps"]
             d = (1 if body["done"] else 0) if "done" in body else row["done"]
+            if d and not row["done"] and (r is None or r <= 0):
+                return jsonify(error="Enter reps before completing the set."), 400
             if bar_w and d and (w is None or w == 0):
                 w = bar_w
             if not d:

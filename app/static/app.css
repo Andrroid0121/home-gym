@@ -2818,6 +2818,23 @@ code {
   color: var(--hr-color, #f87171);
 }
 
+.focus-hr-pill .hr-z-tag {
+  color: var(--hr-color, var(--text));
+  opacity: 1;
+}
+
+input.reps-missing {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35);
+  animation: reps-shake 0.3s ease;
+}
+
+@keyframes reps-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
 .hr-summary-card h3 {
   margin-bottom: 10px;
 }
