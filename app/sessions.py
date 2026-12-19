@@ -80,7 +80,7 @@ def _last_exercise_sets(gdb, user_id, exercise_id, exclude_session_id=None):
         extra = " AND ws.id != ?"
         params.append(exclude_session_id)
     last_se = gdb.execute(
-        "SELECT se.id, ws.started_at FROM session_exercises se "
+        "SELECT se.id, se.bar_weight_lb, se.plate_bar_weight_lb, se.plate_mode, ws.started_at FROM session_exercises se "
         "JOIN workout_sessions ws ON ws.id = se.session_id "
         f"WHERE ws.user_id = ? AND se.exercise_id = ? AND ws.ended_at IS NOT NULL{extra} "
         "ORDER BY ws.started_at DESC, se.id DESC LIMIT 1",
@@ -90,14 +90,73 @@ def _last_exercise_sets(gdb, user_id, exercise_id, exclude_session_id=None):
         return None
     sets = gdb.execute(
         "SELECT set_number, weight_lb, reps, done, left_weight_lb, left_reps, left_done, "
-        "right_weight_lb, right_reps, right_done FROM session_sets "
+        "right_weight_lb, right_reps, right_done, plate_counts_json FROM session_sets "
         "WHERE session_exercise_id = ? AND COALESCE(is_warmup, 0) = 0 ORDER BY set_number ASC",
         (last_se["id"],),
     ).fetchall()
+    out_sets = []
+    for r in sets:
+        d = dict(r)
+        d["plate_counts"] = _parse_plate_counts(d.pop("plate_counts_json", None))
+        out_sets.append(d)
     return {
         "date": last_se["started_at"][:10],
-        "sets": [dict(r) for r in sets],
+        "bar_weight_lb": last_se["bar_weight_lb"],
+        "plate_bar_weight_lb": last_se["plate_bar_weight_lb"],
+        "plate_mode": last_se["plate_mode"],
+        "sets": out_sets,
     }
+
+
+def _clean_plate_counts(raw):
+    """Normalize a {plate_weight: count} map from the client; returns None when empty/invalid."""
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    for k, v in list(raw.items())[:30]:
+        try:
+            w = float(k)
+            n = int(v)
+        except (TypeError, ValueError):
+            continue
+        if w <= 0 or n <= 0:
+            continue
+        key = str(int(w)) if w.is_integer() else str(round(w, 2))
+        out[key] = min(n, 40)
+    return out or None
+
+
+def _parse_plate_counts(raw_json):
+    if not raw_json:
+        return None
+    try:
+        return _clean_plate_counts(json.loads(raw_json))
+    except (TypeError, ValueError):
+        return None
+
+
+def _remembered_bar_weight(gdb, default_bar_w, last_perf):
+    """Bar weight to start with: the one used last time for this exercise, if that bar is still around."""
+    if not default_bar_w:
+        return None
+    last_bw = (last_perf or {}).get("bar_weight_lb")
+    if last_bw is None:
+        return None
+    try:
+        last_bw = float(last_bw)
+    except (TypeError, ValueError):
+        return None
+    bars = gdb.execute("SELECT config_json FROM equipment WHERE category='barbell' AND available=1").fetchall()
+    if not bars:
+        return last_bw
+    for b in bars:
+        try:
+            bw = max(0.0, float(json.loads(b["config_json"] or "{}").get("bar_weight") or 45.0))
+        except (TypeError, ValueError):
+            bw = 45.0
+        if abs(bw - last_bw) < 1e-6:
+            return last_bw
+    return None
 
 
 def _barbell_weight_for_exercise(gdb, ex_row):
@@ -224,6 +283,7 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
                 "volume_lb": vol,
                 "completed_at": s["completed_at"],
                 "completed_elapsed_sec": s["completed_elapsed_sec"] if "completed_elapsed_sec" in s.keys() else None,
+                "plate_counts": _parse_plate_counts(s["plate_counts_json"]) if "plate_counts_json" in s.keys() else None,
             })
         se_bar_w = se["bar_weight_lb"] if "bar_weight_lb" in se.keys() and se["bar_weight_lb"] is not None else _barbell_weight_for_exercise(gdb, se)
         try:
@@ -325,6 +385,15 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
                             chosen_bar = eq_by_id[bid]
                     except (TypeError, ValueError):
                         pass
+                saved_handle = se["plate_bar_weight_lb"] if "plate_bar_weight_lb" in se.keys() else None
+                if saved_handle is not None:
+                    for it in avail_bars:
+                        try:
+                            if abs(float(json.loads(it["config_json"] or "{}").get("bar_weight") or 45.0) - float(saved_handle)) < 1e-6:
+                                chosen_bar = it
+                                break
+                        except (TypeError, ValueError):
+                            pass
                 if chosen_bar is None and avail_bars:
                     chosen_bar = avail_bars[0]
                 if chosen_bar is not None:
@@ -337,6 +406,9 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
                 else:
                     plate_bar_weight_lb = 45.0
                 default_plate_mode = not avail_weights
+                saved_mode = se["plate_mode"] if "plate_mode" in se.keys() else None
+                if saved_mode is not None and avail_weights:
+                    default_plate_mode = bool(saved_mode)
 
         ex_obj = {
             "id": se["id"],
@@ -428,10 +500,19 @@ def hydrate_session(gdb, adb, sess_row, *, include_last=False, include_hr_sample
 
 
 def _seed_initial_sets(gdb, se_id, count, laterality, last_perf, *, bar_weight_lb=None):
-    """Create initial planned sets, pre-filling weights from the user's previous session or barbell weight."""
+    """Create initial planned sets, pre-filling weights, bar and plates from the user's previous session."""
+    remembered_bar = _remembered_bar_weight(gdb, bar_weight_lb, last_perf)
+    gdb.execute(
+        "UPDATE session_exercises SET bar_weight_lb=?, plate_bar_weight_lb=?, plate_mode=? WHERE id=?",
+        (remembered_bar, (last_perf or {}).get("plate_bar_weight_lb"), (last_perf or {}).get("plate_mode"), se_id),
+    )
+    if remembered_bar is not None:
+        bar_weight_lb = remembered_bar
     prev_sets = (last_perf or {}).get("sets") or []
     for i in range(1, count + 1):
         prev = prev_sets[i - 1] if i - 1 < len(prev_sets) else (prev_sets[-1] if prev_sets else None)
+        prev_counts = prev.get("plate_counts") if prev else None
+        counts_json = json.dumps(prev_counts) if prev_counts else None
         if laterality == "unilateral":
             lw = prev["left_weight_lb"] if prev else None
             rw = prev["right_weight_lb"] if prev else lw
@@ -440,18 +521,18 @@ def _seed_initial_sets(gdb, se_id, count, laterality, last_perf, *, bar_weight_l
             if bar_weight_lb and not rw:
                 rw = bar_weight_lb
             gdb.execute(
-                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, left_weight_lb, right_weight_lb) "
-                "VALUES (?, ?, 0, ?, ?)",
-                (se_id, i, lw, rw),
+                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, left_weight_lb, right_weight_lb, plate_counts_json) "
+                "VALUES (?, ?, 0, ?, ?, ?)",
+                (se_id, i, lw, rw, counts_json),
             )
         else:
             w = prev["weight_lb"] if prev else None
             if bar_weight_lb and not w:
                 w = bar_weight_lb
             gdb.execute(
-                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, weight_lb) "
-                "VALUES (?, ?, 0, ?)",
-                (se_id, i, w),
+                "INSERT INTO session_sets (session_exercise_id, set_number, is_extra, weight_lb, plate_counts_json) "
+                "VALUES (?, ?, 0, ?, ?)",
+                (se_id, i, w, counts_json),
             )
 
 
@@ -999,12 +1080,18 @@ def register_session_routes(app):
         bar_w = _opt_float(body["bar_weight_lb"]) if "bar_weight_lb" in body else (
             se["bar_weight_lb"] if "bar_weight_lb" in se.keys() else None
         )
+        plate_bar_w = _opt_float(body["plate_bar_weight_lb"]) if "plate_bar_weight_lb" in body else se["plate_bar_weight_lb"]
+        if "plate_mode" in body:
+            plate_mode = None if body["plate_mode"] is None else (1 if body["plate_mode"] else 0)
+        else:
+            plate_mode = se["plate_mode"]
         gdb.execute(
-            "UPDATE session_exercises SET notes=?, bar_weight_lb=? WHERE id=? AND session_id=?",
-            (notes, bar_w, se_id, sid),
+            "UPDATE session_exercises SET notes=?, bar_weight_lb=?, plate_bar_weight_lb=?, plate_mode=? "
+            "WHERE id=? AND session_id=?",
+            (notes, bar_w, plate_bar_w, plate_mode, se_id, sid),
         )
         gdb.commit()
-        return jsonify(ok=True, notes=notes, bar_weight_lb=bar_w)
+        return jsonify(ok=True, notes=notes, bar_weight_lb=bar_w, plate_bar_weight_lb=plate_bar_w, plate_mode=plate_mode)
 
     @app.patch("/api/sessions/<int:sid>/sets/<int:set_id>")
     def update_set(sid, set_id):
@@ -1036,6 +1123,12 @@ def register_session_routes(app):
         is_warmup = (1 if body["is_warmup"] else 0) if "is_warmup" in body else was_warmup
         is_live = sess["ended_at"] is None
         cur_elapsed = row["completed_elapsed_sec"] if "completed_elapsed_sec" in row.keys() else None
+        if "plate_counts" in body:
+            pc = _clean_plate_counts(body["plate_counts"])
+            gdb.execute(
+                "UPDATE session_sets SET plate_counts_json=? WHERE id=?",
+                (json.dumps(pc) if pc else None, set_id),
+            )
         if row["laterality"] == "unilateral":
             lw = _opt_float(body["left_weight_lb"]) if "left_weight_lb" in body else row["left_weight_lb"]
             lr = _opt_int(body["left_reps"]) if "left_reps" in body else row["left_reps"]

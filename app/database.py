@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS session_exercises (
     target_rep_max INTEGER NOT NULL DEFAULT 12,
     target_rest_sec INTEGER NOT NULL DEFAULT 90,
     bar_weight_lb REAL,
+    plate_bar_weight_lb REAL,
+    plate_mode INTEGER,
     notes TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE,
     FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
@@ -141,6 +143,7 @@ CREATE TABLE IF NOT EXISTS session_sets (
     notes TEXT NOT NULL DEFAULT '',
     completed_at TEXT,
     completed_elapsed_sec INTEGER,
+    plate_counts_json TEXT,
     FOREIGN KEY (session_exercise_id) REFERENCES session_exercises(id) ON DELETE CASCADE
 );
 
@@ -693,6 +696,18 @@ def _step_21_tracked_workouts(conn):
     )
 
 
+def _step_23_set_plate_counts(conn):
+    """Remember the exact plates per set, and the dumbbell handle + Fixed/Plates mode per exercise."""
+    ss_cols = {r[1] for r in conn.execute("PRAGMA table_info(session_sets)").fetchall()}
+    if "plate_counts_json" not in ss_cols:
+        conn.execute("ALTER TABLE session_sets ADD COLUMN plate_counts_json TEXT")
+    se_cols = {r[1] for r in conn.execute("PRAGMA table_info(session_exercises)").fetchall()}
+    if "plate_bar_weight_lb" not in se_cols:
+        conn.execute("ALTER TABLE session_exercises ADD COLUMN plate_bar_weight_lb REAL")
+    if "plate_mode" not in se_cols:
+        conn.execute("ALTER TABLE session_exercises ADD COLUMN plate_mode INTEGER")
+
+
 def _step_22_set_completed_elapsed_sec(conn):
     """Add pause-adjusted completed_elapsed_sec to session_sets and backfill unpaused historical sets."""
     ss_cols = {r[1] for r in conn.execute("PRAGMA table_info(session_sets)").fetchall()}
@@ -745,6 +760,7 @@ GYM_STEPS = (
     _step_20_hr_calories_and_resting,
     _step_21_tracked_workouts,
     _step_22_set_completed_elapsed_sec,
+    _step_23_set_plate_counts,
 )
 
 # Curated stock exercise library:

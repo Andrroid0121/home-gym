@@ -349,6 +349,37 @@ def test_barbell_switch_persists_and_warmups_excluded_from_set_counts(app_ctx):
     assert detail["exercises"][0]["bar_weight_lb"] == 15.0
 
 
+def test_next_session_remembers_bar_and_plates(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    admin.post("/api/admin/equipment", json={"name": "Olympic Bar", "category": "barbell", "config": {"bar_weight": 45}})
+    admin.post("/api/admin/equipment", json={"name": "Light Bar", "category": "barbell", "config": {"bar_weight": 15}})
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    bench_id = next(e for e in exs if e["name"] == "Barbell Bench Press")["id"]
+
+    # Week 1: 15 lb bar + one 25 lb plate per side = 65 lb
+    s = member.post("/api/sessions/start", json={"title": "Week 1"}).get_json()
+    sid = s["id"]
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": bench_id, "sets": 2}).get_json()
+    se = s["exercises"][0]
+    member.patch(f"/api/sessions/{sid}/exercises/{se['id']}", json={"bar_weight_lb": 15})
+    for st in se["sets"]:
+        r = member.patch(
+            f"/api/sessions/{sid}/sets/{st['id']}",
+            json={"weight_lb": 65, "reps": 8, "done": True, "plate_counts": {"25": 2, "10": 0}},
+        )
+        assert r.status_code == 200
+    member.post(f"/api/sessions/{sid}/end", json={})
+
+    # Week 2: same exercise starts on the 15 lb bar with the same plates
+    s2 = member.post("/api/sessions/start", json={"title": "Week 2"}).get_json()
+    s2 = member.post(f"/api/sessions/{s2['id']}/exercises", json={"exercise_id": bench_id, "sets": 2}).get_json()
+    ex2 = s2["exercises"][0]
+    assert ex2["bar_weight_lb"] == 15.0
+    for st in ex2["sets"]:
+        assert st["weight_lb"] == 65.0
+        assert st["plate_counts"] == {"25": 2}
+
+
 def test_bodyweight_max_reps_pr(app_ctx):
     admin, member, _ = setup_admin_and_member(app_ctx)
     exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
@@ -566,3 +597,46 @@ def test_set_cannot_be_completed_without_reps(app_ctx):
         json={"left_weight_lb": 30, "left_reps": 10, "left_done": True},
     )
     assert ok.status_code == 200 and ok.get_json()["left_done"] is True
+
+
+def test_next_session_remembers_dumbbell_handle_and_plate_mode(app_ctx):
+    admin, member, _ = setup_admin_and_member(app_ctx)
+    short_h = admin.post(
+        "/api/admin/equipment", json={"name": "Short Handle", "category": "barbell", "config": {"bar_weight": 10}}
+    ).get_json()
+    admin.post("/api/admin/equipment", json={"name": "Long Handle", "category": "barbell", "config": {"bar_weight": 15}})
+    hex_eq = admin.post(
+        "/api/admin/equipment",
+        json={
+            "name": "Hex Dumbbells",
+            "category": "free_weights",
+            "config": {"weights": [10, 20, 30], "pair": True, "supports_plates": True, "default_bar_id": short_h["id"]},
+        },
+    ).get_json()
+    exs = admin.get("/api/exercises?include_unavailable=1").get_json()["exercises"]
+    db_bench = next(e for e in exs if e["name"] == "Dumbbell Bench Press")
+    admin.put(f"/api/admin/exercises/{db_bench['id']}", json={"required_equipment_ids": [hex_eq["id"]]})
+
+    s = member.post("/api/sessions/start", json={"title": "DB Week 1"}).get_json()
+    sid = s["id"]
+    s = member.post(f"/api/sessions/{sid}/exercises", json={"exercise_id": db_bench["id"], "sets": 1}).get_json()
+    ex = s["exercises"][0]
+    assert ex["plate_bar_weight_lb"] == 10.0
+    assert ex["default_plate_mode"] is False
+    r = member.patch(
+        f"/api/sessions/{sid}/exercises/{ex['id']}", json={"plate_bar_weight_lb": 15, "plate_mode": True}
+    )
+    assert r.status_code == 200
+    member.patch(
+        f"/api/sessions/{sid}/sets/{ex['sets'][0]['id']}",
+        json={"weight_lb": 35, "reps": 10, "done": True, "plate_counts": {"10": 2}},
+    )
+    member.post(f"/api/sessions/{sid}/end", json={})
+
+    s2 = member.post("/api/sessions/start", json={"title": "DB Week 2"}).get_json()
+    s2 = member.post(f"/api/sessions/{s2['id']}/exercises", json={"exercise_id": db_bench["id"], "sets": 1}).get_json()
+    ex2 = s2["exercises"][0]
+    assert ex2["plate_bar_weight_lb"] == 15.0
+    assert ex2["default_plate_mode"] is True
+    assert ex2["sets"][0]["weight_lb"] == 35.0
+    assert ex2["sets"][0]["plate_counts"] == {"10": 2}

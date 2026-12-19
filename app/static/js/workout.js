@@ -187,6 +187,7 @@
           right_weight_lb: nextSet.right_weight_lb,
           right_reps: nextSet.right_reps,
           right_done: Boolean(nextSet.right_done),
+          plate_counts: nextSet._plateCounts || null,
         }));
       }
     } else {
@@ -215,6 +216,7 @@
           weight_lb: nextSet.weight_lb,
           reps: nextSet.reps,
           done: Boolean(nextSet.done),
+          plate_counts: nextSet._plateCounts || null,
         }));
       }
     }
@@ -991,6 +993,7 @@
   }
 
   function buildSetRow(sessionId, ex, st, onCompleted, workNum = null, workTotal = null) {
+    if (!st._plateCounts && st.plate_counts) st._plateCounts = { ...st.plate_counts };
     const row = document.createElement("div");
     const isTimed = ex.load_type === "timed";
     const hasAvailWeights = Array.isArray(ex.available_weights) && ex.available_weights.length > 0;
@@ -1160,6 +1163,10 @@
           st.left_reps = lr.value === "" ? null : parseInt(lr.value, 10);
           st.right_reps = rr.value === "" ? null : parseInt(rr.value, 10);
           st._usePlates = wantPlates;
+          HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
+            method: "PATCH",
+            body: { plate_mode: wantPlates },
+          }).catch(() => {});
           row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum, workTotal));
         });
       });
@@ -1181,6 +1188,7 @@
           right_weight_lb: st.right_weight_lb,
           right_reps: st.right_reps,
           right_done: Boolean(st.right_done),
+          plate_counts: st._plateCounts || null,
         }));
         row.classList.toggle("done-row", st.left_done && st.right_done);
         refreshVolumeDisplay();
@@ -1224,6 +1232,10 @@
               }).catch(() => {});
             } else {
               ex.plate_bar_weight_lb = newW;
+              HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
+                method: "PATCH",
+                body: { plate_bar_weight_lb: newW },
+              }).catch(() => {});
             }
           },
           onChange: () => save(false),
@@ -1493,6 +1505,10 @@
         if (wInp) st.weight_lb = hasBasePlateMode ? (wInp.value === "" && st.weight_lb == null ? null : fromPlatesVal(wInp.value)) : (wInp.value === "" ? null : Number(wInp.value));
         st.reps = rInp.value === "" ? null : parseInt(rInp.value, 10);
         st._usePlates = wantPlates;
+        HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
+          method: "PATCH",
+          body: { plate_mode: wantPlates },
+        }).catch(() => {});
         row.replaceWith(buildSetRow(sessionId, ex, st, onCompleted, workNum, workTotal));
       });
     });
@@ -1525,6 +1541,10 @@
             }).catch(() => {});
           } else {
             ex.plate_bar_weight_lb = newW;
+            HG.api(`api/sessions/${sessionId}/exercises/${ex.id}`, {
+              method: "PATCH",
+              body: { plate_bar_weight_lb: newW },
+            }).catch(() => {});
           }
         },
         onChange: () => save(false),
@@ -1590,6 +1610,7 @@
         weight_lb: st.weight_lb,
         reps: st.reps,
         done: Boolean(st.done),
+        plate_counts: st._plateCounts || null,
       }));
       row.classList.toggle("done-row", st.done);
       refreshVolumeDisplay();
